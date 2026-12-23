@@ -515,3 +515,99 @@ test('detects Arabic exam sentence rules (لم، لن، لا ناهیه، قد،
   assert.equal(table[0].sighahNo, 1);
   assert.equal(table[13].sighahNo, 14);
 });
+
+test('handles auto-updater semver, patch auto-bump, portable detection, and release URL validation', () => {
+  const require = createRequire(import.meta.url);
+  const {
+    RELEASES_PAGE_URL,
+    isPortableBuild,
+    compareSemver,
+    computeNextReleaseVersion,
+    isAllowedReleaseUrl,
+    pickPortableReleaseAsset,
+    normalizeReleaseNotes,
+    formatUpdaterErrorMessage,
+  } = require('../../electron/auto-updater.js') as {
+    RELEASES_PAGE_URL: string;
+    isPortableBuild: (env?: Record<string, string | undefined>) => boolean;
+    compareSemver: (a: string, b: string) => number;
+    computeNextReleaseVersion: (
+      current: string,
+      tags: string[]
+    ) => { version: string; bumped: boolean; tag: string };
+    isAllowedReleaseUrl: (url: string) => boolean;
+    pickPortableReleaseAsset: (data: Record<string, unknown>) => string;
+    normalizeReleaseNotes: (notes: unknown) => string;
+    formatUpdaterErrorMessage: (err: unknown) => string;
+  };
+
+  assert.equal(isPortableBuild({}), false);
+  assert.equal(isPortableBuild({ PORTABLE_EXECUTABLE_FILE: 'C:\\Sepanj.exe' }), true);
+  assert.equal(isPortableBuild({ PORTABLE_EXECUTABLE_DIR: 'C:\\Apps' }), true);
+
+  assert.equal(compareSemver('v1.0.2', '1.0.1'), 1);
+  assert.equal(compareSemver('1.0.0', '1.0.0'), 0);
+  assert.equal(compareSemver('1.0.0-alpha.1', '1.0.0'), -1);
+  assert.equal(compareSemver('1.1.0', '1.0.99'), 1);
+
+  assert.deepEqual(computeNextReleaseVersion('1.0.0', []), {
+    version: '1.0.0',
+    bumped: false,
+    tag: 'v1.0.0',
+  });
+  assert.deepEqual(computeNextReleaseVersion('1.0.0', ['v1.0.0']), {
+    version: '1.0.1',
+    bumped: true,
+    tag: 'v1.0.1',
+  });
+  assert.deepEqual(computeNextReleaseVersion('1.0.0', ['v1.0.0', 'v1.0.4', 'v1.0.2']), {
+    version: '1.0.5',
+    bumped: true,
+    tag: 'v1.0.5',
+  });
+  assert.deepEqual(computeNextReleaseVersion('1.2.0', ['v1.0.0', 'v1.0.5']), {
+    version: '1.2.0',
+    bumped: false,
+    tag: 'v1.2.0',
+  });
+
+  assert.equal(
+    isAllowedReleaseUrl('https://github.com/keyxerxes/sepanj-browser/releases/latest'),
+    true
+  );
+  assert.equal(
+    isAllowedReleaseUrl('https://github.com/keyxerxes/sepanj-browser/releases/download/v1.0.1/Sepanj-Browser-Portable-1.0.1-x64.exe'),
+    true
+  );
+  assert.equal(isAllowedReleaseUrl('https://github.com/other/repo/releases/latest'), false);
+  assert.equal(isAllowedReleaseUrl('http://github.com/keyxerxes/sepanj-browser/releases'), false);
+  assert.equal(isAllowedReleaseUrl('javascript:alert(1)'), false);
+
+  const portableUrl = 'https://github.com/keyxerxes/sepanj-browser/releases/download/v1.0.2/Sepanj-Browser-Portable-1.0.2-x64.exe';
+  const setupUrl = 'https://github.com/keyxerxes/sepanj-browser/releases/download/v1.0.2/Sepanj-Browser-Setup-1.0.2-x64.exe';
+  assert.equal(
+    pickPortableReleaseAsset({
+      html_url: 'https://github.com/keyxerxes/sepanj-browser/releases/tag/v1.0.2',
+      assets: [
+        { name: 'Sepanj-Browser-Setup-1.0.2-x64.exe', browser_download_url: setupUrl },
+        { name: 'Sepanj-Browser-Portable-1.0.2-x64.exe', browser_download_url: portableUrl },
+      ],
+    }),
+    portableUrl
+  );
+  assert.equal(
+    pickPortableReleaseAsset({
+      html_url: 'https://evil.example/fake.exe',
+      assets: [],
+    }),
+    RELEASES_PAGE_URL
+  );
+
+  assert.equal(normalizeReleaseNotes('<p>رفع <b>باگ</b></p>'), 'رفع باگ');
+  assert.ok(formatUpdaterErrorMessage(new Error('404 Not Found')).includes('GitHub Releases'));
+
+  const rootPkg = require('../../package.json') as { version: string };
+  const electronPkg = require('../../electron/package.json') as { version: string };
+  assert.equal(rootPkg.version, electronPkg.version);
+});
+

@@ -18,6 +18,12 @@ import {
   Ban,
   LayoutGrid,
   Gauge,
+  Info,
+  RefreshCw,
+  Download,
+  ExternalLink,
+  Sparkles,
+  AlertCircle,
 } from 'lucide-react';
 import type {
   PrivacySettings,
@@ -28,9 +34,11 @@ import type {
   ThemeMode,
   SavedPasswordItem,
   ToolbarLayoutConfig,
+  AppUpdateState,
 } from '../types/browser';
 import {
   SPOOF_PRESETS,
+  formatBytes,
   validateCustomBlockedDomain,
 } from '../utils/browserEngine';
 import { ToolbarCustomizer } from './ToolbarCustomizer';
@@ -42,7 +50,8 @@ export type SettingsTab =
   | 'passwords'
   | 'appearance'
   | 'privacy'
-  | 'spoof';
+  | 'spoof'
+  | 'about';
 
 interface SettingsModalProps {
   open: boolean;
@@ -74,6 +83,12 @@ interface SettingsModalProps {
   onDeletePassword: (id: string) => void;
   onRemoveNeverSaveOrigin: (origin: string) => void;
   onClearDataNow: () => void;
+  updateState?: AppUpdateState;
+  isElectron?: boolean;
+  onCheckForUpdates?: () => void;
+  onDownloadUpdate?: () => void;
+  onInstallUpdate?: () => void;
+  onOpenReleasePage?: (url?: string) => void;
 }
 
 export function SettingsModal({
@@ -102,6 +117,12 @@ export function SettingsModal({
   onDeletePassword,
   onRemoveNeverSaveOrigin,
   onClearDataNow,
+  updateState,
+  isElectron = false,
+  onCheckForUpdates,
+  onDownloadUpdate,
+  onInstallUpdate,
+  onOpenReleasePage,
 }: SettingsModalProps) {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   const [domainInput, setDomainInput] = useState('');
@@ -235,6 +256,7 @@ export function SettingsModal({
     { id: 'appearance', label: 'ظاهر و میانبرها', icon: Sun },
     { id: 'privacy', label: 'حریم خصوصی (اختیاری)', icon: Shield },
     { id: 'spoof', label: 'هویت مرورگر (اختیاری)', icon: Laptop },
+    { id: 'about', label: 'درباره ما', icon: Info },
   ];
 
   return (
@@ -1060,6 +1082,213 @@ export function SettingsModal({
                       <kbd className="font-mono-code rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5">Ctrl+B / H</kbd>
                     </div>
                   </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'about' && (
+              <div className="space-y-5">
+                {/* Brand Header */}
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-gradient-to-l from-indigo-50/70 via-white to-slate-50 dark:from-indigo-950/25 dark:via-[#151923] dark:to-[#12151C] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <h4 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                      مرورگر سپنج (Sepanj Browser)
+                    </h4>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      سرپناهی امن در هیاهوی وب — طراحی و توسعه توسط KeyXerxes
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      dir="ltr"
+                      className="font-mono-code rounded-xl border border-indigo-200 dark:border-indigo-900/70 bg-white dark:bg-[#10131A] px-3 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300"
+                    >
+                      v{updateState?.currentVersion || '1.0.0'}
+                    </span>
+                    <span className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#10131A] px-2.5 py-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                      {!isElectron
+                        ? 'نسخه وب'
+                        : updateState?.isPortable
+                          ? 'نسخه پرتابل'
+                          : 'نسخه نصبی'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Auto-Update Panel */}
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#191D26] p-4 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        به‌روزرسانی خودکار (GitHub Releases)
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {updateState?.isPortable
+                          ? 'در نسخه پرتابل، پس از پیدا شدن نسخه جدید لینک دانلود مستقیم نمایش داده می‌شود.'
+                          : 'نسخه‌های جدید در پس‌زمینه بررسی شده و فقط با تایید شما دانلود و نصب می‌شوند.'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={
+                        updateState?.status === 'checking' ||
+                        updateState?.status === 'downloading'
+                      }
+                      onClick={() => onCheckForUpdates?.()}
+                      className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed px-4 py-2 text-xs font-medium text-white shadow-xs transition-colors"
+                    >
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 ${
+                          updateState?.status === 'checking' ? 'animate-spin' : ''
+                        }`}
+                      />
+                      <span>
+                        {updateState?.status === 'checking'
+                          ? 'در حال بررسی...'
+                          : 'بررسی به‌روزرسانی'}
+                      </span>
+                    </button>
+                  </div>
+
+                  {/* Live Update Status Box */}
+                  {updateState?.status === 'not-available' && (
+                    <div className="flex items-center gap-2 rounded-xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/25 px-3.5 py-2.5 text-xs text-emerald-800 dark:text-emerald-300">
+                      <Check className="h-4 w-4 shrink-0" />
+                      <span>
+                        شما از آخرین نسخه مرورگر سپنج (
+                        <span dir="ltr" className="font-mono-code font-semibold">
+                          v{updateState.currentVersion}
+                        </span>
+                        ) استفاده می‌کنید.
+                      </span>
+                    </div>
+                  )}
+
+                  {updateState?.status === 'error' && (
+                    <div className="flex items-start gap-2 rounded-xl border border-rose-200/80 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/25 px-3.5 py-2.5 text-xs text-rose-800 dark:text-rose-300">
+                      <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                      <span>{updateState.errorMessage || 'خطا در بررسی به‌روزرسانی.'}</span>
+                    </div>
+                  )}
+
+                  {updateState?.status === 'available' && (
+                    <div className="rounded-xl border border-indigo-200 dark:border-indigo-900/70 bg-indigo-50/60 dark:bg-indigo-950/25 p-3.5 space-y-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2">
+                          <Sparkles className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
+                          <div className="space-y-0.5">
+                            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                              نسخه جدید موجود است:{' '}
+                              <span dir="ltr" className="font-mono-code text-indigo-600 dark:text-indigo-400">
+                                v{updateState.latestVersion}
+                              </span>
+                            </div>
+                            <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                              {updateState.isPortable
+                                ? 'برای به‌روزرسانی نسخه پرتابل، فایل جدید را مستقیماً از صفحه Releases گیت‌هاب دانلود کنید.'
+                                : updateState.releaseNotes ||
+                                  'برای دریافت نسخه جدید روی دکمه دانلود کلیک کنید.'}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {updateState.isPortable || !isElectron ? (
+                          <button
+                            type="button"
+                            onClick={() => onOpenReleasePage?.(updateState.downloadUrl)}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2 text-xs font-medium text-white transition-colors"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            <span>دانلود مستقیم از Releases</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onDownloadUpdate?.()}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2 text-xs font-medium text-white transition-colors"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            <span>دانلود</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {updateState?.status === 'downloading' && (
+                    <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-indigo-950/20 p-3.5 space-y-2">
+                      <div className="flex items-center justify-between text-xs font-medium text-slate-800 dark:text-slate-200">
+                        <span>در حال دانلود نسخه جدید...</span>
+                        <span dir="ltr" className="font-mono-code">
+                          {Math.round(updateState.percent || 0)}%
+                        </span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-800">
+                        <div
+                          style={{ width: `${Math.max(0, Math.min(100, updateState.percent || 0))}%` }}
+                          className="h-full rounded-full bg-gradient-to-l from-indigo-500 to-emerald-500 transition-all duration-300"
+                        />
+                      </div>
+                      <div
+                        dir="ltr"
+                        className="text-[11px] font-mono-code text-slate-500 dark:text-slate-400 text-left"
+                      >
+                        {updateState.total > 0
+                          ? `${formatBytes(updateState.transferred)} / ${formatBytes(updateState.total)}`
+                          : formatBytes(updateState.transferred)}
+                        {updateState.bytesPerSecond > 0
+                          ? ` · ${formatBytes(updateState.bytesPerSecond)}/s`
+                          : ''}
+                      </div>
+                    </div>
+                  )}
+
+                  {updateState?.status === 'downloaded' && (
+                    <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/70 dark:bg-emerald-950/25 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="text-xs text-emerald-900 dark:text-emerald-200">
+                        نسخه{' '}
+                        <span dir="ltr" className="font-mono-code font-semibold">
+                          v{updateState.latestVersion}
+                        </span>{' '}
+                        با موفقیت دانلود و اعتبارسنجی شد و آماده نصب است.
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onInstallUpdate?.()}
+                        className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 text-xs font-medium text-white transition-colors"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        <span>راه‌اندازی مجدد و نصب</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Repository Links */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenReleasePage?.('https://github.com/keyxerxes/sepanj-browser')
+                    }
+                    className="flex items-center justify-between rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#13161D] hover:border-indigo-400 px-3.5 py-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
+                  >
+                    <span>مخزن پروژه در GitHub</span>
+                    <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenReleasePage?.(
+                        'https://github.com/keyxerxes/sepanj-browser/releases/latest'
+                      )
+                    }
+                    className="flex items-center justify-between rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#13161D] hover:border-indigo-400 px-3.5 py-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
+                  >
+                    <span>صفحه دانلود Releases</span>
+                    <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
+                  </button>
                 </div>
               </div>
             )}

@@ -321,3 +321,29 @@ export interface BrowserPersistedState {
   extensions: ExtensionItem[];
   blockedHitCount: number;
 }
+
+export type AppUpdateStatus =
+  | 'idle'
+  | 'checking'
+  | 'available'
+  | 'not-available'
+  | 'downloading'
+  | 'downloaded'
+  | 'error';
+
+export interface AppUpdateState {
+  status: AppUpdateStatus;
+  currentVersion: string;
+  latestVersion: string | null;
+  releaseNotes: string;
+  isPortable: boolean;
+  downloadUrl: string;
+  percent: number;
+  bytesPerSecond: number;
+  transferred: number;
+  total: number;
+  errorMessage: string;
+  manual: boolean;
+  checkedAt: number | null;
+  isPackaged: boolean;
+}

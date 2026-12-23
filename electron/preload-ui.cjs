@@ -143,4 +143,16 @@ contextBridge.exposeInMainWorld('sepanjAPI', {
     ipcRenderer.on('guest:text-selected', handler);
     return () => ipcRenderer.removeListener('guest:text-selected', handler);
   },
+
+  // Auto-Updater (GitHub Releases — NSIS in-place + Portable direct download)
+  getUpdateState: () => ipcRenderer.invoke('updater:get-state'),
+  checkForUpdates: () => ipcRenderer.invoke('updater:check'),
+  downloadUpdate: () => ipcRenderer.invoke('updater:download'),
+  installUpdate: () => ipcRenderer.invoke('updater:install'),
+  openReleaseUrl: (url) => ipcRenderer.invoke('updater:open-release', url),
+  onUpdateStatus: (cb) => {
+    const handler = (_e, state) => cb(state);
+    ipcRenderer.on('updater:status', handler);
+    return () => ipcRenderer.removeListener('updater:status', handler);
+  },
 });

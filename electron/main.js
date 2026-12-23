@@ -30,6 +30,7 @@ const {
   Menu,
   net,
   safeStorage,
+  shell,
 } = require('electron');
 const { ElectronChromeExtensions } = require('electron-chrome-extensions');
 const { getRandomKhayyamRubai } = require('./ganjoor-service');
@@ -40,6 +41,7 @@ const {
   readExtensionMetadata,
   extractChromeExtensionId,
 } = require('./crx-installer');
+const { createAutoUpdaterController } = require('./auto-updater');
 
 if (typeof app.setAppUserModelId === 'function') {
   app.setAppUserModelId('com.sepanj.browser');
@@ -51,6 +53,8 @@ if (typeof app.setAppUserModelId === 'function') {
 const DIST_DIR = path.resolve(__dirname, '../dist');
 const DIST_FILE_URL_PREFIX = pathToFileURL(DIST_DIR + path.sep).href;
 let isQuitting = false;
+let isInstallingUpdate = false;
+let autoUpdaterController = null;
 
 // Prevent Chromium from pausing, throttling, or marking background tabs as occluded
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
@@ -2413,8 +2417,26 @@ app.whenReady().then(async () => {
   loadPersistentSettings();
   configureBrowserSession();
   registerIpcHandlers();
+
+  autoUpdaterController = createAutoUpdaterController({
+    app,
+    ipcMain,
+    shell,
+    net,
+    getMainWindow: () => mainWindow,
+    beforeInstall: () => {
+      isInstallingUpdate = true;
+      try {
+        session.defaultSession.cookies.flushStore();
+        session.defaultSession.flushStorageData();
+      } catch (_) {}
+    },
+  });
+  autoUpdaterController.registerIpc();
+
   await createMainWindow();
   bootstrapExtensionsOnStartup().catch(() => {});
+  autoUpdaterController.scheduleBackgroundCheck(7000);
 });
 
 app.on('before-quit', (event) => {
@@ -2429,6 +2451,11 @@ app.on('before-quit', (event) => {
     }));
     fs.writeFileSync(getSessionFilePath(), JSON.stringify({ tabs: tabsSnapshot }, null, 2));
   } catch (_) {}
+
+  if (isInstallingUpdate) {
+    isQuitting = true;
+    return;
+  }
 
   if (!isQuitting) {
     event.preventDefault();

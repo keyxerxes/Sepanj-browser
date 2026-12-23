@@ -1,0 +1,168 @@
+import { Download, ExternalLink, RefreshCw, Sparkles, X } from 'lucide-react';
+import type { AppUpdateState } from '../types/browser';
+import { formatBytes } from '../utils/browserEngine';
+
+interface UpdateBannerProps {
+  updateState: AppUpdateState;
+  visible: boolean;
+  onDownload: () => void;
+  onInstall: () => void;
+  onOpenRelease: (url?: string) => void;
+  onDismiss: () => void;
+}
+
+export function UpdateBanner({
+  updateState,
+  visible,
+  onDownload,
+  onInstall,
+  onOpenRelease,
+  onDismiss,
+}: UpdateBannerProps) {
+  if (!visible) return null;
+
+  const { status, latestVersion, isPortable, releaseNotes, percent, transferred, total, bytesPerSecond } =
+    updateState;
+
+  if (status !== 'available' && status !== 'downloading' && status !== 'downloaded') {
+    return null;
+  }
+
+  const roundedPercent = Math.max(0, Math.min(100, Math.round(percent || 0)));
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-label="اعلان به‌روزرسانی مرورگر سپنج"
+      dir="rtl"
+      className="animate-pop-in fixed bottom-4 left-3 sm:left-5 z-50 w-[calc(100vw-24px)] max-w-[380px] rounded-2xl bg-white/95 dark:bg-[#181B22]/95 backdrop-blur-md border border-slate-200 dark:border-slate-700/90 shadow-2xl p-4 text-right"
+    >
+      <div className="flex items-start justify-between gap-2.5">
+        <div className="flex items-start gap-2.5 min-w-0">
+          <div
+            className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+              status === 'downloaded'
+                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400'
+                : 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400'
+            }`}
+          >
+            {status === 'downloaded' ? (
+              <RefreshCw className="h-4 w-4" />
+            ) : status === 'downloading' ? (
+              <Download className="h-4 w-4 animate-bounce" />
+            ) : (
+              <Sparkles className="h-4 w-4" />
+            )}
+          </div>
+
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                {status === 'downloaded'
+                  ? 'به‌روزرسانی آماده نصب است'
+                  : status === 'downloading'
+                    ? 'در حال دانلود به‌روزرسانی...'
+                    : isPortable
+                      ? 'نسخه جدید موجود است (پرتابل)'
+                      : 'نسخه جدید مرورگر سپنج آماده است'}
+              </h3>
+              {latestVersion && (
+                <span
+                  dir="ltr"
+                  className="font-mono-code text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+                >
+                  v{latestVersion}
+                </span>
+              )}
+            </div>
+
+            {status === 'available' && (
+              <p className="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400 line-clamp-2">
+                {isPortable
+                  ? 'شما از نسخه پرتابل استفاده می‌کنید؛ برای به‌روزرسانی، فایل جدید را مستقیماً از گیت‌هاب دانلود کنید.'
+                  : releaseNotes ||
+                    'نسخه جدید شامل بهبودها و رفع اشکال‌ها است. برای دریافت آن روی دکمه دانلود بزنید.'}
+              </p>
+            )}
+
+            {status === 'downloaded' && (
+              <p className="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                فایل نصب دریافت و اعتبارسنجی شد. برای اعمال نسخه جدید، مرورگر را مجدداً راه‌اندازی کنید.
+              </p>
+            )}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label="بستن اعلان به‌روزرسانی"
+          title={status === 'downloading' ? 'مخفی کردن (دانلود در پس‌زمینه ادامه دارد)' : 'بستن'}
+          className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
+      {status === 'downloading' && (
+        <div className="mt-3 space-y-1.5">
+          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+            <div
+              style={{ width: `${roundedPercent}%` }}
+              className="h-full rounded-full bg-gradient-to-l from-indigo-500 to-emerald-500 transition-all duration-300"
+            />
+          </div>
+          <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 font-mono-code">
+            <span dir="ltr">{roundedPercent}%</span>
+            <span dir="ltr">
+              {total > 0 ? `${formatBytes(transferred)} / ${formatBytes(total)}` : formatBytes(transferred)}
+              {bytesPerSecond > 0 ? ` · ${formatBytes(bytesPerSecond)}/s` : ''}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {(status === 'available' || status === 'downloaded') && (
+        <div className="mt-3 flex items-center gap-2">
+          {status === 'downloaded' ? (
+            <button
+              type="button"
+              onClick={onInstall}
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 py-2 px-3 text-xs font-medium text-white shadow-xs transition-all duration-200 hover:scale-[1.01]"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>راه‌اندازی مجدد و نصب</span>
+            </button>
+          ) : isPortable ? (
+            <button
+              type="button"
+              onClick={() => onOpenRelease(updateState.downloadUrl)}
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 py-2 px-3 text-xs font-medium text-white shadow-xs transition-all duration-200 hover:scale-[1.01]"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              <span>دانلود مستقیم از Releases</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onDownload}
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 py-2 px-3 text-xs font-medium text-white shadow-xs transition-all duration-200 hover:scale-[1.01]"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>دانلود</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onDismiss}
+            className="rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+          >
+            بعداً
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

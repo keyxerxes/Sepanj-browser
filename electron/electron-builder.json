@@ -15,10 +15,19 @@
     "electron/ganjoor-service.js",
     "electron/privacy-blocker.js",
     "electron/crx-installer.js",
+    "electron/auto-updater.js",
     "!electron/compile.js",
     "!electron/*.test.*"
   ],
   "asar": true,
+  "publish": [
+    {
+      "provider": "github",
+      "owner": "keyxerxes",
+      "repo": "sepanj-browser",
+      "releaseType": "release"
+    }
+  ],
   "extraMetadata": {
     "main": "electron/main.js"
   },
@@ -34,7 +43,8 @@
       }
     ],
     "artifactName": "Sepanj-Browser-Setup-${version}-${arch}.${ext}",
-    "requestedExecutionLevel": "asInvoker"
+    "requestedExecutionLevel": "asInvoker",
+    "verifyUpdateCodeSignature": false
   },
   "nsis": {
     "oneClick": false,

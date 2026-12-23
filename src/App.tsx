@@ -67,6 +67,7 @@ import type {
   SlideCropRect,
   CapturedSlideItem,
   PdfFooterOptions,
+  AppUpdateState,
 } from './types/browser';
 import {
   SPOOF_PRESETS,
@@ -92,6 +93,7 @@ import { PermissionModal } from './components/PermissionModal';
 import { SettingsModal, type SettingsTab } from './components/SettingsModal';
 import { SitePermissionsPopover } from './components/SitePermissionsPopover';
 import { PasswordSavePrompt } from './components/PasswordSavePrompt';
+import { UpdateBanner } from './components/UpdateBanner';
 import { ExtensionPopupPopover } from './components/ExtensionPopupPopover';
 import { getToolbarWidgetIcon } from './components/ToolbarWidgetIcon';
 import { SepanjWebStoreModal } from './components/SepanjWebStoreModal';
@@ -279,6 +281,14 @@ interface ElectronBridgeApi {
   openExtensionOptions?: (id: string) => Promise<{ ok?: boolean; error?: string }>;
   listExtensions?: () => Promise<ExtensionItem[]>;
   onExtensionsUpdated?: (cb: (list: ExtensionItem[]) => void) => () => void;
+
+  // Auto-Updater (GitHub Releases)
+  getUpdateState?: () => Promise<AppUpdateState>;
+  checkForUpdates?: () => Promise<AppUpdateState>;
+  downloadUpdate?: () => Promise<{ ok?: boolean; error?: string; url?: string }>;
+  installUpdate?: () => Promise<{ ok?: boolean; error?: string }>;
+  openReleaseUrl?: (url?: string) => Promise<{ ok?: boolean; url?: string }>;
+  onUpdateStatus?: (cb: (state: AppUpdateState) => void) => () => void;
 }
 
 function getElectronBridge(): ElectronBridgeApi | undefined {
@@ -469,6 +479,23 @@ export default function App() {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [cameraMenuOpen, setCameraMenuOpen] = useState(false);
   const [passwordPrompt, setPasswordPrompt] = useState<PasswordPromptRequest | null>(null);
+  const [updateState, setUpdateState] = useState<AppUpdateState>({
+    status: 'idle',
+    currentVersion: '1.0.0',
+    latestVersion: null,
+    releaseNotes: '',
+    isPortable: false,
+    downloadUrl: 'https://github.com/keyxerxes/sepanj-browser/releases/latest',
+    percent: 0,
+    bytesPerSecond: 0,
+    transferred: 0,
+    total: 0,
+    errorMessage: '',
+    manual: false,
+    checkedAt: null,
+    isPackaged: false,
+  });
+  const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
   const [passwordPopoverOpen, setPasswordPopoverOpen] = useState(false);
   const [copiedCredId, setCopiedCredId] = useState<string | null>(null);
   const [activeExtensionPopup, setActiveExtensionPopup] = useState<ExtensionItem | null>(null);
@@ -711,6 +738,13 @@ export default function App() {
     slideSnapperStatus !== 'idle',
   ]);
 
+  const updateBannerVisible =
+    !updateBannerDismissed &&
+    !settingsOpen &&
+    (updateState.status === 'available' ||
+      updateState.status === 'downloading' ||
+      updateState.status === 'downloaded');
+
   // Slide WebContentsViews cleanly off-screen (still visible & full-sized!) when React UI modals/drawers open
   useEffect(() => {
     const bridge = getElectronBridge();
@@ -723,6 +757,7 @@ export default function App() {
         mobileSidebarOpen ||
         cameraMenuOpen ||
         passwordPrompt ||
+        updateBannerVisible ||
         passwordPopoverOpen ||
         activeExtensionPopup ||
         sepanjStoreOpen ||
@@ -742,6 +777,7 @@ export default function App() {
     mobileSidebarOpen,
     cameraMenuOpen,
     passwordPrompt,
+    updateBannerVisible,
     passwordPopoverOpen,
     activeExtensionPopup,
     sepanjStoreOpen,
@@ -918,6 +954,26 @@ export default function App() {
       });
     });
 
+    bridge
+      .getUpdateState?.()
+      .then((nextState) => {
+        if (nextState) setUpdateState(nextState);
+      })
+      .catch(() => {});
+
+    const unsubUpdater = bridge.onUpdateStatus?.((nextState) => {
+      if (!nextState) return;
+      setUpdateState((prev) => {
+        if (
+          (nextState.status === 'available' || nextState.status === 'downloaded') &&
+          prev.status !== nextState.status
+        ) {
+          setUpdateBannerDismissed(false);
+        }
+        return nextState;
+      });
+    });
+
     return () => {
       unsubTabUpdate?.();
       unsubExternalOpen?.();
@@ -927,6 +983,7 @@ export default function App() {
       unsubExtensions?.();
       unsubDownloads?.();
       unsubZapperExited?.();
+      unsubUpdater?.();
     };
   }, []);
 
@@ -3753,6 +3810,38 @@ export default function App() {
         onDismiss={() => setPasswordPrompt(null)}
       />
 
+      {/* Auto-Update Notification Banner (NSIS in-place + Portable direct Releases link) */}
+      <UpdateBanner
+        updateState={updateState}
+        visible={updateBannerVisible}
+        onDownload={() => {
+          const bridge = getElectronBridge();
+          bridge?.downloadUpdate?.().catch(() => {});
+        }}
+        onInstall={() => {
+          const bridge = getElectronBridge();
+          bridge?.installUpdate?.().catch(() => {});
+        }}
+        onOpenRelease={(url) => {
+          const safeUrl =
+            url && url.startsWith('https://github.com/keyxerxes/sepanj-browser/')
+              ? url
+              : 'https://github.com/keyxerxes/sepanj-browser/releases/latest';
+          const bridge = getElectronBridge();
+          if (bridge?.openReleaseUrl) {
+            bridge.openReleaseUrl(safeUrl).catch(() => {});
+          } else {
+            const tab = createNewTab(safeUrl, 'GitHub Releases', false);
+            setState((prev) => ({
+              ...prev,
+              tabs: [...prev.tabs, tab],
+              activeTabId: tab.id,
+            }));
+          }
+        }}
+        onDismiss={() => setUpdateBannerDismissed(true)}
+      />
+
       {/* Chrome-Style Extension Action Popup (Web Preview & Electron Download Fallback) */}
       <ExtensionPopupPopover
         extension={activeExtensionPopup}
@@ -3786,6 +3875,115 @@ export default function App() {
         neverSaveOrigins={state.neverSavePasswordOrigins}
         blockedHitCount={state.blockedHitCount}
         dataSavedStats={dataSavedStats}
+        isElectron={isElectron}
+        updateState={updateState}
+        onCheckForUpdates={() => {
+          const bridge = getElectronBridge();
+          if (bridge?.checkForUpdates) {
+            bridge.checkForUpdates().catch(() => {});
+            return;
+          }
+          setUpdateState((prev) => ({ ...prev, status: 'checking', manual: true, errorMessage: '' }));
+          fetch('https://api.github.com/repos/keyxerxes/sepanj-browser/releases/latest', {
+            headers: { Accept: 'application/vnd.github+json' },
+          })
+            .then(async (res) => {
+              if (res.status === 404) {
+                setUpdateState((prev) => ({
+                  ...prev,
+                  status: 'not-available',
+                  manual: true,
+                  errorMessage: '',
+                  checkedAt: Date.now(),
+                }));
+                return;
+              }
+              if (!res.ok) throw new Error(`HTTP ${res.status}`);
+              const data = (await res.json()) as {
+                tag_name?: string;
+                body?: string;
+                html_url?: string;
+                assets?: { name?: string; browser_download_url?: string }[];
+              };
+              const remoteVer = String(data.tag_name || '').replace(/^v/i, '');
+              const portableAsset = data.assets?.find(
+                (a) =>
+                  a.name &&
+                  /portable/i.test(a.name) &&
+                  /\.exe$/i.test(a.name) &&
+                  a.browser_download_url?.startsWith('https://github.com/keyxerxes/sepanj-browser/')
+              );
+              const safeUrl =
+                portableAsset?.browser_download_url ||
+                (data.html_url?.startsWith('https://github.com/keyxerxes/sepanj-browser/')
+                  ? data.html_url
+                  : 'https://github.com/keyxerxes/sepanj-browser/releases/latest');
+              const parseParts = (v: string) =>
+                v
+                  .replace(/^v/i, '')
+                  .split('-')[0]
+                  .split('.')
+                  .map((n) => Number.parseInt(n, 10) || 0);
+              const r = parseParts(remoteVer);
+              const c = parseParts(updateState.currentVersion);
+              const isNewer =
+                r[0] > c[0] ||
+                (r[0] === c[0] && r[1] > c[1]) ||
+                (r[0] === c[0] && r[1] === c[1] && r[2] > c[2]);
+              if (remoteVer && isNewer) {
+                setUpdateState((prev) => ({
+                  ...prev,
+                  status: 'available',
+                  latestVersion: remoteVer,
+                  isPortable: true,
+                  downloadUrl: safeUrl,
+                  releaseNotes: (data.body || '').slice(0, 280),
+                  errorMessage: '',
+                  checkedAt: Date.now(),
+                }));
+              } else {
+                setUpdateState((prev) => ({
+                  ...prev,
+                  status: 'not-available',
+                  errorMessage: '',
+                  checkedAt: Date.now(),
+                }));
+              }
+            })
+            .catch(() => {
+              setUpdateState((prev) => ({
+                ...prev,
+                status: 'error',
+                errorMessage: 'ارتباط با سرور گیت‌هاب برقرار نشد. اتصال اینترنت خود را بررسی کنید.',
+                checkedAt: Date.now(),
+              }));
+            });
+        }}
+        onDownloadUpdate={() => {
+          const bridge = getElectronBridge();
+          bridge?.downloadUpdate?.().catch(() => {});
+        }}
+        onInstallUpdate={() => {
+          const bridge = getElectronBridge();
+          bridge?.installUpdate?.().catch(() => {});
+        }}
+        onOpenReleasePage={(url) => {
+          const safeUrl =
+            url && url.startsWith('https://github.com/keyxerxes/sepanj-browser/')
+              ? url
+              : 'https://github.com/keyxerxes/sepanj-browser/releases/latest';
+          const bridge = getElectronBridge();
+          if (bridge?.openReleaseUrl) {
+            bridge.openReleaseUrl(safeUrl).catch(() => {});
+          } else {
+            const tab = createNewTab(safeUrl, 'GitHub Releases', false);
+            setState((prev) => ({
+              ...prev,
+              tabs: [...prev.tabs, tab],
+              activeTabId: tab.id,
+            }));
+          }
+        }}
         onClose={() => setSettingsOpen(false)}
         onToggleTheme={() =>
           setState((p) => ({ ...p, theme: p.theme === 'dark' ? 'light' : 'dark' }))
