@@ -1,11 +1,137 @@
+<div align="center">
+
+<img src="./docs/media/hero-banner.jpg" alt="Sepanj Browser — Hero Banner" width="100%" />
+
+<br /><br />
+
+<img src="./public/icon.png" alt="Sepanj Browser Logo" width="84" height="84" />
+
 # Sepanj Browser — مرورگر سپنج
 
-> **Your quiet shelter in a loud web.**  
-> **سرپناهی امن در هیاهوی وب**
+**Your quiet shelter in a loud web · سرپناهی امن در هیاهوی وب**
 
-**Crafted by [KeyXerxes](https://github.com/keyxerxes)** · *طراحی و توسعه توسط [KeyXerxes](https://github.com/keyxerxes)*
+*A privacy-first, 100% offline bilingual (FA / EN), lightweight desktop browser engineered for distraction-free study, everyday browsing, and online classrooms.*
 
-[English Documentation](#english-documentation) · [مستندات فارسی](#مستندات-فارسی)
+<br />
+
+[![Version](https://img.shields.io/badge/version-1.1.0-6366F1?style=for-the-badge&logo=electron&logoColor=white)](https://github.com/keyxerxes/sepanj-browser/releases/latest)
+[![Platform](https://img.shields.io/badge/Windows-x64%20(NSIS%20%26%20Portable)-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/keyxerxes/sepanj-browser/releases/latest)
+[![Electron](https://img.shields.io/badge/Electron-35-47848F?style=for-the-badge&logo=electron&logoColor=white)](https://www.electronjs.org/)
+[![React](https://img.shields.io/badge/React-19-149ECA?style=for-the-badge&logo=react&logoColor=white)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Tests](https://img.shields.io/badge/tests-24%20passing-10B981?style=for-the-badge&logo=node.js&logoColor=white)](#getting-started)
+[![Language](https://img.shields.io/badge/i18n-FA%20%7C%20EN%20Offline-8B5CF6?style=for-the-badge)](#english-documentation)
+[![License](https://img.shields.io/badge/license-AGPL--3.0-slate?style=for-the-badge)](./LICENSE)
+
+<br />
+
+**[Download Latest Release](https://github.com/keyxerxes/sepanj-browser/releases/latest)** &nbsp;·&nbsp; **[Visual Showcase](#showcase)** &nbsp;·&nbsp; **[English Docs](#english-documentation)** &nbsp;·&nbsp; **[مستندات فارسی](#مستندات-فارسی)** &nbsp;·&nbsp; **[Architecture](#architecture)** &nbsp;·&nbsp; **[Report Bug](https://github.com/keyxerxes/sepanj-browser/issues)**
+
+*Crafted by **[KeyXerxes](https://github.com/keyxerxes)** · طراحی و توسعه توسط **[KeyXerxes](https://github.com/keyxerxes)***
+
+</div>
+
+---
+
+<a id="showcase"></a>
+
+## Visual Showcase · نمایش زنده قابلیت‌ها
+
+<div align="center">
+
+<img src="./docs/media/demo-live-features.svg" alt="Sepanj Browser Live Workflow Preview" width="100%" />
+
+<sub><i>Zero-detection live Z-order tabs · Rolling 60s video+audio replay ring · Voice Clarity EQ (400% boost) · Instant offline FA ↔ EN toggle</i></sub>
+
+</div>
+
+<br />
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/media/bilingual-showcase.jpg" alt="Instant Offline FA/EN RTL & LTR Workspace" width="100%" />
+      <br />
+      <b>100% Offline Bilingual (FA ↔ EN)</b><br />
+      <sub>Instant RTL/LTR workspace flip, bundled dictionaries &amp; native Electron menus</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/media/classroom-tools.jpg" alt="Online Classroom Tools — Replay, Audio EQ & Slide Snapper" width="100%" />
+      <br />
+      <b>Smart Classroom Suite</b><br />
+      <sub>Rolling video+audio replay, 400% Voice Clarity EQ &amp; auto Slide Snapper PDF</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/media/camera-lab.jpg" alt="8 Live-Switchable Camera Modes" width="100%" />
+      <br />
+      <b>8 Live-Switchable Camera Modes</b><br />
+      <sub>Switch mid-call between crystal video, spinner, blur, pixel, glitch, freeze &amp; deny</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/media/web-store.jpg" alt="Sepanj Web Store — 32 Built-In Offline Apps" width="100%" />
+      <br />
+      <b>32 Offline Apps &amp; 3D Worlds</b><br />
+      <sub>Study tools, 3D solar system, polyhedra, classic puzzles &amp; Chrome MV3 extensions</sub>
+    </td>
+  </tr>
+</table>
+
+<div align="center">
+
+<img src="./docs/media/demo-camera-modes.svg" alt="Animated 8 Camera Modes Pipeline" width="100%" />
+
+</div>
+
+<br />
+
+<div align="center">
+  <img src="./docs/media/performance-shield.jpg" alt="RAM/CPU Control, Tab Sleep & Privacy Shield" width="88%" />
+  <br />
+  <sub><b>Performance Control &amp; Privacy Shield</b> — Eco / Balanced / Turbo presets, smart inactive tab sleep, Boss Key (<code>F9</code>), HTTPS-Only &amp; Data Saver</sub>
+</div>
+
+<br />
+
+> **Note:** Visuals above are custom design renders and animated SVG previews showcasing Sepanj Browser's architecture and features. You can also drop real desktop screen captures or `.gif` clips into `docs/media/` anytime.
+
+---
+
+## Highlights at a Glance
+
+<table>
+  <tr>
+    <td width="50%">
+      <h3>100% Offline Bilingual (FA / EN)</h3>
+      Instant <b>RTL ↔ LTR</b> switching with zero online translation calls — covers every menu, modal, help topic, store app, PDF footer, and Electron native dialog.
+    </td>
+    <td width="50%">
+      <h3>Zero-Detection Tab Switching</h3>
+      Anti-throttling Chromium flags, live full-size Z-order stacking, and a form-safe main-world + iframe visibility/focus shield keep background tabs truly active.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <h3>Rolling Class Replay (Video + Audio)</h3>
+      Continuously keeps the last <b>30 / 60 / 120 seconds</b> of your online class tab with live captured audio and lets you export instant <code>.webm</code> clips.
+    </td>
+    <td width="50%">
+      <h3>Live Camera & Mic Pipeline</h3>
+      Switch between <b>8 webcam modes</b> (including natural freeze & textless loading spinner) and <b>3 mic crackle presets</b> mid-call without dropping streams.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <h3>RAM / CPU Control & Safe Mode (F9)</h3>
+      Eco, Balanced & Turbo presets, smart auto-sleep for inactive tabs, one-click memory reclaim, and instant <b>Boss Key (<code>F9</code> / <code>Alt+Shift+B</code>)</b> stealth hiding.
+    </td>
+    <td width="50%">
+      <h3>32 Offline Apps & Chrome MV3</h3>
+      Built-in <b>Sepanj Web Store</b> (14 study tools, 5 3D worlds, 9 brain games, 4 utilities) plus real Chrome Web Store, <code>.crx</code>/<code>.zip</code>, and unpacked extensions.
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -15,243 +141,244 @@
 
 ### Overview
 
-**Sepanj Browser** is a privacy-focused, lightweight, and feature-rich desktop web browser engineered on **Electron 35 (Chromium `WebContentsView`)**, **React 19**, **TypeScript**, and **Tailwind CSS v4**. Built for everyday browsing, distraction-free study, and online classrooms, Sepanj combines Chrome-grade web compatibility with deep browser-level privacy controls, real-time media pipelines, Chrome extension support, and an offline suite of 32 educational and productivity mini-apps.
+**Sepanj Browser** is a modern, lightweight, privacy-focused desktop web browser built on **Electron 35 (Chromium `WebContentsView`)**, **React 19**, **TypeScript**, and **Tailwind CSS v4**. Designed for everyday browsing, distraction-free studying, and live online classrooms, Sepanj merges Chrome-grade site compatibility with deep browser-level media/privacy pipelines, native PDF tools, Chrome extension support, and an offline suite of 32 interactive apps.
 
-Sepanj also ships with a dual-runtime architecture:
-- **Desktop Mode (`Electron`)**: Real multi-process Chromium `WebContentsView` tabs, OS-level `safeStorage` credential encryption, native network/session filtering, Chrome extension loading, and `printToPDF` export.
-- **Web Preview Mode (`Express + Vite`)**: Runs seamlessly on port `3000` via `server.ts`, providing an SSRF-hardened compatibility proxy (`/api/proxy`), federated search (`/api/search`), bilingual quick translation (`/api/translate`), and Ganjoor poetry integration (`/api/ganjoor/random`).
-
----
-
-### Key Features
-
-#### 1. Vertical Workspace, Tab Sleep & Split View
-- **Collapsible Vertical Sidebar**: Organized workspace with pinned tabs, active audio/mute indicators, and instant tab sleep/wake controls to reclaim memory without losing tab state.
-- **Side-by-Side Split View**: View and interact with two independent websites or internal tools simultaneously with an adjustable split ratio.
-- **Customizable Chrome Toolbar**: Drag-and-reorder toolbar widgets across left and right zones (`ToolbarCustomizer`) to tailor the browser chrome to your workflow.
-
-#### 2. Zero-Detection Tab Switching & Focus Shield
-- **Anti-Throttling & Anti-Occlusion Engine**: Disables Chromium renderer backgrounding, timer throttling, and native window occlusion (`disable-renderer-backgrounding`, `disable-background-timer-throttling`, `CalculateNativeWinOcclusion`).
-- **Live Z-Order Stacking**: Background web tabs are never hidden or resized (`setVisible(false)` is avoided); they remain live at full viewport dimensions underneath the active tab.
-- **Form-Safe Main-World & Subframe Shield**: Patches `document.hidden`, `document.visibilityState`, `document.hasFocus()`, swallows `visibilitychange`/`blur`/`focusout`/`mouseleave`/`pagehide` events across main frames and child iframes, and preserves `requestAnimationFrame` cadence in background tabs.
-
-#### 3. Live-Switchable Camera & Microphone Pipeline
-Switch camera and microphone modes **mid-call** without interrupting active streams or triggering device errors:
-- **8 Camera Modes**:
-  - `allow`: Clean physical webcam stream.
-  - `loading`: Minimalist dark canvas with a pure spinning circle (**zero text**).
-  - `low-quality`: Downscaled resolution, soft blur, and reduced framerate.
-  - `pixelated`: Real-time mosaic pixelation.
-  - `noisy`: Analog sensor grain and scanline interference.
-  - `glitch`: Periodic frame freezes, horizontal scan-tearing, and brief loading drops.
-  - `freeze`: Freezes naturally on your last captured live frame.
-  - `deny`: Cleanly blocks camera access.
-- **Live Microphone Degradation**: Web Audio API pipeline offering clean audio, muted deny, or 3 degradation presets (`low`, `medium`, `high`) combining telephone bandpass filtering, bitcrusher `WaveShaper`, crackle/white noise injection, and momentary dropouts.
-- **Diagnostic Compatibility**: Full `MediaStreamTrack` metadata patching (`getSettings`, `getCapabilities`, `getConstraints`, `enumerateDevices`) with synthetic fallback streams when no physical hardware is connected.
-
-#### 4. Smart Classroom & Study Power Tools
-- **Slide & Whiteboard Snapper (`SlideSnapperModal`)**:
-  - Select any rectangular region of the active tab (whiteboard or shared presentation).
-  - Continuously monitors the region at configurable intervals (default: 4s) using a `48×27` grayscale luminance grid diff (`slideSnapper.ts`)—completely unaffected by switching tabs in Electron.
-  - Automatically captures unique slides when visual change crosses your threshold (`1%`–`25%`) and exports the full session as a landscape **PDF Slide Album** with optional browser credit and custom watermark.
-- **Clean Reader & PDF Exporter (`CleanReaderModal`)**:
-  - Strips ads, sidebars, comments, and navigation clutter into a distraction-free reading view with customizable font family, text size, and paper themes (`light`, `sepia`, `dark`).
-  - Exports articles directly to PDF with persistent footer options (toggle *"تهیه شده توسط مرورگر سپنج"* credit and/or custom user watermark).
-- **Per-Tab Audio Enhancer (`PagePowerToolsPopover`)**:
-  - **Volume Boost**: Amplify quiet lectures or videos from `100%` up to `400%`.
-  - **Voice Clarity EQ**: Real-time Web Audio speech filter chain (210 Hz high-pass rumble cut, +7.5 dB 2.4 kHz vocal presence boost, 6.5 kHz de-hiss low-pass, and dynamics compression) supporting both `<video>`/`<audio>` elements and live WebRTC streams.
-- **Page Power Tools**:
-  - **Copy & Right-Click Unlocker**: Re-enables text selection, copy/cut, drag, and context menus on locked pages.
-  - **Interactive Element Zapper**: Point-and-click removal of overlays, popups, and paywall banners with undo stack and scroll-lock restoration.
-  - **Video Speed (`0.25x`–`8x`) & Force Picture-in-Picture**: Overrides player rate limits and pops any video into floating PiP mode.
-  - **Timer Accelerator (`1x`–`10x`)**: Fast-forwards page countdown timers (`Date.now`, `performance.now`, `setTimeout`, `setInterval`).
-  - **Per-Tab Network Stutter Simulator**: Simulates `slow-2g`, `unstable`, or `offline` conditions per tab via Chrome DevTools Protocol (`Network.emulateNetworkConditions`) in Electron and JS network hooks.
-  - **Asset Grabber (`AssetGrabberModal`)**: Scans and lists page images, PDFs/documents, audio/video files, and links for quick one-click download.
-- **Zero-Permission Screen Recording & Screenshots (`screenCapture.ts`)**: Record the browser viewport directly via `captureViewportFrame` or capture displays/windows via `desktopCapturer` with optional microphone audio mixing, saving to `.webm` or `.png`.
-
-#### 5. Privacy Shield, Spoofing & Data Saver
-- **Network Privacy Engine (`privacy-blocker.js`)**: Blocks dangerous protocols (`file:`, `cmd:`, `powershell:`, `javascript:`, `ms-msdt:`, etc.), blocks ad/tracker and user-defined custom domains, and supports optional HTTPS-Only upgrades and SafeSearch enforcement.
-- **Data Saver**: Strips telemetry pings/beacons, lazily loads images/iframes, pauses autoplay media, optionally blocks web fonts or heavy images, and tracks bandwidth saved in real time.
-- **Identity & Appearance**: One-click User-Agent + Client Hints (`userAgentData`) spoofing presets, Force Dark injection for light websites, WebRTC leak guard, and optional clear-data-on-exit.
-
-#### 6. Sepanj Web Store (32 Offline Apps) & Chrome MV3 Extensions
-- **Sepanj Web Store**: 32 built-in offline applications organized into 4 categories:
-  - **Education (14)**: Interactive 118-element Periodic Table, Scientific Calculator, Function Graph Plotter, Quadratic & System Equation Solver, Physics Formulas Calculator, Molar Mass & pH Chemistry Lab, Unit Converter, Persistent Leitner Flashcards, Weighted GPA & Study Planner, Persian Literary Devices Quiz, Biology Cell & Punnett Square Lab, Number Base & Logic Gates Lab, Mental Math Trainer, and English Vocabulary with Speech Synthesis.
-  - **3D Games & Interactive Worlds (5)**: 3D Tunnel Runner, Interactive 3D Solar System, 3D Starfighter, 3D Polyhedra & Euler Formula Lab, and Isometric 3D Stack Tower.
-  - **2D & Brain Games (9)**: 2048, Snake, Tetris, Minesweeper, AI Tic-Tac-Toe, Memory Match, Breakout, Sudoku 9×9, and Persian/English WPM Typing Test.
-  - **Utilities (4)**: Password Strength & Generator, Jalali/Gregorian Date & Age Converter, Color & WCAG Contrast Studio, and Offline Ambient Focus Sound Mixer.
-- **Chrome Extensions (`electron-chrome-extensions` + `crx-installer.js`)**: Install extensions directly via Chrome Web Store ID/URL, local `.crx`/`.zip` packages, or unpacked folders; toggle, remove, and open real `chrome-extension://` popup and options windows.
-
-#### 7. Encrypted Password Manager & Daily Utilities
-- **OS-Encrypted Password Vault**: Captures login submissions across standard and SPA forms, prompts to save/update, encrypts credentials with Electron `safeStorage`, and autofills active tabs.
-- **Utility Drawer & Calm New Tab**: Built-in Download Manager, History, Bookmarks, Quick EN↔FA Translator, Scratchpad Notes, Focus Timer (Pomodoro), custom wallpapers, and Hakim Omar Khayyam Rubaiyat fetched via Ganjoor API with offline fallback.
-- **Bytecode Packaging Tooling**: Includes optional Bytenode V8 `.jsc` compilation support (`compile.js`, `loader.js`) for Electron builds.
+**Dual-Runtime Architecture**
+- **Desktop Mode (`Electron`)** — Multi-process Chromium `WebContentsView` tabs, OS-encrypted `safeStorage` password vault, native session/network filtering, real Chrome extensions, `printToPDF` export, and GitHub Releases auto-updating (NSIS installer & portable download).
+- **Web Preview Mode (`Express + Vite`)** — Runs on port `3000` via `server.ts` with an SSRF-hardened compatibility proxy (`/api/proxy`), federated search (`/api/search`), bilingual translation (`/api/translate`), and Ganjoor Khayyam poetry integration (`/api/ganjoor/random`).
 
 ---
 
-### Architecture & Repository Structure
+### Full Feature Suite
+
+#### 1. Native Bilingual UI (100% Offline `FA` / `EN`)
+- Always-accessible **`FA` / `EN`** globe toggle in the top bar and a dedicated switcher in Settings.
+- Instant flip of `lang`, `dir` (`rtl` ↔ `ltr`), typography (`Vazirmatn` ↔ system Latin stack), window title, Electron native context menus, save/open dialogs, and PDF export templates.
+- **Zero online translation APIs** — all dictionaries, help guides, store catalogs, and built-in apps are bundled directly inside the app and persisted locally.
+
+#### 2. Vertical Workspace, Tab Sleep & Split View
+- **Collapsible Vertical Sidebar** with pinned tabs, live audio/mute badges, and one-click tab sleep/wake.
+- **Side-by-Side Split View** with adjustable ratio and duplicate-free pane swapping.
+- **Drag-and-Drop Toolbar Customizer** to move or hide any of the **37 toolbar widgets** across the top bar and sidebar.
+
+#### 3. Zero-Detection Tab Switching & Focus Shield
+- Disables Chromium background throttling and occlusion (`disable-renderer-backgrounding`, `disable-background-timer-throttling`, `CalculateNativeWinOcclusion`).
+- Background tabs stay alive at **full viewport dimensions** underneath the active tab in Z-order (never `setVisible(false)` or shrunk).
+- Form-safe visibility/focus shield across main frames and child iframes (`document.hidden = false`, `visibilityState = 'visible'`, `hasFocus() = true`, swallowed `visibilitychange`/`blur`/`pagehide`).
+
+#### 4. Live-Switchable Camera & Microphone Pipeline
+Change camera and mic behavior **mid-call** without interrupting active WebRTC tracks:
+- **8 Camera Modes**: `allow` (real webcam), `loading` (pure spinning circle on dark canvas, zero text), `low-quality` (blurry & compressed), `pixelated` (mosaic), `noisy` (sensor grain & scanlines), `glitch` (stutter & scan-tearing), `freeze` (natural freeze on last live frame), and `deny`.
+- **Microphone Degradation**: Clean audio, mute/deny, or 3 live presets (`low`, `medium`, `high`) combining telephone bandpass filtering, bitcrusher `WaveShaper`, crackle/static injection, and brief dropouts.
+- **Full Track Spoofing**: Patches `getSettings`, `getCapabilities`, `getConstraints`, and `enumerateDevices`, with synthetic streams when no physical device is present.
+
+#### 5. Online Classroom, Study & Capture Tools
+- **Rolling Class Replay Buffer (`ClassReplayModal`)** — Keeps a rolling ring buffer of the last **30 / 60 / 120 seconds** (video + live tab audio) in memory and exports instant `.webm` clips when you miss something important.
+- **Slide & Whiteboard Snapper (`SlideSnapperModal`)** — Watches any cropped region using a `48×27` grayscale luminance diff grid (`slideSnapper.ts`)—even while browsing other tabs in Electron—auto-saves unique slides, and exports a landscape **PDF Slide Album** with optional credit & watermark.
+- **Clean Reader & PDF Exporter (`CleanReaderModal`)** — Distraction-free reading with custom font, size, and paper themes (`light`, `sepia`, `dark`), plus native PDF export with toggleable browser credit (*"Prepared with Sepanj Browser"* / *"تهیه شده توسط مرورگر سپنج"*) and custom watermark footer.
+- **Per-Tab Audio Enhancer** — **Volume Boost up to `400%`** and **Voice Clarity EQ** (210 Hz high-pass, +7.5 dB 2.4 kHz vocal presence boost, 6.5 kHz low-pass, dynamics compressor) for videos and live WebRTC streams.
+- **Page Power Tools (`PagePowerToolsPopover`)**:
+  - Copy & right-click unlocker · Interactive Element Zapper (with undo & scroll-lock fix)
+  - Video Speed (`0.25x`–`8x`) + Force PiP · Timer Accelerator (`1x`–`10x`)
+  - Per-Tab Network Stutter Simulator (`slow-2g`, `unstable`, `offline` via CDP)
+  - **Asset Grabber** (one-click extraction & download of images, PDFs, audio, video, links)
+- **Zero-Permission Recording & Screenshots** — Direct viewport capture (`captureViewportFrame`) or system display capture (`desktopCapturer`) with optional mic mixing to `.webm` / `.png`.
+- **Arabic Exam Analyzer** — Built-in morphological analyzer in the utility drawer covering verb sighahs (14-row conjugation tables), babs, voices, pronouns, nouns, and exam sentence rules (`لم`, `لن`, `لا ناهیه`, `إنّ`).
+
+#### 6. RAM / CPU Performance Control & Safe Share (Boss Key)
+- **Performance Presets (`Eco` / `Balanced` / `Turbo`)** controlling inactive tab auto-sleep timers, replay resolution/FPS/duration, reduced animations, hardware acceleration toggle, and one-click cache/RAM reclaim.
+- **Safe Share / Boss Mode (`F9` or `Alt+Shift+B`)** — Instantly hides classroom/power widgets, bars, and alerts, with optional audio muting and safe-tab switching when sharing your screen.
+
+#### 7. Privacy Shield, Data Saver & Password Vault
+- **Privacy Engine** (`privacy-blocker.js`) — Blocks dangerous protocols (`file:`, `cmd:`, `powershell:`, `vbscript:`, `ms-msdt:`), ads/trackers, and custom domains; optional HTTPS-Only (skipping local IPs/`.local`) and exact-host SafeSearch.
+- **Data Saver** — Cuts telemetry pings, pauses autoplay media, optionally blocks web fonts or heavy images, and tracks live bandwidth saved.
+- **Identity & Theme** — User-Agent + Client Hints spoofing presets, Force Dark mode for bright sites, WebRTC leak guard, and optional clear-on-exit.
+- **OS-Encrypted Password Manager** — Captures standard & SPA login forms, encrypts credentials with Electron `safeStorage`, supports never-save lists, and autofills active tabs.
+
+#### 8. Sepanj Web Store (32 Offline Apps) & Chrome MV3 Extensions
+- **Real Chrome Extensions** — Install from Chrome Web Store ID/URL, local `.crx`/`.zip`, or unpacked folders; toggle, remove, and open real `chrome-extension://` popup & options windows.
+
+<details>
+<summary><b>Browse all 32 built-in offline Sepanj Web Store apps</b></summary>
+
+- **Education (14):** Periodic Table (118 elements), Scientific Calculator, Function Graph Plotter, Equation Solver, Physics Formulas, Chemistry Lab (molar mass & pH), Unit Converter, Leitner Flashcards, Weighted GPA & Study Planner, Persian Literary Devices Quiz, Biology Lab (cell & Punnett square), Number Base & Logic Gates, Mental Math Trainer, English Vocabulary (with speech synthesis).
+- **3D Games & Worlds (5):** 3D Tunnel Runner, Interactive 3D Solar System, 3D Starfighter, 3D Polyhedra & Euler Lab, Isometric 3D Stack Tower.
+- **2D & Brain Games (9):** 2048, Snake, Tetris, Minesweeper, AI Tic-Tac-Toe, Memory Match, Breakout, Sudoku 9×9, Typing Speed Test (FA & EN).
+- **Utilities (4):** Strong Password Generator, Jalali / Gregorian Date & Age Converter, Color & WCAG Contrast Studio, Offline Ambient Focus Sound Mixer.
+
+</details>
+
+#### 9. Calm New Tab & Daily Utilities
+- Custom wallpapers (including minimal canvas), clock, bookmarks, history, download manager, scratchpad notes, Pomodoro focus timer, quick translator, and **Hakim Omar Khayyam Rubaiyat** via Ganjoor API with offline fallback.
+
+---
+
+<a id="architecture"></a>
+
+### Architecture
+
+<details>
+<summary><b>View repository structure</b></summary>
 
 ```text
 sepanj-browser/
-├── .github/workflows/build.yml        # CI verification (lint/test/build) & Windows release build
-├── electron/                          # Electron main process, preloads, security & native services
-│   ├── loader.js                      # Entrypoint supporting Bytenode main.jsc or dev main.js
-│   ├── main.js                        # Main process (WebContentsView, IPC, Vault, Extensions)
-│   ├── preload-ui.cjs                 # Typed contextBridge IPC API (window.sepanjAPI)
+├── .github/workflows/build.yml        # CI verify (sync/lint/test/build) & Windows Release pipeline
+├── electron/
+│   ├── loader.js                      # Bootstraps Bytenode main.jsc or dev main.js
+│   ├── main.js                        # Main process (WebContentsView, IPC, Vault, PDF, i18n)
+│   ├── preload-ui.cjs                 # Sandboxed UI bridge (window.sepanjAPI)
 │   ├── preload-guest.cjs              # Main-world shield, media pipelines, power tools & autofill
-│   ├── compile.js                     # Bytenode V8 bytecode compiler (.jsc)
-│   ├── privacy-blocker.js             # Ad/tracker/protocol filter, Data Saver, HTTPS-Only, SafeSearch
+│   ├── auto-updater.js                # GitHub Releases updater (NSIS in-place + Portable download)
+│   ├── privacy-blocker.js             # Protocol/domain filter, Data Saver, HTTPS-Only, SafeSearch
 │   ├── crx-installer.js               # Safe CRX2/CRX3 & ZIP extractor + Web Store downloader
 │   ├── ganjoor-service.js             # Ganjoor API client with offline Rubaiyat fallback
+│   ├── compile.js                     # Optional Bytenode V8 bytecode compiler (.jsc)
 │   ├── electron-builder.json          # Windows x64 NSIS + Portable packaging config
-│   └── package.json                   # Desktop CommonJS manifest & Electron dependencies
+│   └── package.json                   # Desktop manifest (kept in sync with root version)
+├── scripts/
+│   ├── ensure-icons.mjs               # Generates multi-size build/icon.ico (16–256px) from PNG
+│   └── sync-version.mjs               # Version check, sync & CI patch auto-bump
 ├── src/
-│   ├── App.tsx                        # Central browser state, persistence, shortcuts & Electron sync
-│   ├── index.css                      # Tailwind CSS v4, custom animations & theme tokens
+│   ├── i18n/                          # Offline bilingual engine & complete EN/FA dictionaries
+│   ├── components/                    # Modular React chrome, modals & 32 store-apps/*
+│   ├── utils/                         # Engine, capture, replay, PDF, Arabic analyzer & 24 tests
 │   ├── types/browser.ts               # Core TypeScript domain models & state schemas
-│   ├── utils/                         # Pure logic, capture, PDF/Reader, parsers & unit tests
-│   └── components/                    # Modular React UI + 32 built-in store-apps/*
+│   ├── App.tsx                        # Central state, shortcuts, persistence & Electron sync
+│   └── index.css                      # Tailwind CSS v4, RTL/LTR typography & animations
 ├── server.ts                          # Express web-preview server (proxy, search, translate, API)
-├── vite.config.ts                     # Vite 8 config + unbundled src/assets copy plugin
-└── package.json                       # Scripts and React/Vite/Express dependencies
+└── package.json                       # Scripts & frontend/server dependencies
 ```
+
+</details>
 
 ---
 
+<a id="getting-started"></a>
+
 ### Getting Started
 
-#### Prerequisites
-- **Node.js 20+** and **npm**
-
-#### Installation & Development
-
 ```bash
-# 1. Clone the repository & install dependencies
+# 1. Clone & install dependencies
 git clone https://github.com/keyxerxes/sepanj-browser.git
 cd sepanj-browser
 npm install --legacy-peer-deps
 
-# 2. Run the Web Preview server (http://localhost:3000)
+# 2. Run Web Preview mode (http://localhost:3000)
 npm run dev
 
-# 3. Typecheck & run unit tests (16 automated tests)
+# 3. Verify version sync, types, unit tests (24/24) & web bundle
+node scripts/sync-version.mjs --check
 npm run lint
 npm test
-
-# 4. Build the frontend bundle
 npm run build
 ```
 
-#### Running & Building the Desktop App (Electron)
+#### Desktop Build (Electron / Windows x64)
 
 ```bash
-# Install Electron desktop dependencies inside electron/ (or root when packaging)
+# Install Electron dependencies & run locally
 npm --prefix electron install
-
-# Run Electron locally in development
 npm run electron:dev
 
-# Build Windows x64 NSIS Installer & Portable EXE
+# Build Setup installer, Portable EXE, latest.yml & blockmap
 npm run electron:build:win
 ```
 
-#### CI/CD (GitHub Actions)
-The included workflow in `.github/workflows/build.yml` runs two stages:
-1. **`verify`** (on `push` / `pull_request` to `main` or `master`, and `v*` tags): Executes `npm run lint`, `npm test`, and `npm run build`.
-2. **`release`** (on `workflow_dispatch` or `v*` tags, `windows-latest`): Packages the Windows installer (`Sepanj-Browser-Setup-*.exe`) and portable executable (`Sepanj-Browser-Portable-*.exe`) and uploads them as workflow artifacts.
-
-### License
-
-This project is licensed under the **GNU Affero General Public License v3.0 (`AGPL-3.0`)**. See the [LICENSE](./LICENSE) file for the full text. Copyright (C) 2026 **KeyXerxes**.
+#### CI/CD & Auto-Updates
+`.github/workflows/build.yml` runs on every push to `main` (or manual dispatch):
+1. **`verify`** (`ubuntu-latest`) — Checks version sync, runs `npm run lint`, `npm test`, and `npm run build`.
+2. **`release`** (`windows-latest`) — Runs `sync-version.mjs --auto-bump-ci`, generates/verifies icons (`build/icon.ico` & `build/icon.png`), packages Windows `Setup` + `Portable` + `latest.yml` + `.blockmap`, and publishes directly to **GitHub Releases**.
 
 ---
 
 <a id="مستندات-فارسی"></a>
 
+<div dir="rtl">
+
 ## مستندات فارسی
 
 ### معرفی مرورگر سپنج
 
-**مرورگر سپنج (Sepanj Browser)** یک مرورگر دسکتاپ سریع، مدرن، کم‌مصرف و متمرکز بر حریم خصوصی و ابزارهای کاربردی آموزشی است که بر پایه **Electron 35 (موتور واقعی Chromium `WebContentsView`)**، **React 19**، **TypeScript** و **Tailwind CSS v4** توسعه یافته است.
+**مرورگر سپنج (Sepanj Browser)** یک مرورگر دسکتاپ سریع، مدرن، سبک و متمرکز بر حریم خصوصی و ابزارهای هوشمند کلاس و مطالعه است که بر پایه **Electron 35 (موتور واقعی Chromium `WebContentsView`)**، **React 19**، **TypeScript** و **Tailwind CSS v4** ساخته شده است.
 
-معماری پروژه به‌صورت دوگانه طراحی شده است تا هم به‌عنوان **اپلیکیشن دسکتاپ واقعی ویندوز** اجرا شود و هم در **حالت پیش‌نمایش وب** (از طریق سرور داخلی Express روی پورت `3000`) تمام امکانات رابط کاربری، پروکسی سازگاری، جستجو و ترجمه را ارائه دهد.
-
----
-
-### قابلیت‌ها و امکانات کامل
-
-#### ۱. مدیریت تب عمودی، خواب تب‌ها و نمای دوقسمتی (Split View)
-* **سایدبار عمودی تاشو**: پشتیبانی از تب‌های سنجاق‌شده (Pinned)، نشانگر پخش صدا و دکمه میوت، و قابلیت خواباندن تب‌ها برای آزادسازی رم.
-* **نمای دوقسمتی هم‌زمان (Split View)**: نمایش دو صفحه مستقل در کنار هم با امکان تنظیم نسبت عرض و جابه‌جایی سریع بین دو پنل.
-* **نوار ابزار کاملاً قابل سفارشی‌سازی**: جابه‌جایی و فعال/غیرفعال‌سازی آیکون ابزارها در سمت چپ و راست نوار بالا (`ToolbarCustomizer`).
-
-#### ۲. تغییر تب بدون تشخیص (Zero-Detection Tab Switching)
-* غیرفعال‌سازی کامل مکانیزم‌های مکث و تراتل تب‌های پس‌زمینه در کرومیوم (`disable-renderer-backgrounding`، `disable-background-timer-throttling` و `CalculateNativeWinOcclusion`).
-* تب‌های پس‌زمینه در Electron هرگز کوچک یا مخفی نمی‌شوند؛ بلکه در ابعاد کامل و زنده در لایه‌های زیری (Z-Order) باقی می‌مانند.
-* تزریق سپر محافظتی در صفحه اصلی و تمام `iframe`ها (`visibilityState` همیشه `'visible'`، `document.hidden` همیشه `false`، `hasFocus()` همیشه `true` و مسدودسازی رویدادهای `visibilitychange` و `blur` بدون ایجاد اختلال در کارکرد فرم‌ها).
-
-#### ۳. کنترل لحظه‌ای و زنده دوربین و میکروفون
-امکان تغییر وضعیت دوربین و میکروفون **در میان تماس زنده** بدون قطع شدن استریم یا نمایش خطا:
-* **۸ حالت دوربین**: عادی (`allow`)، حالت لودینگ با دایره چرخان ساده بدون هیچ متن (`loading`)، کاهش کیفیت (`low-quality`)، پیکسلی (`pixelated`)، نویز و برفک حسگر (`noisy`)، قطع‌ووصلی و پرش (`glitch`)، فریز طبیعی روی آخرین فریم زنده (`freeze`) و مسدود (`deny`).
-* **تغییر کیفیت میکروفون**: انتقال صدای شفاف یا شبیه‌سازی اختلال صدا با فیلتر باندگذر، Bitcrusher، نویز خط و قطعی‌های لحظه‌ای در ۳ سطح شدت (`کم`، `متوسط`، `زیاد`) به‌همراه شبیه‌سازی کامل مشخصات سخت‌افزاری برای سایت‌های تست وبکم و میکروفون.
-
-#### ۴. ابزارهای هوشمند کلاس آنلاین، مطالعه و تولید محتوا
-* **شکارچی هوشمند تخته و اسلاید استاد (`SlideSnapperModal`)**: انتخاب بخش دلخواه صفحه (تخته یا اسلاید)، پایش خودکار تغییرات با الگوریتم مقایسه گرید روشنایی (`48×27`) بدون اختلال هنگام جابه‌جایی تب‌ها، ثبت خودکار اسلایدهای جدید و خروجی آلبوم **PDF** افقی با قابلیت تنظیم واترمارک.
-* **مقاله‌خوان تمیز و خروجی PDF (`CleanReaderModal`)**: حذف تبلیغات و منوهای مزاحم، شخصی‌سازی فونت، اندازه متن و تم کاغذ (روشن/کرم/تاریک)، کپی متن خالص و خروجی PDF با امکان نمایش یا حذف نوشته‌ی **«تهیه شده توسط مرورگر سپنج»** و افزودن **واترمارک اختصاصی کاربر** در پایین تمام صفحات PDF.
-* **تقویت صدا و شفاف‌ساز صدای استاد**: افزایش بلندی صدای تب تا **۴۰۰٪** و فیلتر اختصاصی **Voice Clarity EQ** برای کاهش بم/نویز و تقویت فرکانس‌های گفتار روی ویدیوها و تماس‌های WebRTC.
-* **مجموعه ابزارهای صفحه (`PagePowerToolsPopover`)**:
-  * **قفل‌شکن کپی و راست‌کلیک**: آزادسازی انتخاب متن و کپی در سایت‌های محدودشده.
-  * **حذف‌کننده تعاملی المان (Zapper)**: حذف پنجره‌ها و بنرهای مزاحم با یک کلیک + آزادسازی اسکرول قفل‌شده صفحه.
-  * **کنترل سرعت ویدیو تا 8x و پنجره شناور اجباری (Force PiP)**.
-  * **شتاب‌دهنده تایمرها تا 10x** و **شبیه‌ساز اختلال شبکه در سطح تب** (`slow-2g`، `unstable`، `offline`).
-  * **شکارچی فایل‌ها (`AssetGrabberModal`)**: استخراج و دانلود سریع عکس‌ها، فایل‌های PDF/جزوه، ویدیو/صوت و لینک‌های صفحه.
-* **ضبط مستقیم صفحه و اسکرین‌شات بدون پنجره مجوز**: ضبط زنده محیط مرورگر یا کل صفحه سیستم با امکان ترکیب صدای میکروفون و ذخیره مستقیم با فرمت `WebM` یا `PNG`.
-
-#### ۵. سپر حریم خصوصی، تغییر هویت و صرفه‌جویی اینترنت (Data Saver)
-* مسدودسازی تبلیغات، ردیاب‌ها، دامنه‌های سفارشی و پروتکل‌های خطرناک (`file://`, `cmd://`, `powershell://` و ...).
-* حالت **Data Saver** با مسدودسازی تله‌متری، بارگذاری تنبل، توقف پخش خودکار و نمایش لحظه‌ای حجم صرفه‌جویی‌شده.
-* تغییر هویت مرورگر (`User-Agent` و `Client Hints`)، حالت تاریک اجباری برای سایت‌های روشن (`Force Dark`) و پاک‌سازی اطلاعات هنگام خروج.
-
-#### ۶. سپنج وب استور (۳۲ اپ آفلاین) و افزونه‌های کروم MV3
-* **سپنج وب استور**: ۳۲ مینی‌اپ و بازی کاملاً آفلاین در ۴ دسته: **۱۴ ابزار درسی و آموزشی** (جدول تناوبی، ماشین‌حساب مهندسی، رسم نمودار، حل معادله، فیزیک، شیمی، جعبه لایتنر، معدل‌گیر، ادبیات، زیست، مدار منطقی، ...)، **۵ بازی و دنیای سه‌بعدی** (تونل سرعت، منظومه شمسی تعاملی، نبرد فضایی، احجام هندسی ۳D، برج‌سازی)، **۹ بازی فکری دوبعدی** (۲۰۴۸، مار، تتریس، مین‌یاب، دوز، سودوکو، تست تایپ، ...) و **۴ ابزار کاربردی** (رمزساز، تبدیل تاریخ شمسی، استودیو رنگ، صدای تمرکز).
-* **افزونه‌های کروم**: نصب مستقیم از Chrome Web Store، فایل `.crx`/`.zip` یا پوشه Unpacked و اجرای پنجره پاپ‌آپ واقعی اکستنشن‌ها.
-
-#### ۷. مدیریت رمز عبور و دستیار روزانه
-* ذخیره امن رمزهای عبور با رمزنگاری سیستم‌عامل (`safeStorage`) و پرکردن خودکار فرم‌های ورود.
-* صفحه خانه آرام‌بخش همراه با ساعت، والپیپرهای اختصاصی و **رباعیات حکیم عمر خیام** متصل به API گنجور (با آرشیو آفلاین)، به همراه دانلود منیجر، تاریخچه، بوکمارک، مترجم سریع، دفترچه یادداشت و تایمر تمرکز.
+این پروژه با معماری دوگانه طراحی شده است:
+- **حالت دسکتاپ واقعی (`Electron`)**: تب‌های چندپردازشی واقعی کرومیوم، ذخیره رمز عبور با رمزنگاری سیستم‌عامل (`safeStorage`)، فیلترینگ شبکه و نشست، پشتیبانی از افزونه‌های واقعی کروم، خروجی `printToPDF` و آپدیت خودکار از GitHub Releases.
+- **حالت پیش‌نمایش وب (`Express + Vite`)**: اجرای رابط کاربری روی پورت `3000` همراه با پروکسی امن سازگاری، جستجو، ترجمه و اتصال به API گنجور.
 
 ---
 
-### راهنمای سریع نصب، اجرا و بیلد
+### مهم‌ترین قابلیت‌ها
+
+#### ۱. دوزبانه کامل و ۱۰۰٪ آفلاین (فارسی / انگلیسی)
+- دکمه تغییر زبان **`FA` / `EN`** همیشه در نوار بالای مرورگر و بخش تنظیمات در دسترس است.
+- تغییر لحظه‌ای جهت صفحه (`RTL` ↔ `LTR`)، فونت، تمام منوها، پنجره‌ها، راهنما، فروشگاه سپنج، همه ۳۲ برنامه و بازی داخلی، خروجی PDF، عنوان پنجره و منوی راست‌کلیک Electron — **بدون هیچ وابستگی به ترجمه آنلاین**.
+
+#### ۲. مدیریت تب عمودی، خواب تب‌ها و Split View
+- **سایدبار تاشو** با تب‌های سنجاق‌شده، نشانگر صدا/میوت و خواباندن/بیدارکردن تب‌ها برای آزادسازی رم.
+- **نمای دوقسمتی (Split View)** با نسبت عرض قابل تنظیم و **سفارشی‌سازی کامل ۳۷ ویجت نوار ابزار** با کشیدن و رها کردن (Drag & Drop).
+
+#### ۳. تغییر تب بدون تشخیص (Zero-Detection Tab Switching)
+- غیرفعال‌سازی کامل تراتل و مکث تب‌های پس‌زمینه کرومیوم (`disable-renderer-backgrounding`، `disable-background-timer-throttling` و `CalculateNativeWinOcclusion`).
+- تب‌های پس‌زمینه هرگز مخفی یا کوچک نمی‌شوند و در ابعاد کامل در لایه‌های زیری (Z-Order) فعال می‌مانند.
+- سپر محافظتی سازگار با فرم‌ها در صفحه اصلی و تمام `iframe`ها (`visibilityState = 'visible'`، `document.hidden = false`، `hasFocus() = true`).
+
+#### ۴. کنترل زنده دوربین و میکروفون وسط تماس
+- **۸ حالت دوربین**: عادی (`allow`)، لودینگ ساده با دایره چرخان بدون متن (`loading`)، کیفیت پایین (`low-quality`)، پیکسلی (`pixelated`)، نویزی (`noisy`)، پرش و قطع‌ووصلی (`glitch`)، فریز طبیعی روی آخرین تصویر (`freeze`) و مسدود (`deny`).
+- **۳ سطح اختلال میکروفون** (`کم`، `متوسط`، `زیاد`) با فیلتر باندگذر تلفنی، Bitcrusher، نویز خط و قطعی‌های لحظه‌ای به‌همراه سازگاری کامل با سایت‌های تست سخت‌افزار.
+
+#### ۵. ابزارهای هوشمند کلاس آنلاین، ضبط و مطالعه
+- **حافظه بازپخش لحظات قبلی کلاس (`ClassReplayModal`)**: نگهداری چرخشی **۳۰ / ۶۰ / ۱۲۰ ثانیه** آخر تصویر کلاس **همراه با صدا** و خروجی فوری فایل `.webm`.
+- **شکارچی هوشمند اسلاید و تخته (`SlideSnapperModal`)**: پایش خودکار محدوده دلخواه با مقایسه گرید روشنایی (`48×27`) حتی هنگام جابه‌جایی تب در Electron و ساخت آلبوم **PDF** افقی با واترمارک دلخواه.
+- **مقاله‌خوان تمیز و خروجی PDF (`CleanReaderModal`)**: حذف شلوغی‌های صفحه، تم روشن/کرم/تاریک، و خروجی PDF با امکان نمایش/حذف نوشته‌ی «تهیه شده توسط مرورگر سپنج» و واترمارک اختصاصی.
+- **تقویت صدا تا ۴۰۰٪ و شفاف‌ساز صدای استاد (`Voice Clarity EQ`)** روی ویدیوها و تماس‌های WebRTC.
+- **ابزارهای صفحه (`PagePowerToolsPopover`)**: آزادسازی کپی و راست‌کلیک، حذف تعاملی بنر و پاپ‌آپ (Zapper)، سرعت ویدیو تا `8x` + Force PiP، شتاب تایمر تا `10x`، شبیه‌ساز اینترنت کُند/قطع روی هر تب و **شکارچی فایل‌ها (`AssetGrabberModal`)**.
+- **ضبط مستقیم صفحه و اسکرین‌شات بدون پنجره مجوز** با فرمت `WebM` و `PNG`.
+- **تحلیل‌گر امتحانی عربی** شامل صرف ۱۴ صیغه فعل، باب‌ها، ضمایر، تشخیص اسم و قواعد جمله (`لم`، `لن`، `لا ناهیه`، `إنّ`).
+
+#### ۶. کنترل رم/سی‌پی‌یو و حالت ایمن (`F9`)
+- **پروفایل‌های مصرف (`اقتصادی` / `متعادل` / `توربو`)** برای کنترل خواب خودکار تب‌های غیرفعال، کیفیت و مدت بازپخش کلاس، کاهش انیمیشن، شتاب سخت‌افزاری و آزادسازی سریع حافظه.
+- **کلید اضطراری اشتراک صفحه (`F9` یا `Alt+Shift+B`)**: مخفی‌سازی آنی ابزارها و هشدارهای ویژه هنگام ارائه یا حضور دیگران، با امکان قطع صدا و جابه‌جایی به تب امن.
+
+#### ۷. حریم خصوصی، Data Saver، مدیریت رمز و افزونه‌ها
+- مسدودسازی پروتکل‌های خطرناک (`file:`، `cmd:`، `powershell:`، `vbscript:`، `ms-msdt:`)، تبلیغات، ردیاب‌ها و دامنه‌های سفارشی + HTTPS-Only و SafeSearch اختیاری.
+- **Data Saver**، تغییر هویت (`User-Agent` و `Client Hints`)، حالت تاریک اجباری (`Force Dark`) و **مدیریت رمز عبور رمزنگاری‌شده (`safeStorage`)** با پرکردن خودکار.
+- **سپنج وب استور (۳۲ برنامه و بازی کاملاً آفلاین)** در ۴ دسته (۱۴ آموزشی، ۵ سه‌بعدی، ۹ بازی دوبعدی/فکری و ۴ کاربردی) + نصب **افزونه‌های واقعی کروم** از Web Store، فایل `.crx`/`.zip` یا پوشه Unpacked.
+- صفحه خانه آرام‌بخش با والپیپرهای اختصاصی، **رباعیات خیام** (متصل به API گنجور با آرشیو آفلاین)، دانلود منیجر، تاریخچه، بوکمارک، مترجم سریع، دفترچه یادداشت و تایمر تمرکز.
+
+---
+
+### نصب، اجرا و بیلد سریع
 
 ```bash
 # نصب وابستگی‌ها
 npm install --legacy-peer-deps
 
-# اجرای سرور پیش‌نمایش وب (پورت 3000)
+# اجرای پیش‌نمایش وب (پورت 3000)
 npm run dev
 
-# بررسی خطاهای تایپ‌اسکریپت و اجرای تست‌های واحد
+# بررسی هم‌خوانی نسخه‌ها، تایپ‌ها، ۲۴ تست واحد و بیلد وب
+node scripts/sync-version.mjs --check
 npm run lint
 npm test
-
-# ساخت نسخه وب (dist/)
 npm run build
 
-# نصب وابستگی‌های دسکتاپ و اجرای Electron
+# اجرا و بیلد نسخه دسکتاپ ویندوز (Setup و Portable x64)
 npm --prefix electron install
 npm run electron:dev
-
-# بیلد نسخه نهایی ویندوز (Setup و Portable x64)
 npm run electron:build:win
 ```
 
----
-
-### لایسنس
-
-این پروژه تحت لایسنس **GNU Affero General Public License v3.0 (`AGPL-3.0`)** منتشر شده است. متن کامل در فایل [LICENSE](./LICENSE) قرار دارد. حق نشر © 2026 **KeyXerxes**.
+</div>
 
 ---
 
-**Crafted by [KeyXerxes](https://github.com/keyxerxes)** · *طراحی و توسعه توسط [KeyXerxes](https://github.com/keyxerxes)*
+### License · لایسنس
+
+Licensed under the **GNU Affero General Public License v3.0 (`AGPL-3.0`)**. See [LICENSE](./LICENSE) for full details.  
+این پروژه تحت لایسنس **AGPL-3.0** منتشر شده است. متن کامل در فایل [LICENSE](./LICENSE) قرار دارد.
+
+<div align="center">
+<br />
+<b>Copyright © 2026 <a href="https://github.com/keyxerxes">KeyXerxes</a></b><br />
+<sub>Built with care for focus, privacy, and smoother learning.</sub>
+</div>
