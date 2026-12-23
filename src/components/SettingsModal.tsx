@@ -24,6 +24,9 @@ import {
   ExternalLink,
   Sparkles,
   AlertCircle,
+  Cpu,
+  Zap,
+  MoonStar,
 } from 'lucide-react';
 import type {
   PrivacySettings,
@@ -35,18 +38,23 @@ import type {
   SavedPasswordItem,
   ToolbarLayoutConfig,
   AppUpdateState,
+  PerformanceSettings,
+  PerformancePreset,
+  BossModeSettings,
 } from '../types/browser';
 import {
   SPOOF_PRESETS,
   formatBytes,
   validateCustomBlockedDomain,
 } from '../utils/browserEngine';
+import { applyPerformancePreset } from '../utils/performanceControl';
 import { ToolbarCustomizer } from './ToolbarCustomizer';
 
 export type SettingsTab =
   | 'toolbar'
   | 'media'
   | 'datasaver'
+  | 'performance'
   | 'passwords'
   | 'appearance'
   | 'privacy'
@@ -83,6 +91,13 @@ interface SettingsModalProps {
   onDeletePassword: (id: string) => void;
   onRemoveNeverSaveOrigin: (origin: string) => void;
   onClearDataNow: () => void;
+  performance: PerformanceSettings;
+  bossMode: BossModeSettings;
+  sleepingTabsCount?: number;
+  openTabsCount?: number;
+  onUpdatePerformance: (next: PerformanceSettings) => void;
+  onUpdateBossMode: (next: BossModeSettings) => void;
+  onReclaimMemoryNow?: () => Promise<{ sleptCount: number }>;
   updateState?: AppUpdateState;
   isElectron?: boolean;
   onCheckForUpdates?: () => void;
@@ -117,6 +132,13 @@ export function SettingsModal({
   onDeletePassword,
   onRemoveNeverSaveOrigin,
   onClearDataNow,
+  performance,
+  bossMode,
+  sleepingTabsCount = 0,
+  openTabsCount = 1,
+  onUpdatePerformance,
+  onUpdateBossMode,
+  onReclaimMemoryNow,
   updateState,
   isElectron = false,
   onCheckForUpdates,
@@ -130,6 +152,7 @@ export function SettingsModal({
   const [customUa, setCustomUa] = useState(spoofProfile.userAgent);
   const [customPlatform, setCustomPlatform] = useState(spoofProfile.platform);
   const [clearedBanner, setClearedBanner] = useState(false);
+  const [reclaimStatus, setReclaimStatus] = useState<string>('');
 
   // Passwords Manager state
   const [pwSearch, setPwSearch] = useState('');
@@ -252,8 +275,9 @@ export function SettingsModal({
     { id: 'toolbar', label: 'چیدمان نوارها (Drag & Drop)', icon: LayoutGrid },
     { id: 'media', label: 'دوربین و میکروفون', icon: Camera },
     { id: 'datasaver', label: 'بهینه‌سازی مصرف اینترنت', icon: Gauge },
+    { id: 'performance', label: 'مدیریت رم و CPU', icon: Cpu },
     { id: 'passwords', label: 'رمزهای عبور', icon: KeyRound },
-    { id: 'appearance', label: 'ظاهر و میانبرها', icon: Sun },
+    { id: 'appearance', label: 'ظاهر و کلید وحشت', icon: Sun },
     { id: 'privacy', label: 'حریم خصوصی (اختیاری)', icon: Shield },
     { id: 'spoof', label: 'هویت مرورگر (اختیاری)', icon: Laptop },
     { id: 'about', label: 'درباره ما', icon: Info },
@@ -469,6 +493,264 @@ export function SettingsModal({
                       </label>
                     );
                   })}
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'performance' && (
+              <div className="space-y-5">
+                {/* Performance Preset Selector */}
+                <div className="space-y-2.5">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    پروفایل مدیریت منابع (رم و پردازنده)
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {(
+                      [
+                        {
+                          id: 'eco' as PerformancePreset,
+                          title: 'اقتصادی (کم‌مصرف)',
+                          desc: 'خواب سریع تب‌ها (۵د)، بافر ۳۰ث سبک و حذف افکت‌های گرافیکی',
+                        },
+                        {
+                          id: 'balanced' as PerformancePreset,
+                          title: 'متعادل (پیشنهادی)',
+                          desc: 'خواب خودکار ۱۵د، بافر ۶۰ث (۱۰ فریم) و تعادل سرعت و رم',
+                        },
+                        {
+                          id: 'performance' as PerformancePreset,
+                          title: 'حداکثر قدرت',
+                          desc: 'بدون خواب خودکار تب‌ها، بافر ۱۲۰ث واضح و روان (۱۵ فریم)',
+                        },
+                      ] as const
+                    ).map((item) => {
+                      const active = performance.preset === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => onUpdatePerformance(applyPerformancePreset(item.id, performance))}
+                          className={`flex flex-col items-start rounded-xl border p-3 text-right transition-all ${
+                            active
+                              ? 'border-indigo-500 bg-indigo-50/75 dark:bg-indigo-950/35 shadow-2xs'
+                              : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                          }`}
+                        >
+                          <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                            {item.title}
+                          </div>
+                          <div className="mt-1 text-[10.5px] leading-relaxed text-slate-500 dark:text-slate-400">
+                            {item.desc}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Auto Tab Sleep Controls */}
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#13161D] p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="flex items-start gap-2.5">
+                      <MoonStar className="h-4.5 w-4.5 text-indigo-500 mt-0.5 shrink-0" />
+                      <div>
+                        <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          خواب خودکار تب‌های غیرفعال (Tab Sleeping)
+                        </div>
+                        <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                          تب‌های پس‌زمینه را پس از بیکاری به خواب می‌برد تا رم آزاد شود (تب فعال، سنجاق‌شده، دوتایی، شکار اسلاید و بازپخش هرگز خوابانده نمی‌شوند).
+                        </p>
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      aria-label="خواب خودکار تب‌های غیرفعال"
+                      checked={performance.autoSleepEnabled}
+                      onChange={(e) =>
+                        onUpdatePerformance({
+                          ...performance,
+                          autoSleepEnabled: e.target.checked,
+                        })
+                      }
+                      className="mt-0.5 h-4 w-4 accent-indigo-600 rounded"
+                    />
+                  </div>
+
+                  {performance.autoSleepEnabled && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-800">
+                      <span className="text-[11px] text-slate-600 dark:text-slate-300">
+                        زمان بیکاری قبل از خواب تب:
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {([5, 15, 30, 60] as const).map((mins) => (
+                          <button
+                            key={mins}
+                            type="button"
+                            onClick={() =>
+                              onUpdatePerformance({
+                                ...performance,
+                                autoSleepMinutes: mins,
+                              })
+                            }
+                            className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                              performance.autoSleepMinutes === mins
+                                ? 'bg-indigo-600 text-white'
+                                : 'bg-white dark:bg-[#191D26] border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {mins} دقیقه
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* One-Click Reclaim RAM Now */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/20 p-4">
+                  <div>
+                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      آزادسازی فوری رم و کش مرورگر
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300">
+                      هم‌اکنون {openTabsCount} تب باز و {sleepingTabsCount} تب در خواب دارید.
+                      {reclaimStatus ? ` — ${reclaimStatus}` : ''}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await onReclaimMemoryNow?.();
+                      setReclaimStatus(
+                        res && res.sleptCount > 0
+                          ? `${res.sleptCount} تب به خواب رفت و کش آزاد شد`
+                          : 'کش پاک‌سازی و رم آزاد شد'
+                      );
+                      window.setTimeout(() => setReclaimStatus(''), 3200);
+                    }}
+                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 text-xs font-medium text-white shadow-2xs"
+                  >
+                    <Zap className="h-3.5 w-3.5" />
+                    <span>آزادسازی فوری رم</span>
+                  </button>
+                </div>
+
+                {/* Rolling Replay Resource Caps */}
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    سقف مصرف رم برای بازپخش لحظات اخیر کلاس (تصویر + صدا)
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      مدت نگهداری در رم:
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {([30, 60, 120] as const).map((sec) => (
+                        <button
+                          key={sec}
+                          type="button"
+                          onClick={() =>
+                            onUpdatePerformance({
+                              ...performance,
+                              replayDurationSeconds: sec,
+                            })
+                          }
+                          className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                            performance.replayDurationSeconds === sec
+                              ? 'bg-indigo-600 text-white'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {sec} ثانیه
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      کیفیت و نرخ فریم (اثر روی CPU):
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          { fps: 8, width: 960, label: 'کم‌مصرف (8 FPS)' },
+                          { fps: 10, width: 1280, label: 'متعادل (10 FPS)' },
+                          { fps: 15, width: 1280, label: 'روان (15 FPS)' },
+                        ] as const
+                      ).map((opt) => {
+                        const active =
+                          performance.replayFps === opt.fps &&
+                          performance.replayMaxWidth === opt.width;
+                        return (
+                          <button
+                            key={opt.fps}
+                            type="button"
+                            onClick={() =>
+                              onUpdatePerformance({
+                                ...performance,
+                                replayFps: opt.fps,
+                                replayMaxWidth: opt.width,
+                              })
+                            }
+                            className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                              active
+                                ? 'bg-indigo-600 text-white'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* UI Effects & Hardware Acceleration */}
+                <div className="space-y-2.5">
+                  <label className="flex items-start justify-between gap-4 rounded-xl border border-slate-200/80 dark:border-slate-800 p-3.5 cursor-pointer hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                    <div>
+                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        کاهش انیمیشن‌ها و افکت‌های گرافیکی رابط کاربری
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        حذف بلور پس‌زمینه و انیمیشن‌ها برای کاهش مصرف CPU در لپ‌تاپ‌های ضعیف‌تر.
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={performance.reduceAnimations}
+                      onChange={(e) =>
+                        onUpdatePerformance({
+                          ...performance,
+                          reduceAnimations: e.target.checked,
+                        })
+                      }
+                      className="mt-0.5 h-4 w-4 accent-indigo-600 rounded"
+                    />
+                  </label>
+
+                  <label className="flex items-start justify-between gap-4 rounded-xl border border-slate-200/80 dark:border-slate-800 p-3.5 cursor-pointer hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                    <div>
+                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        شتاب‌سخت‌افزاری کارت گرافیک (Hardware Acceleration)
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        در سیستم‌های دارای رم گرافیکی پایین می‌توانید خاموش کنید تا بار به CPU منتقل شود (نیازمند راه‌اندازی مجدد).
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={performance.hardwareAcceleration}
+                      onChange={(e) =>
+                        onUpdatePerformance({
+                          ...performance,
+                          hardwareAcceleration: e.target.checked,
+                        })
+                      }
+                      className="mt-0.5 h-4 w-4 accent-indigo-600 rounded"
+                    />
+                  </label>
                 </div>
               </div>
             )}
@@ -1052,6 +1334,46 @@ export function SettingsModal({
                   </button>
                 </div>
 
+                {/* Boss Mode & Share-Screen Safe Mode */}
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        کلید وحشت و حالت امن اشتراک‌گذاری صفحه (Boss Mode)
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                        با زدن کلید <kbd className="font-mono-code rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5">F9</kbd> یا <kbd className="font-mono-code rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5">Alt+Shift+B</kbd> تمام ابزارهای خاص، نوار ضبط و آیکون‌های اضافه مخفی می‌شوند.
+                      </div>
+                    </div>
+                  </div>
+                  <label className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800 cursor-pointer">
+                    <span className="text-[11px] text-slate-700 dark:text-slate-300">
+                      هنگام فعال‌شدن حالت امن، فوراً به صفحه تب جدید جابه‌جا شو (با F9 مجدد برمی‌گردد)
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={bossMode.switchToSafeTab}
+                      onChange={(e) =>
+                        onUpdateBossMode({ ...bossMode, switchToSafeTab: e.target.checked })
+                      }
+                      className="h-4 w-4 accent-indigo-600 rounded"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-3 cursor-pointer">
+                    <span className="text-[11px] text-slate-700 dark:text-slate-300">
+                      قطع فوری صدای تب فعال هنگام زدن کلید وحشت
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={bossMode.muteActiveAudio}
+                      onChange={(e) =>
+                        onUpdateBossMode({ ...bossMode, muteActiveAudio: e.target.checked })
+                      }
+                      className="h-4 w-4 accent-indigo-600 rounded"
+                    />
+                  </label>
+                </div>
+
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2.5">
                   <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                     میانبرهای صفحه‌کلید
@@ -1080,6 +1402,14 @@ export function SettingsModal({
                     <div className="flex items-center justify-between">
                       <span>بوکمارک / تاریخچه</span>
                       <kbd className="font-mono-code rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5">Ctrl+B / H</kbd>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span>کلید وحشت / حالت امن</span>
+                      <kbd className="font-mono-code rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5">F9</kbd>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span>ضبط صفحه / اسکرین‌شات</span>
+                      <kbd className="font-mono-code rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5">Alt+Shift+R / S</kbd>
                     </div>
                   </div>
                 </div>

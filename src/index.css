@@ -116,15 +116,44 @@
   animation: drawerSlideIn 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-/* Flagship OLED Boot Splash Choreography (3s cinematic sequence) */
-@keyframes bootBackdropBloom {
+/* Sepanj Browser — Architectural Pointed-Arch Opening Choreography */
+@keyframes sepanjSplashExit {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes sepanjStageExit {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-16px) scale(0.965);
+  }
+}
+
+@keyframes sepanjPortalExit {
+  0% {
+    transform: scale(1);
+  }
+  100% {
+    transform: scale(1.18);
+  }
+}
+
+@keyframes sepanjAmbientBreathe {
   0% {
     opacity: 0;
-    transform: scale(0.65);
+    transform: scale(0.75);
   }
-  45% {
+  55% {
     opacity: 1;
-    transform: scale(1.04);
+    transform: scale(1.03);
   }
   100% {
     opacity: 0.9;
@@ -132,54 +161,64 @@
   }
 }
 
-@keyframes bootHorizonFlare {
+@keyframes sepanjAmbientAmber {
   0% {
     opacity: 0;
-    transform: scaleX(0.08);
+    transform: scale(0.6);
   }
-  30% {
-    opacity: 0.95;
-    transform: scaleX(1.05);
-  }
-  100% {
-    opacity: 0;
-    transform: scaleX(1.35);
-  }
-}
-
-@keyframes bootShockwave {
-  0% {
-    opacity: 0.75;
-    transform: scale(0.55);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(2.35);
-  }
-}
-
-@keyframes bootEmblemEnter {
-  0% {
-    opacity: 0;
-    transform: scale(0.72) rotate(-22deg);
-    filter: blur(12px);
-  }
-  55% {
+  65% {
     opacity: 1;
-    transform: scale(1.03) rotate(2deg);
-    filter: blur(0px);
+    transform: scale(1.06);
   }
   100% {
-    opacity: 1;
-    transform: scale(1) rotate(0deg);
-    filter: blur(0px);
+    opacity: 0.85;
+    transform: scale(1);
   }
 }
 
-@keyframes bootStrokeDraw {
+@keyframes sepanjGridFadeLight {
   0% {
-    stroke-dashoffset: 320;
-    opacity: 0.2;
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  100% {
+    opacity: 0.3;
+    transform: scale(1);
+  }
+}
+
+@keyframes sepanjGridFadeDark {
+  0% {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  100% {
+    opacity: 0.18;
+    transform: scale(1);
+  }
+}
+
+@keyframes sepanjAstrolabeSpin {
+  0% {
+    opacity: 0;
+    transform: rotate(-28deg) scale(0.84);
+  }
+  45% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+@keyframes sepanjArchTrace {
+  0% {
+    stroke-dashoffset: 100;
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
   }
   100% {
     stroke-dashoffset: 0;
@@ -187,44 +226,91 @@
   }
 }
 
-@keyframes bootCompassNeedle {
+@keyframes sepanjPlinthExpand {
   0% {
     opacity: 0;
-    transform: scale(0.4) rotate(-65deg);
-  }
-  65% {
-    opacity: 1;
-    transform: scale(1.06) rotate(5deg);
+    transform: scaleX(0);
   }
   100% {
     opacity: 1;
-    transform: scale(1) rotate(0deg);
+    transform: scaleX(1);
   }
 }
 
-@keyframes bootTitleReveal {
+@keyframes sepanjKeystonePop {
   0% {
     opacity: 0;
-    transform: translateY(20px) scale(0.96);
-    filter: blur(10px);
+    transform: scale(0) rotate(-45deg);
+  }
+  42% {
+    opacity: 1;
+    transform: scale(1.22) rotate(0deg);
+  }
+  75% {
+    opacity: 0.95;
+    transform: scale(0.92) rotate(0deg);
+  }
+  100% {
+    opacity: 0.78;
+    transform: scale(0.78) rotate(0deg);
+  }
+}
+
+@keyframes sepanjLogoShellRise {
+  0% {
+    opacity: 0;
+    transform: translateY(20px) scale(0.88);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.025);
   }
   100% {
     opacity: 1;
     transform: translateY(0) scale(1);
-    filter: blur(0px);
   }
 }
 
-@keyframes bootShimmerSweep {
+@keyframes sepanjLogoCurtainReveal {
   0% {
-    background-position: 180% 0;
+    clip-path: inset(100% 0% 0% 0%);
+    transform: translateY(10px) scale(0.94);
   }
   100% {
-    background-position: -80% 0;
+    clip-path: inset(0% 0% 0% 0%);
+    transform: translateY(0) scale(1);
   }
 }
 
-@keyframes bootLineExpand {
+@keyframes sepanjCrystalSheen {
+  0% {
+    opacity: 0;
+    transform: translateX(-140%) rotate(22deg);
+  }
+  30% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(145%) rotate(22deg);
+  }
+}
+
+@keyframes sepanjMaskRise {
+  0% {
+    opacity: 0;
+    transform: translateY(110%);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0%);
+  }
+}
+
+@keyframes sepanjRuleGrow {
   0% {
     opacity: 0;
     transform: scaleX(0);
@@ -235,77 +321,115 @@
   }
 }
 
-@keyframes bootProgressFill {
+@keyframes sepanjSkipHintFade {
   0% {
-    transform: scaleX(0);
+    opacity: 0;
+    transform: translateY(4px);
   }
   100% {
-    transform: scaleX(1);
+    opacity: 0.85;
+    transform: translateY(0);
   }
 }
 
-.boot-bloom {
-  animation: bootBackdropBloom 1600ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+.sepanj-splash-exit {
+  pointer-events: none;
+  animation: sepanjSplashExit 480ms cubic-bezier(0.65, 0, 0.35, 1) forwards;
 }
 
-.boot-flare {
-  animation: bootHorizonFlare 1200ms cubic-bezier(0.16, 1, 0.3, 1) 120ms both;
+.sepanj-stage {
+  will-change: transform, opacity;
 }
 
-.boot-shockwave-1 {
-  animation: bootShockwave 1500ms cubic-bezier(0.16, 1, 0.3, 1) 260ms both;
+.sepanj-stage-exit {
+  animation: sepanjStageExit 440ms cubic-bezier(0.65, 0, 0.35, 1) forwards;
 }
 
-.boot-shockwave-2 {
-  animation: bootShockwave 1700ms cubic-bezier(0.16, 1, 0.3, 1) 520ms both;
+.sepanj-portal-exit {
+  animation: sepanjPortalExit 480ms cubic-bezier(0.65, 0, 0.35, 1) forwards;
 }
 
-.boot-emblem {
-  animation: bootEmblemEnter 1050ms cubic-bezier(0.16, 1, 0.3, 1) 160ms both;
+.sepanj-ambient-cobalt {
+  animation: sepanjAmbientBreathe 1200ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.boot-stroke {
-  stroke-dasharray: 320;
-  stroke-dashoffset: 320;
-  animation: bootStrokeDraw 1000ms cubic-bezier(0.22, 1, 0.36, 1) 220ms forwards;
+.sepanj-ambient-amber {
+  animation: sepanjAmbientAmber 1150ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both;
 }
 
-.boot-needle {
-  transform-origin: 50% 50%;
-  animation: bootCompassNeedle 950ms cubic-bezier(0.16, 1, 0.3, 1) 460ms both;
+.sepanj-draft-grid-light {
+  background-image: radial-gradient(circle at 50% 46%, rgba(30, 64, 175, 0.24) 1px, transparent 1px);
+  background-size: 32px 32px;
+  -webkit-mask-image: radial-gradient(ellipse 46% 42% at 50% 47%, #000 0%, rgba(0, 0, 0, 0.45) 55%, transparent 100%);
+  mask-image: radial-gradient(ellipse 46% 42% at 50% 47%, #000 0%, rgba(0, 0, 0, 0.45) 55%, transparent 100%);
+  animation: sepanjGridFadeLight 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.boot-title {
-  animation: bootTitleReveal 820ms cubic-bezier(0.16, 1, 0.3, 1) 760ms both;
+.sepanj-draft-grid-dark {
+  background-image: radial-gradient(circle at 50% 46%, rgba(148, 163, 184, 0.3) 1px, transparent 1px);
+  background-size: 32px 32px;
+  -webkit-mask-image: radial-gradient(ellipse 46% 42% at 50% 47%, #000 0%, rgba(0, 0, 0, 0.45) 55%, transparent 100%);
+  mask-image: radial-gradient(ellipse 46% 42% at 50% 47%, #000 0%, rgba(0, 0, 0, 0.45) 55%, transparent 100%);
+  animation: sepanjGridFadeDark 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.boot-title-shimmer {
-  background-image: linear-gradient(
-    110deg,
-    #f8fafc 20%,
-    #e2e8f0 38%,
-    #ffffff 50%,
-    #a5b4fc 58%,
-    #f8fafc 76%
-  );
-  background-size: 240% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: bootShimmerSweep 1700ms cubic-bezier(0.22, 1, 0.36, 1) 950ms both;
+.sepanj-astrolabe {
+  transform-origin: 120px 120px;
+  animation: sepanjAstrolabeSpin 1250ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.boot-line {
-  animation: bootLineExpand 700ms cubic-bezier(0.16, 1, 0.3, 1) 1080ms both;
+.sepanj-arch-stroke-left,
+.sepanj-arch-stroke-right {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: sepanjArchTrace 760ms cubic-bezier(0.22, 1, 0.36, 1) 60ms forwards;
 }
 
-.boot-subtitle {
-  animation: bootTitleReveal 780ms cubic-bezier(0.16, 1, 0.3, 1) 1180ms both;
+.sepanj-inner-arch {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: sepanjArchTrace 820ms cubic-bezier(0.22, 1, 0.36, 1) 200ms forwards;
 }
 
-.boot-progress {
-  transform-origin: right center;
-  animation: bootProgressFill 2500ms cubic-bezier(0.22, 1, 0.36, 1) 120ms both;
+.sepanj-plinth {
+  transform-origin: 120px 188px;
+  animation: sepanjPlinthExpand 520ms cubic-bezier(0.16, 1, 0.3, 1) 40ms both;
+}
+
+.sepanj-keystone {
+  transform-origin: 0px 0px;
+  animation: sepanjKeystonePop 680ms cubic-bezier(0.16, 1, 0.3, 1) 640ms both;
+}
+
+.sepanj-logo-shell {
+  will-change: transform, opacity;
+  animation: sepanjLogoShellRise 820ms cubic-bezier(0.16, 1, 0.3, 1) 260ms both;
+}
+
+.sepanj-logo-mark {
+  will-change: clip-path, transform;
+  animation: sepanjLogoCurtainReveal 740ms cubic-bezier(0.16, 1, 0.3, 1) 300ms both;
+}
+
+.sepanj-crystal-sheen {
+  animation: sepanjCrystalSheen 920ms cubic-bezier(0.22, 1, 0.36, 1) 820ms both;
+}
+
+.sepanj-wordmark {
+  animation: sepanjMaskRise 640ms cubic-bezier(0.16, 1, 0.3, 1) 660ms both;
+}
+
+.sepanj-rule {
+  transform-origin: center center;
+  animation: sepanjRuleGrow 580ms cubic-bezier(0.16, 1, 0.3, 1) 800ms both;
+}
+
+.sepanj-subtitle {
+  animation: sepanjMaskRise 600ms cubic-bezier(0.16, 1, 0.3, 1) 890ms both;
+}
+
+.sepanj-skip-hint {
+  animation: sepanjSkipHintFade 500ms ease-out 1050ms both;
 }
 
 /* Smooth tactile hover & press transitions across interactive controls */
@@ -327,28 +451,41 @@ button:not(:disabled):active {
   .animate-pop-in,
   .animate-fade-in,
   .animate-drawer-in,
-  .boot-bloom,
-  .boot-flare,
-  .boot-shockwave-1,
-  .boot-shockwave-2,
-  .boot-emblem,
-  .boot-stroke,
-  .boot-needle,
-  .boot-title,
-  .boot-title-shimmer,
-  .boot-line,
-  .boot-subtitle,
-  .boot-progress {
+  .sepanj-splash-exit,
+  .sepanj-stage-exit,
+  .sepanj-portal-exit,
+  .sepanj-ambient-cobalt,
+  .sepanj-ambient-amber,
+  .sepanj-draft-grid-light,
+  .sepanj-draft-grid-dark,
+  .sepanj-astrolabe,
+  .sepanj-arch-stroke-left,
+  .sepanj-arch-stroke-right,
+  .sepanj-inner-arch,
+  .sepanj-plinth,
+  .sepanj-keystone,
+  .sepanj-logo-shell,
+  .sepanj-logo-mark,
+  .sepanj-crystal-sheen,
+  .sepanj-wordmark,
+  .sepanj-rule,
+  .sepanj-subtitle,
+  .sepanj-skip-hint {
     animation: none;
   }
 
-  .boot-stroke {
+  .sepanj-arch-stroke-left,
+  .sepanj-arch-stroke-right,
+  .sepanj-inner-arch {
     stroke-dashoffset: 0;
   }
 
-  .boot-title-shimmer {
-    color: #f8fafc;
-    background-image: none;
+  .sepanj-logo-mark {
+    clip-path: none;
+  }
+
+  .sepanj-crystal-sheen {
+    opacity: 0;
   }
 
   button:not(:disabled),
@@ -361,4 +498,14 @@ button:not(:disabled):active {
   button:not(:disabled):active {
     transform: none;
   }
+}
+
+.reduce-effects *,
+.reduce-effects *::before,
+.reduce-effects *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }

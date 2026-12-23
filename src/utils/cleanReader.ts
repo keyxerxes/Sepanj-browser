@@ -13,7 +13,7 @@ export function resolvePdfFooterParts(options?: Partial<PdfFooterOptions> | null
   combined: string;
   hasFooter: boolean;
 } {
-  const includeCredit = options ? Boolean(options.includeBrowserCredit) : true;
+  const includeCredit = options?.includeBrowserCredit !== false;
   const credit = includeCredit ? BROWSER_PDF_CREDIT_TEXT : '';
   const watermark = String(options?.customWatermark || '')
     .replace(/[\r\n]+/g, ' ')

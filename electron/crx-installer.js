@@ -32,14 +32,26 @@ function stripCrxHeaderToZipBuffer(crxBuffer) {
 
   const version = crxBuffer.readUInt32LE(4);
   if (version === 2) {
+    if (crxBuffer.length < 16) {
+      throw new Error('Truncated CRX2 header');
+    }
     const publicKeyLength = crxBuffer.readUInt32LE(8);
     const signatureLength = crxBuffer.readUInt32LE(12);
     const zipOffset = 16 + publicKeyLength + signatureLength;
+    if (zipOffset > crxBuffer.length) {
+      throw new Error('Invalid CRX2 header lengths');
+    }
     return crxBuffer.subarray(zipOffset);
   }
   if (version === 3) {
+    if (crxBuffer.length < 12) {
+      throw new Error('Truncated CRX3 header');
+    }
     const headerSize = crxBuffer.readUInt32LE(8);
     const zipOffset = 12 + headerSize;
+    if (zipOffset > crxBuffer.length) {
+      throw new Error('Invalid CRX3 header size');
+    }
     return crxBuffer.subarray(zipOffset);
   }
   throw new Error(`Unsupported CRX version: ${version}`);
@@ -49,9 +61,20 @@ function extractZipSafely(zipBuffer, destDir) {
   const resolvedDest = path.resolve(destDir);
   fs.mkdirSync(resolvedDest, { recursive: true });
 
+  const MAX_ENTRIES = 2000;
+  const MAX_UNCOMPRESSED_BYTES = 120 * 1024 * 1024;
+  let totalUncompressed = 0;
+
   const zip = new AdmZip(zipBuffer);
-  for (const entry of zip.getEntries()) {
-    const entryName = entry.entryName.replace(/^\/+/, '');
+  const entries = zip.getEntries();
+  if (entries.length > MAX_ENTRIES) {
+    throw new Error('Extension archive exceeds maximum entry limit');
+  }
+  for (const entry of entries) {
+    const entryName = String(entry.entryName || '')
+      .replace(/\\/g, '/')
+      .replace(/^\/+/, '');
+    if (!entryName || entryName.includes('\0')) continue;
     const targetPath = path.resolve(resolvedDest, entryName);
     if (!targetPath.startsWith(resolvedDest + path.sep) && targetPath !== resolvedDest) {
       throw new Error(`Blocked unsafe archive path: ${entryName}`);
@@ -59,8 +82,13 @@ function extractZipSafely(zipBuffer, destDir) {
     if (entry.isDirectory) {
       fs.mkdirSync(targetPath, { recursive: true });
     } else {
+      const data = entry.getData();
+      totalUncompressed += data.length;
+      if (totalUncompressed > MAX_UNCOMPRESSED_BYTES) {
+        throw new Error('Extension archive exceeds maximum extracted size limit');
+      }
       fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-      fs.writeFileSync(targetPath, entry.getData());
+      fs.writeFileSync(targetPath, data);
     }
   }
 
@@ -99,7 +127,7 @@ function resolveManifestMessage(value, messages) {
         return v.message;
       }
     }
-    return value;
+    return _match;
   });
 }
 
@@ -139,6 +167,8 @@ function readIconDataUrl(extDir, manifest) {
   }
 
   try {
+    const stat = fs.statSync(fullPath);
+    if (!stat.isFile() || stat.size > 512 * 1024) return '';
     const buf = fs.readFileSync(fullPath);
     const ext = path.extname(fullPath).toLowerCase();
     const mime =

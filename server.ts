@@ -102,13 +102,12 @@ async function translateTextSafely(
   });
   const matchedCount = mappedWords.filter(Boolean).length;
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3500);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3500);
     const pair = `${sourceLang}|${resolvedTarget}`;
     const apiUrl = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean)}&langpair=${encodeURIComponent(pair)}`;
     const res = await fetch(apiUrl, { signal: controller.signal });
-    clearTimeout(timer);
     if (res.ok) {
       const data = (await res.json()) as { responseData?: { translatedText?: string } };
       const out = data?.responseData?.translatedText?.trim();
@@ -118,6 +117,8 @@ async function translateTextSafely(
     }
   } catch {
     // Fallback gracefully below
+  } finally {
+    clearTimeout(timer);
   }
 
   if (matchedCount > 0) {
@@ -156,11 +157,11 @@ function decodeHtmlEntities(input: string): string {
     .replace(/&nbsp;/g, ' ')
     .replace(/&#x([0-9a-f]+);/gi, (_m, hex) => {
       const code = Number.parseInt(hex, 16);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
     })
     .replace(/&#(\d+);/g, (_m, dec) => {
       const code = Number.parseInt(dec, 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
     });
 }
 
@@ -287,20 +288,23 @@ async function fetchDuckDuckGoInstantResults(
     let instantAnswer: { title: string; summary: string; url: string } | null = null;
 
     if (data.AbstractText && data.AbstractURL) {
-      instantAnswer = {
-        title: data.Heading || query,
-        summary: data.AbstractText,
-        url: data.AbstractURL,
-      };
       try {
         const u = new URL(data.AbstractURL);
-        results.push({
-          title: data.Heading || query,
-          url: data.AbstractURL,
-          displayUrl: `${u.hostname.replace(/^www\./, '')}${u.pathname === '/' ? '' : u.pathname}`,
-          snippet: data.AbstractText,
-          source: 'web',
-        });
+        if (u.protocol === 'https:' || u.protocol === 'http:') {
+          const safeAbstractUrl = u.toString();
+          instantAnswer = {
+            title: data.Heading || query,
+            summary: data.AbstractText,
+            url: safeAbstractUrl,
+          };
+          results.push({
+            title: data.Heading || query,
+            url: safeAbstractUrl,
+            displayUrl: `${u.hostname.replace(/^www\./, '')}${u.pathname === '/' ? '' : u.pathname}`,
+            snippet: data.AbstractText,
+            source: 'web',
+          });
+        }
       } catch {
         // ignore invalid URL
       }
@@ -448,7 +452,15 @@ async function performWebSearch(query: string, safeSearch: boolean) {
 }
 
 function isPrivateIpAddress(ip: string): boolean {
-  const cleaned = ip.replace(/^::ffff:/i, '');
+  const unbracketed = ip.trim().replace(/^\[|\]$/g, '');
+  const lowerRaw = unbracketed.toLowerCase();
+  const mappedMatch = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(lowerRaw);
+  let cleaned = lowerRaw.replace(/^::ffff:/i, '');
+  if (mappedMatch) {
+    const hi = Number.parseInt(mappedMatch[1], 16);
+    const lo = Number.parseInt(mappedMatch[2], 16);
+    cleaned = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+  }
   if (net.isIPv4(cleaned)) {
     const parts = cleaned.split('.').map(Number);
     if (parts[0] === 10) return true;
@@ -462,13 +474,14 @@ function isPrivateIpAddress(ip: string): boolean {
     return false;
   }
   if (net.isIPv6(cleaned)) {
-    const lower = cleaned.toLowerCase();
     if (
-      lower === '::1' ||
-      lower === '::' ||
-      lower.startsWith('fc') ||
-      lower.startsWith('fd') ||
-      lower.startsWith('fe80')
+      cleaned === '::1' ||
+      cleaned === '::' ||
+      cleaned.startsWith('fc') ||
+      cleaned.startsWith('fd') ||
+      cleaned.startsWith('fe80') ||
+      cleaned.startsWith('64:ff9b::') ||
+      cleaned.startsWith('::ffff:')
     ) {
       return true;
     }
@@ -481,7 +494,8 @@ async function validatePublicHttpUrl(rawUrl: string): Promise<URL | null> {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
-    const host = parsed.hostname.toLowerCase();
+    const host = parsed.hostname.toLowerCase().replace(/\.+$/, '');
+    const ipCandidate = host.replace(/^\[|\]$/g, '');
     if (
       !host ||
       host === 'localhost' ||
@@ -490,8 +504,8 @@ async function validatePublicHttpUrl(rawUrl: string): Promise<URL | null> {
     ) {
       return null;
     }
-    if (net.isIP(host)) {
-      if (isPrivateIpAddress(host)) return null;
+    if (net.isIP(ipCandidate)) {
+      if (isPrivateIpAddress(ipCandidate)) return null;
       return parsed;
     }
     const resolved = await dns.lookup(host, { all: true });
@@ -524,7 +538,8 @@ function rewriteHtmlForCompatFrame(
     micMode: mediaCfg.micMode || 'allow',
     micIntensity: mediaCfg.micIntensity || 'medium',
     forceDark: Boolean(mediaCfg.forceDark),
-  });
+    isCompatProxy: true,
+  }).replace(/<\/script/gi, '<\\/script');
   const bridgeScript = `<base href="${safeBase}" target="_self"><script>${injectedMediaScript}</script><script>(function(){try{document.addEventListener('click',function(e){var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;var raw=a.getAttribute('href')||'';if(!raw||raw.startsWith('#')||raw.startsWith('javascript:'))return;try{var u=new URL(raw,document.baseURI);if(u.protocol==='http:'||u.protocol==='https:'){e.preventDefault();window.parent.postMessage({type:'sepanj:compat-navigate',url:u.toString()},'*');}}catch(_){}},true);}catch(_){}})();</script>`;
 
   // Strip any meta CSP / X-Frame-Options tags inside the remote document
@@ -614,6 +629,12 @@ async function startServer() {
         signal: controller.signal,
       });
 
+      const finalValid = await validatePublicHttpUrl(headRes.url || validated.toString());
+      if (!finalValid) {
+        res.status(403).json({ embeddable: false, reason: 'blocked_redirect' });
+        return;
+      }
+
       const xfo = (headRes.headers.get('x-frame-options') || '').toLowerCase();
       const csp = (headRes.headers.get('content-security-policy') || '').toLowerCase();
       const blocksViaXfo = xfo.includes('deny') || xfo.includes('sameorigin');
@@ -622,7 +643,7 @@ async function startServer() {
 
       res.json({
         embeddable: !(blocksViaXfo || blocksViaCsp),
-        finalUrl: headRes.url || validated.toString(),
+        finalUrl: finalValid.toString(),
       });
     } catch {
       res.json({ embeddable: true });
@@ -633,11 +654,32 @@ async function startServer() {
 
   // 5. SSRF-Hardened Compatibility Proxy (strips X-Frame-Options and injects Sepanj camera/mic effects)
   app.get('/api/proxy', async (req, res) => {
+    const allowedCamera = new Set([
+      'allow',
+      'loading',
+      'low-quality',
+      'pixelated',
+      'noisy',
+      'glitch',
+      'freeze',
+      'deny',
+    ]);
+    const allowedMic = new Set(['allow', 'degraded', 'deny']);
+    const allowedIntensity = new Set(['low', 'medium', 'high']);
+
     const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
-    const cameraMode = typeof req.query.cameraMode === 'string' ? req.query.cameraMode : 'allow';
-    const micMode = typeof req.query.micMode === 'string' ? req.query.micMode : 'allow';
+    const cameraMode =
+      typeof req.query.cameraMode === 'string' && allowedCamera.has(req.query.cameraMode)
+        ? req.query.cameraMode
+        : 'allow';
+    const micMode =
+      typeof req.query.micMode === 'string' && allowedMic.has(req.query.micMode)
+        ? req.query.micMode
+        : 'allow';
     const micIntensity =
-      typeof req.query.micIntensity === 'string' ? req.query.micIntensity : 'medium';
+      typeof req.query.micIntensity === 'string' && allowedIntensity.has(req.query.micIntensity)
+        ? req.query.micIntensity
+        : 'medium';
     const forceDark = req.query.forceDark === '1' || req.query.forceDark === 'true';
 
     const validated = await validatePublicHttpUrl(rawUrl);
@@ -667,7 +709,18 @@ async function startServer() {
       }
 
       const contentType = upstream.headers.get('content-type') || 'text/html; charset=utf-8';
-      const body = await upstream.text();
+      const MAX_PROXY_BYTES = 10 * 1024 * 1024;
+      const declaredLen = Number(upstream.headers.get('content-length') || 0);
+      if (Number.isFinite(declaredLen) && declaredLen > MAX_PROXY_BYTES) {
+        res.status(413).send('حجم فایل بیشتر از حد مجاز (۱۰ مگابایت) است.');
+        return;
+      }
+
+      const rawBuf = Buffer.from(await upstream.arrayBuffer());
+      if (rawBuf.length > MAX_PROXY_BYTES) {
+        res.status(413).send('حجم پاسخ بیشتر از حد مجاز (۱۰ مگابایت) است.');
+        return;
+      }
 
       res.removeHeader('X-Frame-Options');
       res.removeHeader('Content-Security-Policy');
@@ -675,14 +728,15 @@ async function startServer() {
         'Permissions-Policy',
         'camera=*, microphone=*, geolocation=*, display-capture=*, fullscreen=*'
       );
+      const lowerCt = contentType.toLowerCase();
       res.setHeader(
         'Content-Type',
-        contentType.includes('html') ? 'text/html; charset=utf-8' : contentType
+        lowerCt.includes('html') ? 'text/html; charset=utf-8' : contentType
       );
 
-      if (contentType.toLowerCase().includes('html')) {
+      if (lowerCt.includes('html')) {
         res.status(upstream.status).send(
-          rewriteHtmlForCompatFrame(body, finalValid.toString(), {
+          rewriteHtmlForCompatFrame(rawBuf.toString('utf-8'), finalValid.toString(), {
             cameraMode,
             micMode,
             micIntensity,
@@ -690,7 +744,7 @@ async function startServer() {
           })
         );
       } else {
-        res.status(upstream.status).send(body);
+        res.status(upstream.status).send(rawBuf);
       }
     } catch {
       res.status(502).send(
@@ -712,6 +766,9 @@ async function startServer() {
   } else {
     const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));
+    app.get('/api/*', (_req, res) => {
+      res.status(404).json({ error: 'API endpoint not found' });
+    });
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });

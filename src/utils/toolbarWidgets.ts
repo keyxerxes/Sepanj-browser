@@ -261,6 +261,20 @@ export const TOOLBAR_WIDGET_CATALOG: ToolbarWidgetMeta[] = [
     description: 'تشخیص خودکار تغییر اسلاید یا وایت‌برد استاد و ذخیره عکس و آلبوم PDF یک‌جا',
     category: 'extra',
   },
+  {
+    id: 'class-replay',
+    label: 'بازپخش چند لحظه قبل کلاس (تصویر + صدا)',
+    shortLabel: 'بازپخش کلاس',
+    description: 'نگهداری لحظات اخیر تصویر و صدای کلاس در رم برای مرور سریع یا ذخیره با یک کلیک',
+    category: 'extra',
+  },
+  {
+    id: 'boss-mode',
+    label: 'حالت امن اشتراک‌گذاری و کلید وحشت (F9)',
+    shortLabel: 'حالت امن',
+    description: 'پنهان کردن فوری ابزارهای ویژه، نوارها و هشدارها برای اشتراک‌گذاری صفحه یا حضور دیگران',
+    category: 'extra',
+  },
 ];
 
 export const TOOLBAR_WIDGET_MAP: Record<ToolbarWidgetId, ToolbarWidgetMeta> =

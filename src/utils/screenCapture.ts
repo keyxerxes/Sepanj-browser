@@ -341,17 +341,25 @@ async function renderSvgForeignObject(
   const svgUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`;
 
   return new Promise<boolean>((resolve) => {
+    let settled = false;
+    const done = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve(ok);
+    };
+    const timer = window.setTimeout(() => done(false), 3000);
     const img = new Image();
     img.onload = () => {
       try {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(true);
+        done(true);
       } catch {
-        resolve(false);
+        done(false);
       }
     };
-    img.onerror = () => resolve(false);
+    img.onerror = () => done(false);
     img.src = svgUrl;
   });
 }
@@ -434,6 +442,51 @@ async function drawDomViewportToCanvas(
   await renderSvgForeignObject(viewportEl, document, srcW, srcH, canvas, ctx);
   drawLiveMediaOverlays(viewportEl, rect, ctx, scaleX, scaleY);
   return true;
+}
+
+/**
+ * Render a single viewport frame into an existing HTMLCanvasElement (useful for continuous low-GC recording loops).
+ */
+export async function renderViewportFrameToCanvas(
+  canvas: HTMLCanvasElement,
+  ctx: CanvasRenderingContext2D,
+  options: {
+    tabId?: string;
+    bridge?: CaptureBridge | null;
+    viewportEl?: HTMLElement | null;
+    preferTabWebContents?: boolean;
+    maxWidth?: number;
+    lockDimensions?: boolean;
+  }
+): Promise<boolean> {
+  const {
+    tabId,
+    bridge,
+    viewportEl,
+    preferTabWebContents = false,
+    maxWidth = 1280,
+    lockDimensions = true,
+  } = options;
+
+  try {
+    if (bridge?.isElectron && bridge.captureViewportFrame) {
+      const frame = await bridge.captureViewportFrame({
+        tabId,
+        format: 'jpeg',
+        maxWidth,
+        preferTabWebContents,
+      });
+      if (frame) {
+        return await drawElectronFrameToCanvas(frame, canvas, ctx, lockDimensions);
+      }
+    }
+    if (viewportEl) {
+      return await drawDomViewportToCanvas(viewportEl, canvas, ctx, lockDimensions);
+    }
+  } catch {
+    return false;
+  }
+  return false;
 }
 
 /**

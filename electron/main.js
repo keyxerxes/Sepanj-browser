@@ -65,6 +65,17 @@ app.commandLine.appendSwitch(
   'CalculateNativeWinOcclusion,IntensiveWakeUpThrottling,ThrottleDisplayNoneAndVisibilityNoneCrossOriginIframes'
 );
 
+// Respect saved hardwareAcceleration preference before app.whenReady()
+try {
+  const earlySettingsPath = path.join(app.getPath('userData'), 'sepanj-settings.json');
+  if (fs.existsSync(earlySettingsPath)) {
+    const earlyRaw = JSON.parse(fs.readFileSync(earlySettingsPath, 'utf-8'));
+    if (earlyRaw && earlyRaw.hardwareAcceleration === false && typeof app.disableHardwareAcceleration === 'function') {
+      app.disableHardwareAcceleration();
+    }
+  }
+} catch {}
+
 function buildCleanChromeUserAgent(rawUa) {
   const cleaned = String(rawUa || '')
     .replace(/\s*sepanj-browser\/[^\s]+/gi, '')
@@ -100,8 +111,29 @@ function getDefaultTabTools() {
     networkStutter: 'off',
     volumeBoost: 100,
     voiceClarity: false,
+    audioTap: false,
     stutterTimer: null,
   };
+}
+
+let lastBossKeyAt = 0;
+function attachBossKeyHandler(wc) {
+  if (!wc || wc.isDestroyed()) return;
+  wc.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || input.isAutoRepeat) return;
+    const isF9 = input.key === 'F9' && !input.control && !input.meta && !input.alt;
+    const isAltShiftB =
+      Boolean(input.alt && input.shift && !input.control && !input.meta) &&
+      String(input.key || '').toLowerCase() === 'b';
+    if (!isF9 && !isAltShiftB) return;
+    const now = Date.now();
+    if (now - lastBossKeyAt < 180) return;
+    lastBossKeyAt = now;
+    event.preventDefault();
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('boss-mode:toggle');
+    }
+  });
 }
 
 function findTabIdByWebContents(wc) {
@@ -175,7 +207,12 @@ async function applyTabNetworkStutter(tabId, mode) {
   }
 
   if (mode === 'unstable') {
-    const tools = tabToolsMap.get(tabId);
+    let tools = tabToolsMap.get(tabId);
+    if (!tools) {
+      tools = getDefaultTabTools();
+      tools.networkStutter = 'unstable';
+      tabToolsMap.set(tabId, tools);
+    }
     let phase = 0;
     const step = () => {
       phase = (phase + 1) % 3;
@@ -203,9 +240,7 @@ async function applyTabNetworkStutter(tabId, mode) {
       }
     };
     step();
-    if (tools) {
-      tools.stutterTimer = setInterval(step, 1750);
-    }
+    tools.stutterTimer = setInterval(step, 1750);
   }
 }
 
@@ -438,7 +473,7 @@ function attachContextMenu(wc) {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     const menuTemplate = [];
 
-    if (params.linkURL) {
+    if (params.linkURL && !isDangerousProtocol(params.linkURL)) {
       menuTemplate.push({
         label: 'باز کردن لینک در تب جدید',
         click: () => {
@@ -602,6 +637,9 @@ function createRealTabView(tabId, initialUrl) {
   wc.on('page-title-updated', (_e, nextTitle) => {
     emitTabUpdate(tabId, wc, { title: nextTitle });
   });
+  wc.on('render-process-gone', () => {
+    emitTabUpdate(tabId, wc, { loading: false });
+  });
 
   // Inject tab-switch stealth into every child iframe as well
   wc.on('did-frame-finish-load', (_e, isMainFrame) => {
@@ -617,6 +655,7 @@ function createRealTabView(tabId, initialUrl) {
   });
 
   attachContextMenu(wc);
+  attachBossKeyHandler(wc);
 
   if (chromeExtensions) {
     try {
@@ -803,6 +842,7 @@ function configureBrowserSession() {
 
       const reqId = `perm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       pendingPermissions.set(reqId, {
+        tabId: findTabIdByWebContents(webContents),
         resolve: (decision = {}) => {
           const nextCam = decision.cameraMode || browserConfig.cameraMode;
           const nextMic = decision.micMode || browserConfig.micMode;
@@ -859,6 +899,7 @@ function configureBrowserSession() {
 
     const reqId = `perm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     pendingPermissions.set(reqId, {
+      tabId: findTabIdByWebContents(webContents),
       resolve: (decision = {}) => {
         const granted = Boolean(decision.allowed);
         if (decision.remember) {
@@ -908,6 +949,7 @@ function configureBrowserSession() {
 
       const reqId = `perm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       pendingPermissions.set(reqId, {
+        tabId: findTabIdByWebContents(request.frame?.top?.webContents),
         resolve: (decision = {}) => {
           const granted = Boolean(decision.allowed);
           if (decision.remember) {
@@ -985,6 +1027,7 @@ const extensionRegistry = new Map(); // id -> metadata + runtimeId + enabled
 
 let persistentSettings = {
   disabledExtensions: [],
+  hardwareAcceleration: true,
 };
 
 function getPersistentSettingsPath() {
@@ -1003,6 +1046,7 @@ function loadPersistentSettings() {
     if (raw && typeof raw === 'object') {
       persistentSettings = {
         disabledExtensions: Array.isArray(raw.disabledExtensions) ? raw.disabledExtensions : [],
+        hardwareAcceleration: raw.hardwareAcceleration !== false,
       };
     }
   } catch {}
@@ -1028,14 +1072,22 @@ function encryptSecret(plainText) {
 
 function decryptSecret(stored) {
   const raw = String(stored || '');
+  if (!raw) return '';
   try {
-    if (raw.startsWith('enc:') && safeStorage && typeof safeStorage.decryptString === 'function') {
-      return safeStorage.decryptString(Buffer.from(raw.slice(4), 'base64'));
+    if (raw.startsWith('enc:')) {
+      if (safeStorage && typeof safeStorage.decryptString === 'function') {
+        return safeStorage.decryptString(Buffer.from(raw.slice(4), 'base64'));
+      }
+      return '';
     }
     if (raw.startsWith('b64:')) {
       return Buffer.from(raw.slice(4), 'base64').toString('utf-8');
     }
-  } catch {}
+  } catch {
+    if (raw.startsWith('enc:') || raw.startsWith('b64:')) {
+      return '';
+    }
+  }
   return raw;
 }
 
@@ -1223,6 +1275,17 @@ function resolveExtensionPopupPath(record) {
   return '';
 }
 
+function normalizeExtensionPagePath(relPath) {
+  const raw = String(relPath || '').replace(/\\/g, '/').trim();
+  if (!raw || raw.includes('\0')) return '';
+  const stripped = raw.replace(/^\/+/, '');
+  const normalized = path.posix.normalize(stripped);
+  if (!normalized || normalized === '.' || normalized.startsWith('..') || path.posix.isAbsolute(normalized)) {
+    return '';
+  }
+  return normalized;
+}
+
 async function openExtensionPopupWindow(idOrRuntimeId) {
   let record = findExtensionRecord(idOrRuntimeId);
 
@@ -1256,11 +1319,12 @@ async function openExtensionPopupWindow(idOrRuntimeId) {
   }
 
   const popupRel = resolveExtensionPopupPath(record);
-  if (!popupRel || !record.runtimeId) {
+  const safePopupRel = normalizeExtensionPagePath(popupRel);
+  if (!safePopupRel || !record.runtimeId) {
     return { ok: false, error: 'این افزونه صفحه پاپ‌آپ اختصاصی ندارد.' };
   }
 
-  const popupUrl = `chrome-extension://${record.runtimeId}/${popupRel.replace(/^\/+/, '')}`;
+  const popupUrl = `chrome-extension://${record.runtimeId}/${safePopupRel}`;
 
   if (extensionPopupWindow && !extensionPopupWindow.isDestroyed()) {
     if (extensionPopupTargetId === record.id) {
@@ -1363,13 +1427,33 @@ async function createMainWindow() {
   });
 
   mainWindow.webContents.on('will-navigate', (event, url) => {
-    if (isDangerousProtocol(url)) event.preventDefault();
+    if (isDangerousProtocol(url)) {
+      event.preventDefault();
+      return;
+    }
+    const devUrl = process.env.ELECTRON_START_URL;
+    const isAllowedDev = devUrl && String(url || '').startsWith(devUrl);
+    const isAllowedDist = String(url || '').startsWith(DIST_FILE_URL_PREFIX);
+    if (!isAllowedDev && !isAllowedDist) {
+      event.preventDefault();
+    }
   });
 
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  attachBossKeyHandler(mainWindow.webContents);
 
   mainWindow.on('resize', () => {
     applySplitBounds();
+  });
+
+  mainWindow.on('closed', () => {
+    if (extensionPopupWindow && !extensionPopupWindow.isDestroyed()) {
+      try {
+        extensionPopupWindow.close();
+      } catch {}
+    }
+    extensionPopupWindow = null;
+    mainWindow = null;
   });
 
   const devUrl = process.env.ELECTRON_START_URL;
@@ -1552,6 +1636,22 @@ async function translateTextViaElectronNet(rawText, targetLang, requestedSourceL
 }
 
 function registerIpcHandlers() {
+  const isMainUiSender = (event) =>
+    Boolean(mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents);
+
+  const getSenderHttpOrigin = (event) => {
+    const raw =
+      (event && event.senderFrame && event.senderFrame.url) ||
+      (event && event.sender && typeof event.sender.getURL === 'function' ? event.sender.getURL() : '');
+    try {
+      const parsed = new URL(String(raw || ''));
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return parsed.origin;
+      }
+    } catch {}
+    return '';
+  };
+
   ipcMain.on('guest:get-initial-config', (event) => {
     const tabId = findTabIdByWebContents(event.sender);
     const tools = tabId ? tabToolsMap.get(tabId) : null;
@@ -1569,6 +1669,7 @@ function registerIpcHandlers() {
   });
 
   ipcMain.on('guest:text-selected', (_event, text) => {
+    if (typeof text !== 'string' || text.length > 400) return;
     mainWindow?.webContents.send('guest:text-selected', text);
   });
 
@@ -1581,22 +1682,36 @@ function registerIpcHandlers() {
     }
   });
 
+  ipcMain.on('guest:replay-audio', (event, payload) => {
+    if (!payload || typeof payload.b64 !== 'string' || payload.b64.length > 65536) return;
+    const tabId = findTabIdByWebContents(event.sender);
+    if (tabId && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('replay:audio-chunk', {
+        tabId,
+        b64: payload.b64,
+        sampleRate: Number(payload.sampleRate) || 24000,
+      });
+    }
+  });
+
   // Ganjoor Khayyam API via Main Process & Electron net.fetch (bypasses CORS; offline fallback only when offline/failed)
-  ipcMain.handle('ganjoor:random-rubai', () =>
-    getRandomKhayyamRubai({
+  ipcMain.handle('ganjoor:random-rubai', (event) => {
+    if (!isMainUiSender(event)) return null;
+    return getRandomKhayyamRubai({
       fetchImpl: (...args) => net.fetch(...args),
       isOnline: typeof net.isOnline === 'function' ? () => net.isOnline() : undefined,
-    })
-  );
+    });
+  });
 
   // Quick Translate API via Main Process & Electron net.fetch (bypasses CORS)
-  ipcMain.handle('translate:text', (_e, payload = {}) =>
-    translateTextViaElectronNet(payload?.text, payload?.targetLang, payload?.sourceLang)
-  );
+  ipcMain.handle('translate:text', (event, payload = {}) => {
+    if (!isMainUiSender(event)) return null;
+    return translateTextViaElectronNet(payload?.text, payload?.targetLang, payload?.sourceLang);
+  });
 
   // Tabs & Navigation (keyed by exact React tabId!)
-  ipcMain.handle('tabs:ensure', (_e, { tabId, url }) => {
-    if (!tabId) return { ok: false };
+  ipcMain.handle('tabs:ensure', (event, { tabId, url }) => {
+    if (!isMainUiSender(event) || !tabId) return { ok: false };
     if (!isWebUrl(url)) {
       destroyTabViewOnly(tabId);
       tabViews.delete(tabId);
@@ -1618,7 +1733,8 @@ function registerIpcHandlers() {
     return { ok: true, isWeb: true };
   });
 
-  ipcMain.handle('tabs:create', (_e, url) => {
+  ipcMain.handle('tabs:create', (event, url) => {
+    if (!isMainUiSender(event)) return { ok: false };
     const id = `tab-${Date.now()}`;
     if (isWebUrl(url)) {
       createRealTabView(id, url);
@@ -1628,16 +1744,25 @@ function registerIpcHandlers() {
     return { id };
   });
 
-  ipcMain.handle('tabs:close', (_e, tabId) => {
+  ipcMain.handle('tabs:close', (event, tabId) => {
+    if (!isMainUiSender(event)) return { ok: false };
     destroyTabViewOnly(tabId);
     tabViews.delete(tabId);
     tabToolsMap.delete(tabId);
+    for (const [reqId, pending] of pendingPermissions.entries()) {
+      if (pending?.tabId === tabId) {
+        try { pending.resolve({ allowed: false }); } catch {}
+        pendingPermissions.delete(reqId);
+      }
+    }
+    if (layoutState.activeTabId === tabId) layoutState.activeTabId = null;
     if (layoutState.splitTabId === tabId) layoutState.splitTabId = null;
     applySplitBounds();
     return { ok: true };
   });
 
-  ipcMain.handle('tabs:select', (_e, tabId) => {
+  ipcMain.handle('tabs:select', (event, tabId) => {
+    if (!isMainUiSender(event)) return { ok: false };
     if (layoutState.splitTabId && layoutState.splitTabId === tabId) {
       layoutState.splitTabId = layoutState.activeTabId;
     }
@@ -1646,8 +1771,8 @@ function registerIpcHandlers() {
     return { ok: true };
   });
 
-  ipcMain.handle('tabs:navigate', (_e, { tabId, url }) => {
-    if (!tabId || isDangerousProtocol(url)) return { ok: false };
+  ipcMain.handle('tabs:navigate', (event, { tabId, url }) => {
+    if (!isMainUiSender(event) || !tabId || isDangerousProtocol(url)) return { ok: false };
     if (!isWebUrl(url)) {
       destroyTabViewOnly(tabId);
       tabViews.delete(tabId);
@@ -1667,12 +1792,14 @@ function registerIpcHandlers() {
     return { ok: true };
   });
 
-  ipcMain.handle('tabs:reload', (_e, tabId) => {
+  ipcMain.handle('tabs:reload', (event, tabId) => {
+    if (!isMainUiSender(event)) return { ok: false };
     tabViews.get(tabId)?.view?.webContents.reload();
     return { ok: true };
   });
 
-  ipcMain.handle('tabs:back', (_e, tabId) => {
+  ipcMain.handle('tabs:back', (event, tabId) => {
+    if (!isMainUiSender(event)) return { ok: false };
     const wc = tabViews.get(tabId)?.view?.webContents;
     if (wc && (wc.navigationHistory ? wc.navigationHistory.canGoBack() : wc.canGoBack())) {
       wc.goBack();
@@ -1681,7 +1808,8 @@ function registerIpcHandlers() {
     return { ok: false };
   });
 
-  ipcMain.handle('tabs:forward', (_e, tabId) => {
+  ipcMain.handle('tabs:forward', (event, tabId) => {
+    if (!isMainUiSender(event)) return { ok: false };
     const wc = tabViews.get(tabId)?.view?.webContents;
     if (wc && (wc.navigationHistory ? wc.navigationHistory.canGoForward() : wc.canGoForward())) {
       wc.goForward();
@@ -1690,7 +1818,8 @@ function registerIpcHandlers() {
     return { ok: false };
   });
 
-  ipcMain.handle('tabs:mute', (_e, { tabId, muted }) => {
+  ipcMain.handle('tabs:mute', (event, { tabId, muted }) => {
+    if (!isMainUiSender(event)) return { ok: false };
     const entry = tabViews.get(tabId);
     if (entry?.view && !entry.view.webContents.isDestroyed()) {
       entry.muted = Boolean(muted);
@@ -1699,7 +1828,8 @@ function registerIpcHandlers() {
     return { ok: true };
   });
 
-  ipcMain.handle('tabs:sleep', (_e, tabId) => {
+  ipcMain.handle('tabs:sleep', (event, tabId) => {
+    if (!isMainUiSender(event)) return { ok: false };
     const entry = tabViews.get(tabId);
     if (entry && entry.view && !entry.sleeping) {
       destroyTabViewOnly(tabId);
@@ -1709,15 +1839,27 @@ function registerIpcHandlers() {
     return { ok: true };
   });
 
-  ipcMain.handle('tabs:wake', (_e, tabId) => {
+  ipcMain.handle('tabs:wake', (event, tabId) => {
+    if (!isMainUiSender(event)) return { ok: false };
     const entry = tabViews.get(tabId);
     if (entry && entry.sleeping && isWebUrl(entry.url)) {
-      createRealTabView(tabId, entry.url);
+      const wasMuted = Boolean(entry.muted);
+      const nextView = createRealTabView(tabId, entry.url);
+      const createdEntry = tabViews.get(tabId);
+      if (createdEntry) {
+        createdEntry.muted = wasMuted;
+      }
+      if (wasMuted && nextView?.webContents && !nextView.webContents.isDestroyed()) {
+        try {
+          nextView.webContents.setAudioMuted(true);
+        } catch {}
+      }
     }
     return { ok: true };
   });
 
-  ipcMain.handle('tabs:capture-preview', async (_e, tabId) => {
+  ipcMain.handle('tabs:capture-preview', async (event, tabId) => {
+    if (!isMainUiSender(event)) return null;
     const entry = tabViews.get(tabId);
     if (!entry?.view || entry.sleeping || entry.view.webContents.isDestroyed()) return null;
     try {
@@ -1729,7 +1871,8 @@ function registerIpcHandlers() {
   });
 
   // Split View, Bounds & Modal Overlay Occlusion
-  ipcMain.handle('layout:split', (_e, { primaryId, secondaryId, ratio }) => {
+  ipcMain.handle('layout:split', (event, { primaryId, secondaryId, ratio }) => {
+    if (!isMainUiSender(event)) return { ok: false };
     layoutState.activeTabId = primaryId;
     layoutState.splitTabId = secondaryId || null;
     layoutState.splitRatio = typeof ratio === 'number' ? ratio : 0.5;
@@ -1737,7 +1880,8 @@ function registerIpcHandlers() {
     return { ok: true };
   });
 
-  ipcMain.handle('layout:bounds', (_e, bounds) => {
+  ipcMain.handle('layout:bounds', (event, bounds) => {
+    if (!isMainUiSender(event)) return { ok: false };
     if (bounds && bounds.width > 0 && bounds.height > 0) {
       layoutState.bounds = {
         x: Math.round(bounds.x),
@@ -1750,33 +1894,38 @@ function registerIpcHandlers() {
     return { ok: true };
   });
 
-  ipcMain.handle('layout:overlay', (_e, active) => {
+  ipcMain.handle('layout:overlay', (event, active) => {
+    if (!isMainUiSender(event)) return { ok: false };
     layoutState.overlayActive = Boolean(active);
     applySplitBounds();
     return { ok: true };
   });
 
   // Privacy, Data Saver, Spoofing & Force Dark
-  ipcMain.handle('privacy:update', (_e, config) => {
+  ipcMain.handle('privacy:update', (event, config) => {
+    if (!isMainUiSender(event)) return { ok: false };
     browserConfig = { ...browserConfig, ...config };
     broadcastGuestConfig();
     return { ok: true };
   });
 
-  ipcMain.handle('spoof:update', (_e, profile) => {
+  ipcMain.handle('spoof:update', (event, profile) => {
+    if (!isMainUiSender(event)) return { ok: false };
     browserConfig.spoof = profile || { id: 'native', userAgent: '' };
     applyUserAgentToAllViews();
     broadcastGuestConfig();
     return { ok: true, userAgent: getActiveUserAgent() };
   });
 
-  ipcMain.handle('view:force-dark', (_e, enabled) => {
+  ipcMain.handle('view:force-dark', (event, enabled) => {
+    if (!isMainUiSender(event)) return { ok: false };
     browserConfig.forceDark = Boolean(enabled);
     broadcastGuestConfig();
     return { ok: true };
   });
 
-  ipcMain.handle('privacy:clear-data', async (_e, options = {}) => {
+  ipcMain.handle('privacy:clear-data', async (event, options = {}) => {
+    if (!isMainUiSender(event)) return { ok: false };
     if (options.cache !== false) await session.defaultSession.clearCache();
     if (options.cookies !== false) {
       await session.defaultSession.clearStorageData({ storages: ['cookies', 'localstorage'] });
@@ -1785,7 +1934,8 @@ function registerIpcHandlers() {
   });
 
   // Live Camera & Microphone policy sync (applies immediately even mid-call!)
-  ipcMain.handle('media:update', (_e, { cameraMode, micMode, micIntensity }) => {
+  ipcMain.handle('media:update', (event, { cameraMode, micMode, micIntensity }) => {
+    if (!isMainUiSender(event)) return { ok: false };
     if (cameraMode) browserConfig.cameraMode = cameraMode;
     if (micMode) browserConfig.micMode = micMode;
     if (micIntensity) browserConfig.micIntensity = micIntensity;
@@ -1794,7 +1944,8 @@ function registerIpcHandlers() {
   });
 
   // Per-site Chrome-style permission overrides
-  ipcMain.handle('permissions:update-site', (_e, { origin, permission, value }) => {
+  ipcMain.handle('permissions:update-site', (event, { origin, permission, value }) => {
+    if (!isMainUiSender(event)) return { ok: false };
     const key = normalizeOriginKey(origin);
     const current = sitePermissions.get(key) || {};
     if (value === 'ask' || !value) {
@@ -1809,14 +1960,16 @@ function registerIpcHandlers() {
     return { ok: true };
   });
 
-  ipcMain.handle('permissions:reset-site', (_e, origin) => {
+  ipcMain.handle('permissions:reset-site', (event, origin) => {
+    if (!isMainUiSender(event)) return { ok: false };
     const key = normalizeOriginKey(origin);
     sitePermissions.delete(key);
     return { ok: true };
   });
 
   // Permission Modal Response
-  ipcMain.handle('permission:respond', (_e, { requestId, decision }) => {
+  ipcMain.handle('permission:respond', (event, { requestId, decision }) => {
+    if (!isMainUiSender(event)) return { ok: false };
     const pending = pendingPermissions.get(requestId);
     if (pending) {
       pending.resolve(decision);
@@ -1964,7 +2117,8 @@ function registerIpcHandlers() {
     };
   }
 
-  ipcMain.handle('capture:viewport-frame', async (_e, opts = {}) => {
+  ipcMain.handle('capture:viewport-frame', async (event, opts = {}) => {
+    if (!isMainUiSender(event)) return null;
     try {
       return await captureViewportSnapshot(opts || {});
     } catch {
@@ -1972,7 +2126,8 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('capture:screenshot', async (_e, tabId) => {
+  ipcMain.handle('capture:screenshot', async (event, tabId) => {
+    if (!isMainUiSender(event)) return null;
     try {
       const snap = await captureViewportSnapshot({ tabId, format: 'png', maxWidth: 0 });
       if (!snap || snap.kind !== 'single' || !snap.bytes) return null;
@@ -1982,7 +2137,8 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('capture:desktop-sources', async () => {
+  ipcMain.handle('capture:desktop-sources', async (event) => {
+    if (!isMainUiSender(event)) return [];
     const sources = await desktopCapturer.getSources({ types: ['window', 'screen'] });
     return sources.map((s) => ({
       id: s.id,
@@ -1992,24 +2148,27 @@ function registerIpcHandlers() {
   });
 
   // Find in Page & Zoom
-  ipcMain.handle('view:find', (_e, { tabId, text, options }) => {
+  ipcMain.handle('view:find', (event, { tabId, text, options }) => {
+    if (!isMainUiSender(event)) return;
     const wc = tabViews.get(tabId)?.view?.webContents;
     if (wc && !wc.isDestroyed() && text) wc.findInPage(text, options || {});
   });
 
-  ipcMain.handle('view:stop-find', (_e, tabId) => {
+  ipcMain.handle('view:stop-find', (event, tabId) => {
+    if (!isMainUiSender(event)) return;
     const wc = tabViews.get(tabId)?.view?.webContents;
     if (wc && !wc.isDestroyed()) wc.stopFindInPage('clearSelection');
   });
 
-  ipcMain.handle('view:zoom', (_e, { tabId, factor }) => {
+  ipcMain.handle('view:zoom', (event, { tabId, factor }) => {
+    if (!isMainUiSender(event)) return;
     const wc = tabViews.get(tabId)?.view?.webContents;
     if (wc && !wc.isDestroyed()) wc.setZoomFactor(Math.max(0.5, Math.min(2.5, factor)));
   });
 
   // Per-Tab Power Tools (Unlock Copy, Element Zapper, Video Speed + Force PiP, Timer Boost, Asset Grabber, Fake Network Stutter)
-  ipcMain.handle('tab-tools:update', async (_e, { tabId, patch } = {}) => {
-    if (!tabId || !patch || typeof patch !== 'object') return { ok: false };
+  ipcMain.handle('tab-tools:update', async (event, { tabId, patch } = {}) => {
+    if (!isMainUiSender(event) || !tabId || !patch || typeof patch !== 'object') return { ok: false };
     const prev = tabToolsMap.get(tabId) || getDefaultTabTools();
     const next = { ...prev, ...patch };
     tabToolsMap.set(tabId, next);
@@ -2026,7 +2185,8 @@ function registerIpcHandlers() {
     return { ok: true };
   });
 
-  ipcMain.handle('tab-tools:force-pip', async (_e, tabId) => {
+  ipcMain.handle('tab-tools:force-pip', async (event, tabId) => {
+    if (!isMainUiSender(event)) return { ok: false, message: 'درخواست غیرمجاز است.' };
     const wc = tabViews.get(tabId)?.view?.webContents;
     if (!wc || wc.isDestroyed()) {
       return { ok: false, message: 'ویدیویی در تب وب فعال یافت نشد.' };
@@ -2039,7 +2199,8 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('tab-tools:extract-assets', async (_e, tabId) => {
+  ipcMain.handle('tab-tools:extract-assets', async (event, tabId) => {
+    if (!isMainUiSender(event)) return null;
     const wc = tabViews.get(tabId)?.view?.webContents;
     if (!wc || wc.isDestroyed()) return null;
     try {
@@ -2049,17 +2210,34 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('tab-tools:download-asset', (_e, rawUrl) => {
-    if (!mainWindow || mainWindow.isDestroyed() || typeof rawUrl !== 'string') return { ok: false };
+  ipcMain.handle('tab-tools:download-asset', (event, rawUrl) => {
+    if (!isMainUiSender(event) || !mainWindow || mainWindow.isDestroyed() || typeof rawUrl !== 'string') {
+      return { ok: false };
+    }
+    const trimmed = rawUrl.trim();
+    if (!trimmed || isDangerousProtocol(trimmed)) return { ok: false };
+    let allowed = false;
     try {
-      mainWindow.webContents.downloadURL(rawUrl);
+      const parsed = new URL(trimmed);
+      allowed =
+        parsed.protocol === 'http:' ||
+        parsed.protocol === 'https:' ||
+        parsed.protocol === 'blob:' ||
+        (parsed.protocol === 'data:' && /^data:(image|audio|video|application\/pdf)\//i.test(trimmed));
+    } catch {
+      allowed = false;
+    }
+    if (!allowed) return { ok: false };
+    try {
+      mainWindow.webContents.downloadURL(trimmed);
       return { ok: true };
     } catch {
       return { ok: false };
     }
   });
 
-  ipcMain.handle('tab-tools:extract-article', async (_e, tabId) => {
+  ipcMain.handle('tab-tools:extract-article', async (event, tabId) => {
+    if (!isMainUiSender(event)) return null;
     const wc = tabViews.get(tabId)?.view?.webContents;
     if (!wc || wc.isDestroyed()) return null;
     try {
@@ -2069,8 +2247,8 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('reader:export-pdf', async (_e, payload = {}) => {
-    if (!mainWindow || mainWindow.isDestroyed()) return { ok: false };
+  ipcMain.handle('reader:export-pdf', async (event, payload = {}) => {
+    if (!isMainUiSender(event) || !mainWindow || mainWindow.isDestroyed()) return { ok: false };
     const esc = (s) =>
       String(s || '')
         .replace(/&/g, '&amp;')
@@ -2107,19 +2285,21 @@ function registerIpcHandlers() {
     let innerHtml = '';
     let landscape = false;
 
+    let validSlideCount = 0;
     if (isSlides) {
       landscape = true;
-      const slides = Array.isArray(payload.slides) ? payload.slides : [];
-      innerHtml = slides
+      const validSlides = (Array.isArray(payload.slides) ? payload.slides : [])
+        .map((sl) => ({ src: safeUrl(sl?.dataUrl) }))
+        .filter((sl) => Boolean(sl.src));
+      validSlideCount = validSlides.length;
+      innerHtml = validSlides
         .map((sl, idx) => {
-          const src = safeUrl(sl?.dataUrl);
-          if (!src) return '';
           return `<section class="slide-page">
             <div class="slide-head">
               <span>${esc(docTitle)}</span>
-              <span>اسلاید ${idx + 1} از ${slides.length}</span>
+              <span>اسلاید ${idx + 1} از ${validSlides.length}</span>
             </div>
-            <div class="slide-img-wrap"><img src="${src}" /></div>
+            <div class="slide-img-wrap"><img src="${sl.src}" /></div>
             ${footerHtml}
           </section>`;
         })
@@ -2213,7 +2393,7 @@ function registerIpcHandlers() {
         },
       });
       await printWin.loadFile(tempHtmlPath);
-      const slideCount = isSlides && Array.isArray(payload.slides) ? payload.slides.length : 1;
+      const slideCount = isSlides ? Math.max(1, validSlideCount) : 1;
       const decodeTimeoutMs = Math.min(30000, Math.max(5000, slideCount * 500));
       await printWin.webContents
         .executeJavaScript(
@@ -2266,14 +2446,25 @@ function registerIpcHandlers() {
   });
 
   // Downloads
-  ipcMain.handle('downloads:pause', (_e, id) => activeDownloads.get(id)?.pause());
-  ipcMain.handle('downloads:resume', (_e, id) => activeDownloads.get(id)?.resume());
-  ipcMain.handle('downloads:cancel', (_e, id) => activeDownloads.get(id)?.cancel());
+  ipcMain.handle('downloads:pause', (event, id) => {
+    if (!isMainUiSender(event)) return;
+    try { activeDownloads.get(id)?.pause(); } catch {}
+  });
+  ipcMain.handle('downloads:resume', (event, id) => {
+    if (!isMainUiSender(event)) return;
+    try { activeDownloads.get(id)?.resume(); } catch {}
+  });
+  ipcMain.handle('downloads:cancel', (event, id) => {
+    if (!isMainUiSender(event)) return;
+    try { activeDownloads.get(id)?.cancel(); } catch {}
+  });
 
   // Chrome-Style Password Manager (Encrypted via safeStorage + Live Autofill)
-  ipcMain.on('guest:credentials-captured', (_event, payload) => {
-    if (!payload || !payload.origin || !payload.password) return;
-    const origin = normalizeOriginKey(payload.origin);
+  ipcMain.on('guest:credentials-captured', (event, payload) => {
+    if (!payload || !payload.password) return;
+    const senderOrigin = getSenderHttpOrigin(event);
+    if (!senderOrigin) return;
+    const origin = normalizeOriginKey(senderOrigin);
     const username = String(payload.username || '').trim() || 'حساب کاربری';
     const password = String(payload.password || '');
 
@@ -2296,16 +2487,31 @@ function registerIpcHandlers() {
     });
   });
 
-  ipcMain.handle('passwords:get-for-origin', (_e, originUrl) => getPasswordsForOrigin(originUrl));
-  ipcMain.handle('passwords:list', () => listDecryptedPasswords());
-  ipcMain.handle('passwords:save', (_e, payload) => upsertSavedPassword(payload || {}));
-  ipcMain.handle('passwords:delete', (_e, id) => {
+  ipcMain.handle('passwords:get-for-origin', (event, originUrl) => {
+    if (isMainUiSender(event)) {
+      return getPasswordsForOrigin(originUrl);
+    }
+    const senderOrigin = getSenderHttpOrigin(event);
+    if (!senderOrigin) return [];
+    return getPasswordsForOrigin(senderOrigin);
+  });
+  ipcMain.handle('passwords:list', (event) => {
+    if (!isMainUiSender(event)) return { items: [], neverSaveOrigins: [] };
+    return listDecryptedPasswords();
+  });
+  ipcMain.handle('passwords:save', (event, payload) => {
+    if (!isMainUiSender(event)) return { items: [], neverSaveOrigins: [] };
+    return upsertSavedPassword(payload || {});
+  });
+  ipcMain.handle('passwords:delete', (event, id) => {
+    if (!isMainUiSender(event)) return { items: [], neverSaveOrigins: [] };
     const raw = readPasswordStoreRaw();
     raw.items = raw.items.filter((it) => it.id !== id);
     writePasswordStoreRaw(raw);
     return listDecryptedPasswords();
   });
-  ipcMain.handle('passwords:never-save', (_e, origin) => {
+  ipcMain.handle('passwords:never-save', (event, origin) => {
+    if (!isMainUiSender(event)) return { items: [], neverSaveOrigins: [] };
     const clean = normalizeOriginKey(origin);
     const raw = readPasswordStoreRaw();
     if (!raw.neverSaveOrigins.includes(clean)) {
@@ -2314,14 +2520,16 @@ function registerIpcHandlers() {
     }
     return listDecryptedPasswords();
   });
-  ipcMain.handle('passwords:remove-never-save', (_e, origin) => {
+  ipcMain.handle('passwords:remove-never-save', (event, origin) => {
+    if (!isMainUiSender(event)) return { items: [], neverSaveOrigins: [] };
     const clean = normalizeOriginKey(origin);
     const raw = readPasswordStoreRaw();
     raw.neverSaveOrigins = raw.neverSaveOrigins.filter((o) => normalizeOriginKey(o) !== clean);
     writePasswordStoreRaw(raw);
     return listDecryptedPasswords();
   });
-  ipcMain.handle('passwords:autofill-active', (_e, { tabId, username, password }) => {
+  ipcMain.handle('passwords:autofill-active', (event, { tabId, username, password }) => {
+    if (!isMainUiSender(event)) return { ok: false };
     const targetId = tabId || layoutState.activeTabId;
     const entry = targetId ? tabViews.get(targetId) : null;
     if (entry?.view && !entry.sleeping && !entry.view.webContents.isDestroyed()) {
@@ -2332,17 +2540,27 @@ function registerIpcHandlers() {
   });
 
   // Chrome Extensions (Install from Store / CRX / Unpacked, Toggle, Remove, & Open Real Popup Window)
-  ipcMain.handle('extensions:install-store', async (_e, idOrUrl) => {
+  ipcMain.handle('extensions:install-store', async (event, idOrUrl) => {
+    if (!isMainUiSender(event)) return { ok: false };
     return installWebStoreExtensionById(idOrUrl);
   });
 
-  ipcMain.handle('extensions:install-crx', async (_e, filePath) => {
+  ipcMain.handle('extensions:install-crx', async (event, filePath) => {
+    if (!isMainUiSender(event)) return { ok: false };
+    if (
+      typeof filePath !== 'string' ||
+      !/\.(crx|zip)$/i.test(filePath.trim()) ||
+      !fs.existsSync(filePath)
+    ) {
+      throw new Error('مسیر فایل افزونه معتبر نیست.');
+    }
     const crxBuffer = fs.readFileSync(filePath);
     const meta = await installCrxBuffer(crxBuffer, getExtensionsDir());
     return loadExtensionDirIntoSession(meta.path, meta.id, 'crx');
   });
 
-  ipcMain.handle('extensions:install-crx-dialog', async () => {
+  ipcMain.handle('extensions:install-crx-dialog', async (event) => {
+    if (!isMainUiSender(event)) return { ok: false };
     const result = await dialog.showOpenDialog(mainWindow, {
       properties: ['openFile'],
       title: 'انتخاب فایل افزونه کروم (.crx / .zip)',
@@ -2354,7 +2572,8 @@ function registerIpcHandlers() {
     return loadExtensionDirIntoSession(meta.path, meta.id, 'crx');
   });
 
-  ipcMain.handle('extensions:load-unpacked', async () => {
+  ipcMain.handle('extensions:load-unpacked', async (event) => {
+    if (!isMainUiSender(event)) return { ok: false };
     const result = await dialog.showOpenDialog(mainWindow, {
       properties: ['openDirectory'],
       title: 'انتخاب پوشه افزونه آنپک‌شده کروم',
@@ -2367,7 +2586,8 @@ function registerIpcHandlers() {
     );
   });
 
-  ipcMain.handle('extensions:toggle', async (_e, { id, enabled }) => {
+  ipcMain.handle('extensions:toggle', async (event, { id, enabled }) => {
+    if (!isMainUiSender(event)) return { ok: false };
     const record = findExtensionRecord(id);
     if (!record) return { ok: false };
     const wantEnabled = Boolean(enabled);
@@ -2402,7 +2622,8 @@ function registerIpcHandlers() {
     return { ok: true, extension: record };
   });
 
-  ipcMain.handle('extensions:remove', async (_e, id) => {
+  ipcMain.handle('extensions:remove', async (event, id) => {
+    if (!isMainUiSender(event)) return { ok: false };
     const record = findExtensionRecord(id);
     if (record?.runtimeId) {
       try {
@@ -2414,10 +2635,14 @@ function registerIpcHandlers() {
       } catch {}
     }
 
-    if (record?.path && record.path.startsWith(getExtensionsDir() + path.sep)) {
-      try {
-        fs.rmSync(record.path, { recursive: true, force: true });
-      } catch {}
+    if (record?.path) {
+      const resolvedExtPath = path.resolve(record.path);
+      const resolvedRoot = path.resolve(getExtensionsDir());
+      if (resolvedExtPath.startsWith(resolvedRoot + path.sep)) {
+        try {
+          fs.rmSync(resolvedExtPath, { recursive: true, force: true });
+        } catch {}
+      }
     }
 
     if (record) extensionRegistry.delete(record.id);
@@ -2425,19 +2650,53 @@ function registerIpcHandlers() {
     return { ok: true };
   });
 
-  ipcMain.handle('extensions:open-popup', async (_e, id) => openExtensionPopupWindow(id));
+  ipcMain.handle('extensions:open-popup', async (event, id) => {
+    if (!isMainUiSender(event)) return { ok: false };
+    return openExtensionPopupWindow(id);
+  });
 
-  ipcMain.handle('extensions:open-options', async (_e, id) => {
+  ipcMain.handle('extensions:open-options', async (event, id) => {
+    if (!isMainUiSender(event)) return { ok: false };
     const record = findExtensionRecord(id);
-    if (!record || !record.runtimeId || !record.optionsPage) {
+    const safeOptionsPage = record ? normalizeExtensionPagePath(record.optionsPage) : '';
+    if (!record || !record.runtimeId || !safeOptionsPage) {
       return openExtensionPopupWindow(id);
     }
-    const url = `chrome-extension://${record.runtimeId}/${record.optionsPage.replace(/^\/+/, '')}`;
+    const url = `chrome-extension://${record.runtimeId}/${safeOptionsPage}`;
     mainWindow?.webContents.send('tabs:external-open', url);
     return { ok: true, url };
   });
 
-  ipcMain.handle('extensions:list', () => serializeExtensionsList());
+  ipcMain.handle('extensions:list', (event) => {
+    if (!isMainUiSender(event)) return [];
+    return serializeExtensionsList();
+  });
+
+  // Performance & RAM/CPU Controls
+  ipcMain.handle('performance:reclaim-ram', async (event) => {
+    if (!isMainUiSender(event)) return { ok: false };
+    try {
+      await session.defaultSession.clearCache();
+      if (typeof session.defaultSession.clearCodeCaches === 'function') {
+        await session.defaultSession.clearCodeCaches({}).catch(() => {});
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
+  });
+
+  ipcMain.handle('performance:get-hw-accel', (event) => {
+    if (!isMainUiSender(event)) return { enabled: true };
+    return { enabled: persistentSettings.hardwareAcceleration !== false };
+  });
+
+  ipcMain.handle('performance:set-hw-accel', (event, enabled) => {
+    if (!isMainUiSender(event)) return { ok: false };
+    persistentSettings.hardwareAcceleration = Boolean(enabled);
+    savePersistentSettings();
+    return { ok: true, enabled: persistentSettings.hardwareAcceleration };
+  });
 }
 
 // ============================================================================

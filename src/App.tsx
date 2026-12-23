@@ -68,6 +68,9 @@ import type {
   CapturedSlideItem,
   PdfFooterOptions,
   AppUpdateState,
+  PerformanceSettings,
+  BossModeSettings,
+  ReplaySegmentItem,
 } from './types/browser';
 import {
   SPOOF_PRESETS,
@@ -103,6 +106,7 @@ import { PagePowerToolsPopover } from './components/PagePowerToolsPopover';
 import { AssetGrabberModal } from './components/AssetGrabberModal';
 import { CleanReaderModal } from './components/CleanReaderModal';
 import { SlideSnapperModal } from './components/SlideSnapperModal';
+import { ClassReplayModal } from './components/ClassReplayModal';
 import {
   createExtensionFromStoreApp,
   type SepanjStoreApp,
@@ -122,6 +126,19 @@ import {
   printSlidesInBrowser,
 } from './utils/cleanReader';
 import { cropCanvasAndComputeDiff } from './utils/slideSnapper';
+import {
+  DEFAULT_BOSS_MODE_SETTINGS,
+  DEFAULT_PERFORMANCE_SETTINGS,
+  isWidgetVisibleInBossMode,
+  sanitizeBossModeSettings,
+  sanitizePerformanceSettings,
+  shouldAutoSleepTab,
+} from './utils/performanceControl';
+import {
+  startClassReplayBuffer,
+  sumReplayDurationMs,
+  type ClassReplayController,
+} from './utils/classReplayBuffer';
 
 interface ElectronTabUpdatePayload {
   tabId: string;
@@ -289,6 +306,17 @@ interface ElectronBridgeApi {
   installUpdate?: () => Promise<{ ok?: boolean; error?: string }>;
   openReleaseUrl?: (url?: string) => Promise<{ ok?: boolean; url?: string }>;
   onUpdateStatus?: (cb: (state: AppUpdateState) => void) => () => void;
+
+  // Rolling Class Replay Audio Stream, Boss Key & RAM/CPU Controls
+  onReplayAudioChunk?: (
+    cb: (payload: { tabId: string; b64: string; sampleRate: number }) => void
+  ) => () => void;
+  onBossModeShortcut?: (cb: () => void) => () => void;
+  reclaimMemory?: () => Promise<{ ok?: boolean }>;
+  getHardwareAcceleration?: () => Promise<{ enabled?: boolean }>;
+  setHardwareAcceleration?: (
+    enabled: boolean
+  ) => Promise<{ ok?: boolean; enabled?: boolean }>;
 }
 
 function getElectronBridge(): ElectronBridgeApi | undefined {
@@ -343,6 +371,7 @@ const DEFAULT_TAB_TOOLS: TabPowerToolsState = {
   networkStutter: 'off',
   volumeBoost: 100,
   voiceClarity: false,
+  audioTap: false,
 };
 
 const NETWORK_STUTTER_LABELS: Record<NetworkStutterMode, string> = {
@@ -392,6 +421,8 @@ function buildInitialState(): BrowserPersistedState {
       dataSaverBlockWebFonts: true,
       dataSaverBlockMediaAutoplay: true,
     },
+    performance: { ...DEFAULT_PERFORMANCE_SETTINGS },
+    bossMode: { ...DEFAULT_BOSS_MODE_SETTINGS },
     spoofProfile: SPOOF_PRESETS[0],
     cameraPolicy: 'allow',
     micPolicy: 'allow',
@@ -444,6 +475,8 @@ function buildInitialState(): BrowserPersistedState {
       ...fallback,
       ...parsed,
       privacy: { ...fallback.privacy, ...(parsed.privacy || {}) },
+      performance: sanitizePerformanceSettings(parsed.performance),
+      bossMode: sanitizeBossModeSettings(parsed.bossMode),
       sitePermissions: { ...(parsed.sitePermissions || {}) },
       toolbarLayout: hydratedLayout,
       savedPasswords: Array.isArray(parsed.savedPasswords) ? parsed.savedPasswords : [],
@@ -530,6 +563,11 @@ export default function App() {
   const [slideSnapperPreviewUrl, setSlideSnapperPreviewUrl] = useState<string | null>(null);
   const [slideSnapperPreviewLoading, setSlideSnapperPreviewLoading] = useState(false);
   const [snappedSlides, setSnappedSlides] = useState<CapturedSlideItem[]>([]);
+  const [bossModeActive, setBossModeActive] = useState(false);
+  const [replayModalOpen, setReplayModalOpen] = useState(false);
+  const [replayTabId, setReplayTabId] = useState<string | null>(null);
+  const [replaySegments, setReplaySegments] = useState<ReplaySegmentItem[]>([]);
+  const [replayHasLiveAudio, setReplayHasLiveAudio] = useState(false);
   const [pdfFooterOptions, setPdfFooterOptions] = useState<PdfFooterOptions>(() => {
     try {
       const raw = localStorage.getItem('sepanj_pdf_footer_options_v1');
@@ -555,6 +593,18 @@ export default function App() {
   const cameraMenuRef = useRef<HTMLDivElement | null>(null);
   const passwordPopoverRef = useRef<HTMLDivElement | null>(null);
   const recorderRef = useRef<ViewportRecorderController | null>(null);
+  const replayControllerRef = useRef<ClassReplayController | null>(null);
+  const replayTabIdRef = useRef<string | null>(null);
+  const replayStartingRef = useRef(false);
+  const bossRestoreRef = useRef<{
+    prevActiveTabId: string;
+    prevSplitTabId: string | null;
+    tempSafeTabId: string | null;
+    didMuteOnEntry: boolean;
+    mutedTabId: string | null;
+  } | null>(null);
+  const stateRef = useRef(state);
+  stateRef.current = state;
   const activeTabIdRef = useRef<string>(state.activeTabId);
   const lastSlideSigRef = useRef<Uint8Array | null>(null);
   const slideCounterRef = useRef(0);
@@ -571,6 +621,10 @@ export default function App() {
   }, [state.activeTabId]);
 
   useEffect(() => {
+    replayTabIdRef.current = replayTabId;
+  }, [replayTabId]);
+
+  useEffect(() => {
     if (recordingStatus !== 'recording') return;
     const timer = window.setInterval(() => {
       setRecordingSeconds((s) => s + 1);
@@ -582,6 +636,8 @@ export default function App() {
     return () => {
       recorderRef.current?.cancel();
       recorderRef.current = null;
+      replayControllerRef.current?.stop();
+      replayControllerRef.current = null;
     };
   }, []);
 
@@ -616,7 +672,7 @@ export default function App() {
 
   const isElectron = Boolean(getElectronBridge()?.isElectron);
 
-  // Sync HTML .dark class with theme state
+  // Sync HTML .dark and .reduce-effects classes with UI & CPU settings
   useEffect(() => {
     const root = document.documentElement;
     if (state.theme === 'dark') {
@@ -625,6 +681,13 @@ export default function App() {
       root.classList.remove('dark');
     }
   }, [state.theme]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle(
+      'reduce-effects',
+      Boolean(state.performance.reduceAnimations)
+    );
+  }, [state.performance.reduceAnimations]);
 
   // Sync Omnibox display value with active tab URL
   useEffect(() => {
@@ -734,6 +797,7 @@ export default function App() {
     activeUtility,
     findBarOpen,
     screenshotBanner,
+    bossModeActive,
     recordingStatus !== 'idle',
     slideSnapperStatus !== 'idle',
   ]);
@@ -757,7 +821,7 @@ export default function App() {
         mobileSidebarOpen ||
         cameraMenuOpen ||
         passwordPrompt ||
-        updateBannerVisible ||
+        (!bossModeActive && updateBannerVisible) ||
         passwordPopoverOpen ||
         activeExtensionPopup ||
         sepanjStoreOpen ||
@@ -766,7 +830,8 @@ export default function App() {
         powerToolsOpen ||
         assetGrabberOpen ||
         readerOpen ||
-        slideSnapperOpen
+        slideSnapperOpen ||
+        replayModalOpen
     );
     bridge.setOverlayActive?.(overlayOpen).catch(() => {});
   }, [
@@ -777,6 +842,7 @@ export default function App() {
     mobileSidebarOpen,
     cameraMenuOpen,
     passwordPrompt,
+    bossModeActive,
     updateBannerVisible,
     passwordPopoverOpen,
     activeExtensionPopup,
@@ -787,6 +853,7 @@ export default function App() {
     assetGrabberOpen,
     readerOpen,
     slideSnapperOpen,
+    replayModalOpen,
   ]);
 
   // Sync active tab + split view selection to Electron WebContentsView stack
@@ -974,6 +1041,40 @@ export default function App() {
       });
     });
 
+    bridge
+      .getHardwareAcceleration?.()
+      .then((res) => {
+        if (typeof res?.enabled === 'boolean') {
+          setState((prev) =>
+            prev.performance.hardwareAcceleration === res.enabled
+              ? prev
+              : {
+                  ...prev,
+                  performance: { ...prev.performance, hardwareAcceleration: res.enabled! },
+                }
+          );
+        }
+      })
+      .catch(() => {});
+
+    const unsubReplayAudio = bridge.onReplayAudioChunk?.((payload) => {
+      if (
+        payload &&
+        typeof payload.b64 === 'string' &&
+        payload.tabId &&
+        payload.tabId === replayTabIdRef.current
+      ) {
+        replayControllerRef.current?.pushAudioChunk(
+          payload.b64,
+          Number(payload.sampleRate) || 24000
+        );
+      }
+    });
+
+    const unsubBossShortcut = bridge.onBossModeShortcut?.(() => {
+      handleToggleBossModeRef.current();
+    });
+
     return () => {
       unsubTabUpdate?.();
       unsubExternalOpen?.();
@@ -984,20 +1085,44 @@ export default function App() {
       unsubDownloads?.();
       unsubZapperExited?.();
       unsubUpdater?.();
+      unsubReplayAudio?.();
+      unsubBossShortcut?.();
     };
   }, []);
 
-  // Web Preview fallback: listen for credential capture messages from proxied iframes
+  // Web Preview fallback: listen for credential capture & rolling replay audio messages from proxied iframes
   useEffect(() => {
     if (isElectron) return;
     const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
       const data = event.data as
-        | { type?: string; origin?: string; username?: string; password?: string }
+        | {
+            type?: string;
+            origin?: string;
+            username?: string;
+            password?: string;
+            payload?: {
+              b64?: string;
+              sampleRate?: number;
+              origin?: string;
+              username?: string;
+              password?: string;
+            };
+          }
         | undefined;
-      if (!data || data.type !== 'sepanj:credentials-captured') return;
-      const origin = data.origin || getSiteOriginKey(activeTab?.url || '');
-      const username = (data.username || '').trim() || 'حساب کاربری';
-      const password = data.password || '';
+      if (!data) return;
+      if (data.type === 'sepanj:replay-audio' && typeof data.payload?.b64 === 'string' && data.payload.b64.length <= 65536) {
+        replayControllerRef.current?.pushAudioChunk(
+          data.payload.b64,
+          Number(data.payload.sampleRate) || 24000
+        );
+        return;
+      }
+      if (data.type !== 'sepanj:credentials-captured') return;
+      const cred = data.payload && typeof data.payload === 'object' ? data.payload : data;
+      const origin = (cred.origin || '').trim() || getSiteOriginKey(activeTab?.url || '');
+      const username = (cred.username || '').trim() || 'حساب کاربری';
+      const password = cred.password || '';
       if (!origin || !password) return;
       if (state.neverSavePasswordOrigins.includes(origin)) return;
 
@@ -1017,6 +1142,36 @@ export default function App() {
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, [isElectron, activeTab?.url, state.neverSavePasswordOrigins, state.savedPasswords]);
+
+  // Automatic Background Tab Sleep Timer (protects active, pinned, split, watched-slide, replay & internal tabs)
+  useEffect(() => {
+    if (!state.performance.autoSleepEnabled) return;
+    const intervalId = window.setInterval(() => {
+      const cur = stateRef.current;
+      if (!cur.performance.autoSleepEnabled) return;
+      const now = Date.now();
+      const ctx = {
+        activeTabId: cur.activeTabId,
+        splitTabId: cur.splitTabId,
+        watchedSlideTabId: slideSnapperStatus !== 'idle' ? slideSnapperTabId : null,
+        replayTabId: replayTabIdRef.current,
+        autoSleepMinutes: cur.performance.autoSleepMinutes,
+      };
+      const toSleep = cur.tabs.filter((t) => shouldAutoSleepTab(t, now, ctx));
+      if (toSleep.length === 0) return;
+
+      const bridge = getElectronBridge();
+      const sleepSet = new Set(toSleep.map((t) => t.id));
+      for (const tab of toSleep) {
+        bridge?.sleepTab?.(tab.id).catch(() => {});
+      }
+      setState((prev) => ({
+        ...prev,
+        tabs: prev.tabs.map((t) => (sleepSet.has(t.id) ? { ...t, sleeping: true } : t)),
+      }));
+    }, 60_000);
+    return () => window.clearInterval(intervalId);
+  }, [state.performance.autoSleepEnabled, slideSnapperStatus, slideSnapperTabId]);
 
   // Forward Find-in-Page to Electron WebContentsView when open
   useEffect(() => {
@@ -1072,6 +1227,9 @@ export default function App() {
       setSlideSnapperTabId(null);
       lastSlideSigRef.current = null;
     }
+    if (id === replayTabIdRef.current) {
+      handleStopReplayBufferingRef.current();
+    }
     setTabToolsById((prev) => {
       if (!prev[id]) return prev;
       const next = { ...prev };
@@ -1103,9 +1261,14 @@ export default function App() {
     });
   }, [slideSnapperTabId]);
 
-  // Keyboard Shortcuts: Ctrl+T, Ctrl+W, Ctrl+F, Ctrl+L, Ctrl+=/-/0, Ctrl+B, Ctrl+H, Alt+Shift+S, Alt+Shift+R
+  // Keyboard Shortcuts: F9, Alt+Shift+B, Ctrl+T, Ctrl+W, Ctrl+F, Ctrl+L, Ctrl+=/-/0, Ctrl+B, Ctrl+H, Alt+Shift+S, Alt+Shift+R
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'F9' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        handleToggleBossModeRef.current();
+        return;
+      }
       if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey) {
         const lower = e.key.toLowerCase();
         if (lower === 's') {
@@ -1116,6 +1279,11 @@ export default function App() {
         if (lower === 'r') {
           e.preventDefault();
           void handleToggleScreenRecordingRef.current();
+          return;
+        }
+        if (lower === 'b') {
+          e.preventDefault();
+          handleToggleBossModeRef.current();
           return;
         }
       }
@@ -1981,14 +2149,24 @@ export default function App() {
   };
 
   const handleDownloadExtractedAsset = (item: ExtractedPageAssetItem) => {
+    const rawUrl = String(item.url || '').trim();
+    const isAllowedProtocol =
+      rawUrl.startsWith('http://') ||
+      rawUrl.startsWith('https://') ||
+      rawUrl.startsWith('blob:') ||
+      /^data:(image|audio|video|application\/pdf)\//i.test(rawUrl);
+    if (!isAllowedProtocol) {
+      showQuickNotice('آدرس این فایل برای دانلود مجاز نیست.');
+      return;
+    }
     const bridge = getElectronBridge();
     if (bridge?.isElectron && bridge.downloadAssetUrl) {
-      bridge.downloadAssetUrl(item.url).catch(() => {});
+      bridge.downloadAssetUrl(rawUrl).catch(() => {});
       showQuickNotice('دانلود فایل به لیست دانلودهای مرورگر اضافه شد.');
       return;
     }
     const link = document.createElement('a');
-    link.href = item.url;
+    link.href = rawUrl;
     link.download = item.label || 'asset';
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
@@ -2247,6 +2425,219 @@ export default function App() {
     );
   };
 
+  const handleStopReplayBuffering = useCallback(() => {
+    const activeReplayTab = replayTabIdRef.current;
+    replayControllerRef.current?.stop();
+    replayControllerRef.current = null;
+    setReplayTabId(null);
+    replayTabIdRef.current = null;
+    setReplaySegments([]);
+    setReplayHasLiveAudio(false);
+    if (activeReplayTab) {
+      setTabToolsById((prev) => {
+        const cur = prev[activeReplayTab];
+        if (!cur) return prev;
+        return { ...prev, [activeReplayTab]: { ...cur, audioTap: false } };
+      });
+      getElectronBridge()?.updateTabTools?.(activeReplayTab, { audioTap: false }).catch(() => {});
+    }
+  }, []);
+
+  const handleStartReplayBuffering = async () => {
+    if (!activeTab || replayStartingRef.current) return;
+    replayStartingRef.current = true;
+    const targetTabId = activeTab.id;
+    try {
+      if (replayControllerRef.current) {
+        handleStopReplayBuffering();
+      }
+      handleUpdateTabTools({ audioTap: true }, targetTabId);
+      const bridge = getElectronBridge();
+      const controller = await startClassReplayBuffer({
+        tabId: targetTabId,
+        bridge: (bridge as CaptureBridge | null) || null,
+        getViewportEl: () => viewportMainRef.current,
+        maxDurationSeconds: state.performance.replayDurationSeconds,
+        fps: state.performance.replayFps,
+        maxWidth: state.performance.replayMaxWidth,
+        onSegmentsChange: (segs, liveAudio) => {
+          setReplaySegments(segs);
+          setReplayHasLiveAudio(liveAudio);
+        },
+        onError: (msg) => {
+          replayControllerRef.current = null;
+          setReplayTabId(null);
+          replayTabIdRef.current = null;
+          handleUpdateTabTools({ audioTap: false }, targetTabId);
+          showQuickNotice(msg);
+        },
+      });
+      if (controller) {
+        replayControllerRef.current = controller;
+        replayTabIdRef.current = targetTabId;
+        setReplayTabId(targetTabId);
+        setReplayHasLiveAudio(false);
+      } else {
+        handleUpdateTabTools({ audioTap: false }, targetTabId);
+      }
+    } finally {
+      replayStartingRef.current = false;
+    }
+  };
+
+  const handleOpenClassReplay = async () => {
+    setPowerToolsOpen(false);
+    setReplayModalOpen(true);
+    if (replayControllerRef.current) {
+      await replayControllerRef.current.flushCurrentSegment().catch(() => {});
+    }
+  };
+
+  const handleToggleBossMode = () => {
+    const bridge = getElectronBridge();
+    if (!bossModeActive) {
+      const currentTab =
+        state.tabs.find((t) => t.id === state.activeTabId) || state.tabs[0];
+      const needTempSafe =
+        state.bossMode.switchToSafeTab &&
+        (!currentTab || currentTab.url !== 'sepanj://newtab');
+      const safeTab = needTempSafe ? createNewTab('sepanj://newtab', 'تب جدید', false) : null;
+      const shouldMute = Boolean(
+        state.bossMode.muteActiveAudio && currentTab && !currentTab.muted
+      );
+
+      bossRestoreRef.current = {
+        prevActiveTabId: state.activeTabId,
+        prevSplitTabId: state.splitTabId,
+        tempSafeTabId: safeTab?.id || null,
+        didMuteOnEntry: shouldMute,
+        mutedTabId: shouldMute && currentTab ? currentTab.id : null,
+      };
+
+      setPowerToolsOpen(false);
+      setCameraMenuOpen(false);
+      setPasswordPopoverOpen(false);
+      setSiteInfoOpen(false);
+      setActiveUtility(null);
+      setReplayModalOpen(false);
+      setSlideSnapperOpen(false);
+      setSettingsOpen(false);
+      setAssetGrabberOpen(false);
+      setReaderOpen(false);
+      setHelpModalOpen(false);
+      setSepanjStoreOpen(false);
+      setActiveStoreAppId(null);
+      setActiveExtensionPopup(null);
+
+      if (shouldMute && currentTab) {
+        bridge?.setTabMuted?.(currentTab.id, true).catch(() => {});
+      }
+      if (safeTab) {
+        bridge?.selectTab?.(safeTab.id).catch(() => {});
+      }
+
+      setState((prev) => ({
+        ...prev,
+        tabs: [
+          ...prev.tabs.map((t) =>
+            shouldMute && currentTab && t.id === currentTab.id ? { ...t, muted: true } : t
+          ),
+          ...(safeTab ? [safeTab] : []),
+        ],
+        activeTabId: safeTab ? safeTab.id : prev.activeTabId,
+        splitTabId: state.bossMode.switchToSafeTab ? null : prev.splitTabId,
+      }));
+      setBossModeActive(true);
+      return;
+    }
+
+    const snap = bossRestoreRef.current;
+    bossRestoreRef.current = null;
+    if (snap?.didMuteOnEntry && snap.mutedTabId) {
+      bridge?.setTabMuted?.(snap.mutedTabId, false).catch(() => {});
+    }
+    if (snap?.tempSafeTabId) {
+      bridge?.closeTab?.(snap.tempSafeTabId).catch(() => {});
+    }
+
+    const cur = stateRef.current;
+    const cleanedPreview = cur.tabs.filter(
+      (t) => !snap?.tempSafeTabId || t.id !== snap.tempSafeTabId
+    );
+    const prevExistsInCur = Boolean(
+      snap?.prevActiveTabId && cleanedPreview.some((t) => t.id === snap.prevActiveTabId)
+    );
+    const restoredActiveId = prevExistsInCur
+      ? snap!.prevActiveTabId
+      : cleanedPreview[0]?.id || null;
+    const fallbackNewTab = cleanedPreview.length === 0 ? createNewTab('sepanj://newtab', 'تب جدید', false) : null;
+
+    setState((prev) => {
+      const cleanedTabs = prev.tabs
+        .filter((t) => !snap?.tempSafeTabId || t.id !== snap.tempSafeTabId)
+        .map((t) =>
+          snap?.didMuteOnEntry && snap.mutedTabId && t.id === snap.mutedTabId
+            ? { ...t, muted: false }
+            : t
+        );
+      const safeList =
+        cleanedTabs.length > 0
+          ? cleanedTabs
+          : [fallbackNewTab || createNewTab('sepanj://newtab', 'تب جدید', false)];
+      const prevExists = Boolean(
+        snap?.prevActiveTabId && safeList.some((t) => t.id === snap.prevActiveTabId)
+      );
+      const nextActiveId = prevExists ? snap!.prevActiveTabId : safeList[0].id;
+      const splitExists = Boolean(
+        snap?.prevSplitTabId &&
+          snap.prevSplitTabId !== nextActiveId &&
+          safeList.some((t) => t.id === snap.prevSplitTabId)
+      );
+      return {
+        ...prev,
+        tabs: safeList,
+        activeTabId: nextActiveId,
+        splitTabId: splitExists ? snap!.prevSplitTabId : prev.splitTabId,
+      };
+    });
+    const targetToSelect = restoredActiveId || fallbackNewTab?.id || null;
+    if (targetToSelect) {
+      bridge?.selectTab?.(targetToSelect).catch(() => {});
+    }
+    setBossModeActive(false);
+  };
+
+  const handleStopReplayBufferingRef = useRef(handleStopReplayBuffering);
+  handleStopReplayBufferingRef.current = handleStopReplayBuffering;
+  const handleToggleBossModeRef = useRef(handleToggleBossMode);
+  handleToggleBossModeRef.current = handleToggleBossMode;
+
+  const handleReclaimMemoryNow = async (): Promise<{ sleptCount: number }> => {
+    const cur = stateRef.current;
+    const farFuture = Date.now() + 365 * 24 * 60 * 60_000;
+    const ctx = {
+      activeTabId: cur.activeTabId,
+      splitTabId: cur.splitTabId,
+      watchedSlideTabId: slideSnapperStatus !== 'idle' ? slideSnapperTabId : null,
+      replayTabId: replayTabIdRef.current,
+      autoSleepMinutes: 1,
+    };
+    const toSleep = cur.tabs.filter((t) => shouldAutoSleepTab(t, farFuture, ctx));
+    const bridge = getElectronBridge();
+    if (toSleep.length > 0) {
+      const sleepSet = new Set(toSleep.map((t) => t.id));
+      for (const tab of toSleep) {
+        bridge?.sleepTab?.(tab.id).catch(() => {});
+      }
+      setState((prev) => ({
+        ...prev,
+        tabs: prev.tabs.map((t) => (sleepSet.has(t.id) ? { ...t, sleeping: true } : t)),
+      }));
+    }
+    await bridge?.reclaimMemory?.().catch(() => {});
+    return { sleptCount: toSleep.length };
+  };
+
   const handleTriggerWidget = (widgetId: ToolbarWidgetId) => {
     switch (widgetId) {
       case 'camera':
@@ -2398,6 +2789,12 @@ export default function App() {
       case 'slide-snapper':
         void handleOpenSlideSnapper();
         break;
+      case 'class-replay':
+        void handleOpenClassReplay();
+        break;
+      case 'boss-mode':
+        handleToggleBossMode();
+        break;
     }
   };
 
@@ -2459,6 +2856,10 @@ export default function App() {
         return readerOpen;
       case 'slide-snapper':
         return slideSnapperStatus !== 'idle' || slideSnapperOpen;
+      case 'class-replay':
+        return Boolean(replayTabId) || replayModalOpen;
+      case 'boss-mode':
+        return bossModeActive;
       default:
         return false;
     }
@@ -2526,6 +2927,12 @@ export default function App() {
         return slideSnapperStatus !== 'idle'
           ? `شکارچی خودکار اسلاید (${snappedSlides.length} اسلاید ثبت‌شده)`
           : 'شکارچی خودکار اسلاید و تخته استاد + خروجی PDF';
+      case 'class-replay':
+        return replayTabId
+          ? `بازپخش کلاس فعال است (${Math.round(sumReplayDurationMs(replaySegments) / 1000)} ثانیه در رم)`
+          : 'بازپخش چند لحظه قبل کلاس (تصویر + صدا)';
+      case 'boss-mode':
+        return 'حالت امن اشتراک‌گذاری صفحه / کلید وحشت (F9)';
       default:
         return meta?.label || widgetId;
     }
@@ -2534,7 +2941,9 @@ export default function App() {
   const activeOriginKey = getSiteOriginKey(activeTab?.url || '');
   const activeTabTools = getTabTools(activeTab?.id);
   const activePowerToolsCount =
-    countActivePowerTools(activeTabTools) + (slideSnapperStatus !== 'idle' ? 1 : 0);
+    countActivePowerTools(activeTabTools) +
+    (slideSnapperStatus !== 'idle' ? 1 : 0) +
+    (replayTabId ? 1 : 0);
   const activeOriginPasswords = state.savedPasswords.filter((p) => p.origin === activeOriginKey);
   const pinnedExtensions = state.extensions.filter((e) => e.pinned);
 
@@ -2557,6 +2966,7 @@ export default function App() {
         splitTabId={state.splitTabId}
         collapsed={state.sidebarCollapsed}
         mobileOpen={mobileSidebarOpen}
+        bossModeActive={bossModeActive}
         sidebarWidgets={state.toolbarLayout.sidebar}
         activeDownloadsCount={downloads.filter((d) => d.state === 'progressing').length}
         isWidgetActive={isWidgetActive}
@@ -2592,6 +3002,9 @@ export default function App() {
             if (id === slideSnapperTabId && slideSnapperStatus === 'watching') {
               setSlideSnapperStatus('paused');
               showQuickNotice('تب تحت نظر به خواب رفت؛ شکارچی اسلاید موقتاً متوقف شد.');
+            }
+            if (id === replayTabIdRef.current) {
+              handleStopReplayBuffering();
             }
           } else {
             getElectronBridge()?.wakeTab?.(id).catch(() => {});
@@ -2905,33 +3318,35 @@ export default function App() {
                 )}
               </div>
 
-              <button
-                type="button"
-                data-powertools-trigger="true"
-                onClick={() => {
-                  setSiteInfoOpen(false);
-                  setPasswordPopoverOpen(false);
-                  setPowerToolsOpen((v) => !v);
-                }}
-                aria-label="ابزارهای هوشمند این تب"
-                title={
-                  activePowerToolsCount > 0
-                    ? `ابزارهای هوشمند تب (${activePowerToolsCount} ابزار فعال)`
-                    : 'ابزارهای هوشمند تب (آزادسازی کپی، حذف مزاحم، سرعت ویدیو، تایمر، استخراج فایل و اینترنت کُند ساختگی)'
-                }
-                className={`relative mr-0.5 sm:mr-1 p-1 rounded-md hover:scale-110 transition-all duration-200 ${
-                  activePowerToolsCount > 0 || powerToolsOpen
-                    ? 'text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40'
-                    : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
-                }`}
-              >
-                <Wand2 className="h-3.5 w-3.5" />
-                {activePowerToolsCount > 0 && (
-                  <span className="absolute -top-1 -left-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-indigo-600 px-0.5 text-[9px] font-mono-code text-white">
-                    {activePowerToolsCount}
-                  </span>
-                )}
-              </button>
+              {!bossModeActive && (
+                <button
+                  type="button"
+                  data-powertools-trigger="true"
+                  onClick={() => {
+                    setSiteInfoOpen(false);
+                    setPasswordPopoverOpen(false);
+                    setPowerToolsOpen((v) => !v);
+                  }}
+                  aria-label="ابزارهای هوشمند این تب"
+                  title={
+                    activePowerToolsCount > 0
+                      ? `ابزارهای هوشمند تب (${activePowerToolsCount} ابزار فعال)`
+                      : 'ابزارهای هوشمند تب (آزادسازی کپی، حذف مزاحم، سرعت ویدیو، تایمر، استخراج فایل و اینترنت کُند ساختگی)'
+                  }
+                  className={`relative mr-0.5 sm:mr-1 p-1 rounded-md hover:scale-110 transition-all duration-200 ${
+                    activePowerToolsCount > 0 || powerToolsOpen
+                      ? 'text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40'
+                      : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <Wand2 className="h-3.5 w-3.5" />
+                  {activePowerToolsCount > 0 && (
+                    <span className="absolute -top-1 -left-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-indigo-600 px-0.5 text-[9px] font-mono-code text-white">
+                      {activePowerToolsCount}
+                    </span>
+                  )}
+                </button>
+              )}
 
               <button
                 type="button"
@@ -3012,7 +3427,9 @@ export default function App() {
 
           {/* Customizable Minimal Top Action Controls (User-Configurable via Settings Drag & Drop) */}
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-            {state.toolbarLayout.topBar.map((widgetId) => {
+            {state.toolbarLayout.topBar
+              .filter((id) => isWidgetVisibleInBossMode(id, bossModeActive))
+              .map((widgetId) => {
               if (widgetId === 'camera') {
                 return (
                   <div key="camera" ref={cameraMenuRef} className="relative flex items-center">
@@ -3404,7 +3821,7 @@ export default function App() {
         )}
 
         {/* Live Screen Recording Control Bar (above WebContentsView so never occluded or captured into video) */}
-        {recordingStatus !== 'idle' && (
+        {!bossModeActive && recordingStatus !== 'idle' && (
           <div
             dir="rtl"
             className="animate-pop-in flex flex-wrap items-center justify-between gap-2 border-b border-rose-200/90 dark:border-rose-900/50 bg-rose-50/90 dark:bg-[#221218] px-4 py-1.5 text-xs"
@@ -3485,7 +3902,7 @@ export default function App() {
         )}
 
         {/* Auto Slide-Snapper Live Watcher Bar */}
-        {slideSnapperStatus !== 'idle' && (
+        {!bossModeActive && slideSnapperStatus !== 'idle' && (
           <div
             dir="rtl"
             className="animate-pop-in flex flex-wrap items-center justify-between gap-2 border-b border-indigo-200/90 dark:border-indigo-900/50 bg-indigo-50/90 dark:bg-[#13192B] px-4 py-1.5 text-xs"
@@ -3558,7 +3975,7 @@ export default function App() {
         )}
 
         {/* Screenshot / Recording Notification Banner */}
-        {screenshotBanner && (
+        {!bossModeActive && screenshotBanner && (
           <div className="border-b border-emerald-200 dark:border-emerald-900/50 bg-emerald-50 dark:bg-emerald-950/30 px-4 py-2 text-xs text-emerald-800 dark:text-emerald-200">
             {screenshotBanner}
           </div>
@@ -3816,7 +4233,7 @@ export default function App() {
       {/* Auto-Update Notification Banner (NSIS in-place + Portable direct Releases link) */}
       <UpdateBanner
         updateState={updateState}
-        visible={updateBannerVisible}
+        visible={!bossModeActive && updateBannerVisible}
         onDownload={() => {
           const bridge = getElectronBridge();
           bridge?.downloadUpdate?.().catch(() => {});
@@ -4015,6 +4432,22 @@ export default function App() {
         onClearDataNow={() =>
           setState((p) => ({ ...p, history: [], blockedHitCount: 0 }))
         }
+        performance={state.performance}
+        bossMode={state.bossMode}
+        sleepingTabsCount={state.tabs.filter((t) => t.sleeping).length}
+        openTabsCount={state.tabs.length}
+        onUpdatePerformance={(nextPerf: PerformanceSettings) => {
+          if (nextPerf.hardwareAcceleration !== state.performance.hardwareAcceleration) {
+            getElectronBridge()
+              ?.setHardwareAcceleration?.(nextPerf.hardwareAcceleration)
+              .catch(() => {});
+          }
+          setState((p) => ({ ...p, performance: sanitizePerformanceSettings(nextPerf) }));
+        }}
+        onUpdateBossMode={(nextBoss: BossModeSettings) =>
+          setState((p) => ({ ...p, bossMode: sanitizeBossModeSettings(nextBoss) }))
+        }
+        onReclaimMemoryNow={handleReclaimMemoryNow}
       />
 
       {/* Sepanj Web Store (32 Educational, 3D Game, Casual & Utility Apps + Dev Guide) */}
@@ -4060,6 +4493,8 @@ export default function App() {
         cameraPolicy={state.cameraPolicy}
         slideSnapperStatus={slideSnapperStatus}
         slideCount={snappedSlides.length}
+        replayBuffering={Boolean(replayTabId)}
+        replayBufferedSeconds={Math.round(sumReplayDurationMs(replaySegments) / 1000)}
         onClose={() => setPowerToolsOpen(false)}
         onUpdateTools={(patch) => handleUpdateTabTools(patch)}
         onForcePip={() => {
@@ -4074,6 +4509,10 @@ export default function App() {
         onOpenSlideSnapper={() => {
           void handleOpenSlideSnapper();
         }}
+        onOpenClassReplay={() => {
+          void handleOpenClassReplay();
+        }}
+        onToggleBossMode={handleToggleBossMode}
         onToggleFreezeCamera={handleToggleFreezeCamera}
       />
 
@@ -4152,6 +4591,34 @@ export default function App() {
           void handleExportSlidesPdf();
         }}
         onChangePdfFooterOptions={setPdfFooterOptions}
+      />
+
+      {/* Rolling Class Replay Buffer (Video + Tab Audio) Modal */}
+      <ClassReplayModal
+        open={replayModalOpen}
+        isBuffering={Boolean(replayTabId)}
+        tabTitle={
+          (replayTabId && state.tabs.find((t) => t.id === replayTabId)?.title) ||
+          activeTab?.title ||
+          'تب فعال'
+        }
+        bufferDurationSeconds={state.performance.replayDurationSeconds}
+        hasLiveAudio={replayHasLiveAudio}
+        segments={replaySegments}
+        onClose={() => setReplayModalOpen(false)}
+        onStartBuffering={() => {
+          void handleStartReplayBuffering();
+        }}
+        onStopBuffering={handleStopReplayBuffering}
+        onRefreshLatest={async () => {
+          if (replayControllerRef.current) {
+            await replayControllerRef.current.flushCurrentSegment();
+          }
+        }}
+        onOpenPerformanceSettings={() => {
+          setReplayModalOpen(false);
+          handleOpenSettingsTab('performance');
+        }}
       />
     </div>
   );

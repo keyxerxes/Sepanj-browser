@@ -130,9 +130,17 @@ export function decodeRgbaPng(pngBuffer) {
     throw new Error(`Unsupported PNG format (depth=${bitDepth}, color=${colorType}, interlace=${interlace})`);
   }
 
+  if (width < 1 || height < 1 || width > 4096 || height > 4096) {
+    throw new Error(`Invalid PNG dimensions (${width}x${height})`);
+  }
+
   const bpp = colorType === 6 ? 4 : 3;
   const stride = width * bpp;
   const raw = zlib.inflateSync(Buffer.concat(idatChunks));
+  const expectedBytes = (stride + 1) * height;
+  if (raw.length < expectedBytes) {
+    throw new Error(`Truncated PNG image data (got ${raw.length}, expected ${expectedBytes})`);
+  }
   const pixels = Buffer.alloc(width * height * 4);
   const prevRow = Buffer.alloc(stride);
   const curRow = Buffer.alloc(stride);

@@ -315,38 +315,199 @@ function factorial(n: number): number {
 
 function safeEvalMath(expr: string, deg: boolean, xVal?: number): number {
   const toRad = (v: number) => (deg ? (v * Math.PI) / 180 : v);
-  const cleaned = expr
+  const src = expr
     .replace(/×/g, '*')
     .replace(/÷/g, '/')
-    .replace(/π/g, 'Math.PI')
-    .replace(/\bpi\b/gi, 'Math.PI')
-    .replace(/\^/g, '**');
+    .replace(/π/g, 'pi');
 
-  if (!/^[0-9a-zA-Z+\-*/().,\s]*$/.test(cleaned.replace(/Math\.PI/g, ''))) {
+  if (src.length > 300 || !src.trim()) return NaN;
+
+  type Token =
+    | { type: 'num'; value: number }
+    | { type: 'ident'; value: string }
+    | { type: 'op'; value: string }
+    | { type: 'lparen' }
+    | { type: 'rparen' }
+    | { type: 'comma' };
+
+  const tokens: Token[] = [];
+  let i = 0;
+  while (i < src.length) {
+    const ch = src[i];
+    if (/\s/.test(ch)) {
+      i += 1;
+      continue;
+    }
+    if (ch === '(') {
+      tokens.push({ type: 'lparen' });
+      i += 1;
+      continue;
+    }
+    if (ch === ')') {
+      tokens.push({ type: 'rparen' });
+      i += 1;
+      continue;
+    }
+    if (ch === ',') {
+      tokens.push({ type: 'comma' });
+      i += 1;
+      continue;
+    }
+    if (ch === '*' && src[i + 1] === '*') {
+      tokens.push({ type: 'op', value: '^' });
+      i += 2;
+      continue;
+    }
+    if ('+-*/^'.includes(ch)) {
+      tokens.push({ type: 'op', value: ch });
+      i += 1;
+      continue;
+    }
+    if (/[0-9.]/.test(ch)) {
+      const start = i;
+      while (i < src.length && /[0-9.]/.test(src[i])) i += 1;
+      if (i < src.length && (src[i] === 'e' || src[i] === 'E')) {
+        const next = src[i + 1];
+        if (next === '+' || next === '-' || (next && /[0-9]/.test(next))) {
+          i += 1;
+          if (src[i] === '+' || src[i] === '-') i += 1;
+          while (i < src.length && /[0-9]/.test(src[i])) i += 1;
+        }
+      }
+      const raw = src.slice(start, i);
+      const num = Number(raw);
+      if (!Number.isFinite(num)) return NaN;
+      tokens.push({ type: 'num', value: num });
+      continue;
+    }
+    if (/[a-zA-Z]/.test(ch)) {
+      const start = i;
+      while (i < src.length && /[a-zA-Z0-9]/.test(src[i])) i += 1;
+      tokens.push({ type: 'ident', value: src.slice(start, i).toLowerCase() });
+      continue;
+    }
     return NaN;
   }
 
-  const scope = {
-    sin: (v: number) => Math.sin(toRad(v)),
-    cos: (v: number) => Math.cos(toRad(v)),
-    tan: (v: number) => Math.tan(toRad(v)),
-    asin: (v: number) => (deg ? (Math.asin(v) * 180) / Math.PI : Math.asin(v)),
-    acos: (v: number) => (deg ? (Math.acos(v) * 180) / Math.PI : Math.acos(v)),
-    atan: (v: number) => (deg ? (Math.atan(v) * 180) / Math.PI : Math.atan(v)),
+  let pos = 0;
+  let depth = 0;
+  const MAX_DEPTH = 64;
+
+  const funcs: Record<string, (...args: number[]) => number> = {
+    sin: (v) => Math.sin(toRad(v)),
+    cos: (v) => Math.cos(toRad(v)),
+    tan: (v) => Math.tan(toRad(v)),
+    asin: (v) => (deg ? (Math.asin(v) * 180) / Math.PI : Math.asin(v)),
+    acos: (v) => (deg ? (Math.acos(v) * 180) / Math.PI : Math.acos(v)),
+    atan: (v) => (deg ? (Math.atan(v) * 180) / Math.PI : Math.atan(v)),
     sqrt: Math.sqrt,
     abs: Math.abs,
     log: Math.log10,
     ln: Math.log,
     exp: Math.exp,
-    pow: Math.pow,
+    pow: (a, b) => Math.pow(a, b),
     fact: factorial,
-    e: Math.E,
-    x: xVal ?? 0,
+  };
+
+  const peek = () => tokens[pos];
+  const consume = () => tokens[pos++];
+
+  const parseAddSub = (): number => {
+    let left = parseMulDiv();
+    while (pos < tokens.length) {
+      const t = peek();
+      if (t.type === 'op' && (t.value === '+' || t.value === '-')) {
+        consume();
+        const right = parseMulDiv();
+        left = t.value === '+' ? left + right : left - right;
+      } else {
+        break;
+      }
+    }
+    return left;
+  };
+
+  const parseMulDiv = (): number => {
+    let left = parseUnary();
+    while (pos < tokens.length) {
+      const t = peek();
+      if (t.type === 'op' && (t.value === '*' || t.value === '/')) {
+        consume();
+        const right = parseUnary();
+        left = t.value === '*' ? left * right : left / right;
+      } else {
+        break;
+      }
+    }
+    return left;
+  };
+
+  const parseUnary = (): number => {
+    if (++depth > MAX_DEPTH) return NaN;
+    try {
+      const t = peek();
+      if (t && t.type === 'op' && (t.value === '+' || t.value === '-')) {
+        consume();
+        const v = parseUnary();
+        return t.value === '-' ? -v : v;
+      }
+      return parsePower();
+    } finally {
+      depth -= 1;
+    }
+  };
+
+  const parsePower = (): number => {
+    const base = parsePrimary();
+    if (pos < tokens.length) {
+      const t = peek();
+      if (t.type === 'op' && t.value === '^') {
+        consume();
+        const exp = parseUnary();
+        return Math.pow(base, exp);
+      }
+    }
+    return base;
+  };
+
+  const parsePrimary = (): number => {
+    const t = consume();
+    if (!t) return NaN;
+    if (t.type === 'num') return t.value;
+    if (t.type === 'lparen') {
+      const val = parseAddSub();
+      const close = consume();
+      if (!close || close.type !== 'rparen') return NaN;
+      return val;
+    }
+    if (t.type === 'ident') {
+      if (t.value === 'pi') return Math.PI;
+      if (t.value === 'e') return Math.E;
+      if (t.value === 'x') return xVal ?? 0;
+      const fn = Object.prototype.hasOwnProperty.call(funcs, t.value) ? funcs[t.value] : undefined;
+      if (!fn) return NaN;
+      const open = consume();
+      if (!open || open.type !== 'lparen') return NaN;
+      const args: number[] = [];
+      if (peek()?.type !== 'rparen') {
+        args.push(parseAddSub());
+        while (peek()?.type === 'comma') {
+          consume();
+          args.push(parseAddSub());
+        }
+      }
+      const close = consume();
+      if (!close || close.type !== 'rparen') return NaN;
+      if (t.value === 'pow' && args.length !== 2) return NaN;
+      if (t.value !== 'pow' && args.length !== 1) return NaN;
+      return fn(...args);
+    }
+    return NaN;
   };
 
   try {
-    const fn = new Function(...Object.keys(scope), `"use strict"; return (${cleaned});`);
-    const out = fn(...Object.values(scope));
+    const out = parseAddSub();
+    if (pos !== tokens.length) return NaN;
     return typeof out === 'number' && Number.isFinite(out) ? out : NaN;
   } catch {
     return NaN;

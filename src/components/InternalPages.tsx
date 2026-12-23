@@ -275,6 +275,8 @@ export function MediaLabPage({
                       if (cameraStatus === 'active' && cameraHandleRef.current) {
                         cameraHandleRef.current.setCameraMode?.(chip.id);
                       } else {
+                        cameraHandleRef.current?.stop();
+                        cameraHandleRef.current = null;
                         const handle = await createProcessedCameraStream(chip.id);
                         cameraHandleRef.current = handle;
                         if (videoRef.current) {
@@ -523,11 +525,12 @@ export function ArticleLabPage({ findQuery, onQuickTranslate }: ArticleLabPagePr
   };
 
   const highlightText = (text: string) => {
-    if (!findQuery.trim()) return text;
-    const escaped = findQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const trimmed = findQuery.trim();
+    if (!trimmed) return text;
+    const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const parts = text.split(new RegExp(`(${escaped})`, 'gi'));
     return parts.map((part, idx) =>
-      part.toLowerCase() === findQuery.toLowerCase() ? (
+      part.toLowerCase() === trimmed.toLowerCase() ? (
         <mark key={idx} className="rounded bg-amber-300/80 px-0.5 text-slate-900">
           {part}
         </mark>

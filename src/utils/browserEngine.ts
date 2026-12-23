@@ -307,15 +307,18 @@ export function resolveNavigationInput(
   // Enforce SafeSearch on major search engine result pages only
   let safeSearchApplied = false;
   if (privacy.safeSearch) {
-    const host = parsed.hostname.toLowerCase();
-    if (host.includes('google.') && parsed.pathname.startsWith('/search')) {
+    const searchHost = parsed.hostname.toLowerCase().replace(/\.+$/, '');
+    const isGoogleHost = /(^|\.)google\.(com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/.test(searchHost);
+    const isBingHost = searchHost === 'bing.com' || searchHost.endsWith('.bing.com');
+    const isDdgHost = searchHost === 'duckduckgo.com' || searchHost.endsWith('.duckduckgo.com');
+    if (isGoogleHost && parsed.pathname.startsWith('/search')) {
       parsed.searchParams.set('safe', 'active');
       safeSearchApplied = true;
-    } else if (host.includes('bing.com') && parsed.pathname.startsWith('/search')) {
+    } else if (isBingHost && parsed.pathname.startsWith('/search')) {
       parsed.searchParams.set('adlt', 'strict');
       safeSearchApplied = true;
     } else if (
-      host.includes('duckduckgo.com') &&
+      isDdgHost &&
       (parsed.pathname === '/' || parsed.pathname.startsWith('/html')) &&
       parsed.searchParams.has('q')
     ) {

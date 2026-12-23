@@ -202,7 +202,12 @@ async function getRandomKhayyamRubai(options = {}) {
       title: typeof poem.title === 'string' ? poem.title : 'رباعیات خیام',
       poet: 'حکیم عمر خیام',
       couplets,
-      ganjoorUrl: poem.fullUrl ? `https://ganjoor.net${poem.fullUrl}` : 'https://ganjoor.net/khayyam',
+      ganjoorUrl:
+        typeof poem.fullUrl === 'string' &&
+        poem.fullUrl.startsWith('/') &&
+        !poem.fullUrl.startsWith('//')
+          ? `https://ganjoor.net${poem.fullUrl}`
+          : 'https://ganjoor.net/khayyam',
       source: 'ganjoor',
     };
   } catch {

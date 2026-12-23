@@ -183,18 +183,26 @@ export function BrowserViewport({
   useEffect(() => {
     if (!isExternalHttp) return;
     const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      if (
+        iframeRef.current?.contentWindow &&
+        event.source !== iframeRef.current.contentWindow
+      ) {
+        return;
+      }
       if (
         event.data &&
         event.data.type === 'sepanj:compat-navigate' &&
         typeof event.data.url === 'string' &&
         isPrimary
       ) {
-        onNavigate(tab.id, event.data.url);
+        const nextUrl = event.data.url.trim();
+        if (nextUrl.startsWith('http://') || nextUrl.startsWith('https://')) {
+          onNavigate(tab.id, nextUrl);
+        }
       } else if (
         event.data &&
-        event.data.type === 'sepanj:zapper-exited' &&
-        (!iframeRef.current?.contentWindow ||
-          event.source === iframeRef.current.contentWindow)
+        event.data.type === 'sepanj:zapper-exited'
       ) {
         onZapperExited?.(tab.id);
       }

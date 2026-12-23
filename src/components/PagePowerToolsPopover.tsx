@@ -2,8 +2,10 @@ import { useEffect, useRef } from 'react';
 import {
   Aperture,
   BookOpen,
+  EyeOff,
   FastForward,
   FolderDown,
+  History,
   PauseCircle,
   PictureInPicture2,
   Sparkles,
@@ -27,12 +29,16 @@ interface PagePowerToolsPopoverProps {
   cameraPolicy: CameraPolicy;
   slideSnapperStatus: 'idle' | 'watching' | 'paused';
   slideCount: number;
+  replayBuffering: boolean;
+  replayBufferedSeconds: number;
   onClose: () => void;
   onUpdateTools: (patch: Partial<TabPowerToolsState>) => void;
   onForcePip: () => void;
   onOpenAssetGrabber: () => void;
   onOpenCleanReader: () => void;
   onOpenSlideSnapper: () => void;
+  onOpenClassReplay: () => void;
+  onToggleBossMode: () => void;
   onToggleFreezeCamera: () => void;
 }
 
@@ -53,12 +59,16 @@ export function PagePowerToolsPopover({
   cameraPolicy,
   slideSnapperStatus,
   slideCount,
+  replayBuffering,
+  replayBufferedSeconds,
   onClose,
   onUpdateTools,
   onForcePip,
   onOpenAssetGrabber,
   onOpenCleanReader,
   onOpenSlideSnapper,
+  onOpenClassReplay,
+  onToggleBossMode,
   onToggleFreezeCamera,
 }: PagePowerToolsPopoverProps) {
   const boxRef = useRef<HTMLDivElement | null>(null);
@@ -238,6 +248,70 @@ export function PagePowerToolsPopover({
               {slideSnapperStatus === 'watching' ? `زنده (${slideCount})` : `${slideCount} اسلاید`}
             </span>
           )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            onOpenClassReplay();
+          }}
+          className={`flex w-full items-center justify-between gap-2 rounded-xl border p-2.5 text-right transition-all ${
+            replayBuffering
+              ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30'
+              : 'border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#14171F] hover:border-indigo-400'
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            <div
+              className={`flex h-8 w-8 items-center justify-center rounded-lg ${
+                replayBuffering
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400'
+              }`}
+            >
+              <History className="h-4 w-4" />
+            </div>
+            <div>
+              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                بازپخش چند لحظه قبل کلاس (تصویر + صدا)
+              </div>
+              <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                نگهداری ۳۰ تا ۱۲۰ ثانیه اخیر کلاس در رم با امکان ذخیره
+              </div>
+            </div>
+          </div>
+          {(replayBuffering || replayBufferedSeconds > 0) && (
+            <span className="shrink-0 rounded-lg bg-emerald-600 px-2 py-0.5 text-[10.5px] font-mono-code font-semibold text-white">
+              {replayBuffering ? `${replayBufferedSeconds}s` : 'آماده'}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            onToggleBossMode();
+          }}
+          className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#14171F] hover:border-indigo-400 p-2.5 text-right transition-all"
+        >
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+              <EyeOff className="h-4 w-4" />
+            </div>
+            <div>
+              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                حالت امن اشتراک‌گذاری / کلید وحشت
+              </div>
+              <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                مخفی‌سازی آنی ابزارها و نوارها هنگام اسکرین‌شیر
+              </div>
+            </div>
+          </div>
+          <kbd className="shrink-0 rounded-md bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-mono-code text-slate-600 dark:text-slate-300">
+            F9
+          </kbd>
         </button>
 
         <button

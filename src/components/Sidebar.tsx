@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import type { BrowserTab, ToolbarWidgetId } from '../types/browser';
 import { TOOLBAR_WIDGET_MAP } from '../utils/toolbarWidgets';
+import { isWidgetVisibleInBossMode } from '../utils/performanceControl';
 import { getToolbarWidgetIcon } from './ToolbarWidgetIcon';
 
 interface SidebarProps {
@@ -46,6 +47,7 @@ interface SidebarProps {
   onOpenInSplit: (id: string) => void;
   onDuplicateTab: (id: string) => void;
   onOpenSettings: () => void;
+  bossModeActive?: boolean;
 }
 
 function getTabIcon(url: string) {
@@ -89,6 +91,7 @@ export function Sidebar({
   onOpenInSplit,
   onDuplicateTab,
   onOpenSettings,
+  bossModeActive = false,
 }: SidebarProps) {
   const [hoveredTab, setHoveredTab] = useState<{ tab: BrowserTab; top: number } | null>(null);
   const [contextMenu, setContextMenu] = useState<{
@@ -342,7 +345,9 @@ export function Sidebar({
               isCollapsed ? 'grid-cols-1' : 'grid-cols-4'
             }`}
           >
-            {sidebarWidgets.map((widgetId) => {
+            {sidebarWidgets
+              .filter((widgetId) => isWidgetVisibleInBossMode(widgetId, bossModeActive))
+              .map((widgetId) => {
               const meta = TOOLBAR_WIDGET_MAP[widgetId];
               if (!meta) return null;
               const Icon = getToolbarWidgetIcon(widgetId);

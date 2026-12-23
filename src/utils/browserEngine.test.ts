@@ -48,7 +48,23 @@ import {
   buildVerbConjugationTable,
   normalizeArabicText,
 } from './arabicExamAnalyzer';
-import type { PrivacySettings } from '../types/browser';
+import {
+  REPLAY_SEGMENT_DURATION_MS,
+  decodeInt16Base64ToFloat32,
+  formatReplayClock,
+  pruneReplaySegments,
+  sumReplayBytes,
+  sumReplayDurationMs,
+} from './classReplayBuffer';
+import {
+  DEFAULT_PERFORMANCE_SETTINGS,
+  applyPerformancePreset,
+  isWidgetVisibleInBossMode,
+  sanitizeBossModeSettings,
+  sanitizePerformanceSettings,
+  shouldAutoSleepTab,
+} from './performanceControl';
+import type { BrowserTab, PrivacySettings } from '../types/browser';
 
 const defaultPrivacy: PrivacySettings = {
   httpsOnly: true,
@@ -631,4 +647,183 @@ test('generates a valid multi-size Windows .ico (16..256) from icon.png in pure 
   assert.equal(icoBuf[6 + 5 * 16 + 1], 16);
 });
 
+test('manages rolling class replay segments, PCM audio decoding, and memory pruning cleanly', () => {
+  assert.equal(REPLAY_SEGMENT_DURATION_MS, 10_000);
+  assert.equal(formatReplayClock(0), '00:00');
+  assert.equal(formatReplayClock(65_000), '01:05');
 
+  const segments = [
+    { id: 'seg-1', durationMs: 10_000, sizeBytes: 120_000, url: 'blob:1' },
+    { id: 'seg-2', durationMs: 10_000, sizeBytes: 130_000, url: 'blob:2' },
+    { id: 'seg-3', durationMs: 10_000, sizeBytes: 140_000, url: 'blob:3' },
+    { id: 'seg-4', durationMs: 10_000, sizeBytes: 150_000, url: 'blob:4' },
+  ];
+  assert.equal(sumReplayDurationMs(segments), 40_000);
+  assert.equal(sumReplayBytes(segments), 540_000);
+
+  const pruned = pruneReplaySegments(segments, 25_000);
+  assert.deepEqual(
+    pruned.kept.map((s) => s.id),
+    ['seg-2', 'seg-3', 'seg-4']
+  );
+  assert.deepEqual(
+    pruned.evicted.map((s) => s.id),
+    ['seg-1']
+  );
+
+  // At least the newest segment is always preserved even for short limits
+  const singleKept = pruneReplaySegments(segments, 5_000);
+  assert.deepEqual(
+    singleKept.kept.map((s) => s.id),
+    ['seg-4']
+  );
+
+  // Decodes Int16 little-endian PCM base64 chunks into normalized Float32 [-1, 1] samples
+  const pcm = new Int16Array([0, 16384, -32768]);
+  const b64 = Buffer.from(pcm.buffer).toString('base64');
+  const decoded = decodeInt16Base64ToFloat32(b64);
+  assert.ok(decoded !== null);
+  assert.equal(decoded!.length, 3);
+  assert.equal(decoded![0], 0);
+  assert.ok(Math.abs(decoded![1] - 0.5) < 0.001);
+  assert.equal(decoded![2], -1);
+  assert.equal(decodeInt16Base64ToFloat32(''), null);
+});
+
+test('enforces RAM/CPU presets, auto-sleep tab protection, and Boss Mode widget hiding', () => {
+  const eco = applyPerformancePreset('eco', DEFAULT_PERFORMANCE_SETTINGS);
+  assert.equal(eco.preset, 'eco');
+  assert.equal(eco.autoSleepEnabled, true);
+  assert.equal(eco.autoSleepMinutes, 5);
+  assert.equal(eco.replayDurationSeconds, 30);
+  assert.equal(eco.replayFps, 8);
+  assert.equal(eco.replayMaxWidth, 960);
+  assert.equal(eco.reduceAnimations, true);
+  assert.equal(eco.hardwareAcceleration, DEFAULT_PERFORMANCE_SETTINGS.hardwareAcceleration);
+
+  const sanitizedPerf = sanitizePerformanceSettings({
+    preset: 'invalid' as never,
+    autoSleepMinutes: 999 as never,
+    replayDurationSeconds: 45 as never,
+    replayFps: 60 as never,
+    replayMaxWidth: 4000 as never,
+    hardwareAcceleration: false,
+  });
+  assert.equal(sanitizedPerf.preset, 'balanced');
+  assert.equal(sanitizedPerf.autoSleepMinutes, 15);
+  assert.equal(sanitizedPerf.replayDurationSeconds, 60);
+  assert.equal(sanitizedPerf.replayFps, 10);
+  assert.equal(sanitizedPerf.replayMaxWidth, 1280);
+  assert.equal(sanitizedPerf.hardwareAcceleration, false);
+
+  assert.deepEqual(sanitizeBossModeSettings({ switchToSafeTab: 1 as never, muteActiveAudio: true }), {
+    switchToSafeTab: true,
+    muteActiveAudio: true,
+  });
+
+  const now = 1_000_000_000;
+  const makeTab = (overrides: Partial<BrowserTab>): BrowserTab => ({
+    id: 'tab-bg',
+    title: 'Class',
+    url: 'https://lms.example.ir/class',
+    pinned: false,
+    muted: false,
+    sleeping: false,
+    history: ['https://lms.example.ir/class'],
+    historyIndex: 0,
+    zoom: 1,
+    lastActiveAt: now - 20 * 60_000,
+    ...overrides,
+  });
+
+  const ctx = {
+    activeTabId: 'tab-active',
+    splitTabId: 'tab-split',
+    watchedSlideTabId: 'tab-slide',
+    replayTabId: 'tab-replay',
+    autoSleepMinutes: 15,
+  };
+
+  assert.equal(shouldAutoSleepTab(makeTab({ id: 'tab-bg' }), now, ctx), true);
+  assert.equal(shouldAutoSleepTab(makeTab({ id: 'tab-active' }), now, ctx), false);
+  assert.equal(shouldAutoSleepTab(makeTab({ id: 'tab-split' }), now, ctx), false);
+  assert.equal(shouldAutoSleepTab(makeTab({ id: 'tab-slide' }), now, ctx), false);
+  assert.equal(shouldAutoSleepTab(makeTab({ id: 'tab-replay' }), now, ctx), false);
+  assert.equal(shouldAutoSleepTab(makeTab({ pinned: true }), now, ctx), false);
+  assert.equal(shouldAutoSleepTab(makeTab({ url: 'sepanj://newtab' }), now, ctx), false);
+  assert.equal(shouldAutoSleepTab(makeTab({ lastActiveAt: now - 5 * 60_000 }), now, ctx), false);
+
+  // New toolbar widgets exist in catalog
+  assert.ok(TOOLBAR_WIDGET_CATALOG.some((w) => w.id === 'class-replay'));
+  assert.ok(TOOLBAR_WIDGET_CATALOG.some((w) => w.id === 'boss-mode'));
+
+  // Boss mode hides classroom cheat/power widgets while keeping everyday browser widgets
+  assert.equal(isWidgetVisibleInBossMode('theme', true), true);
+  assert.equal(isWidgetVisibleInBossMode('bookmarks', true), true);
+  assert.equal(isWidgetVisibleInBossMode('downloads', true), true);
+  assert.equal(isWidgetVisibleInBossMode('camera', true), false);
+  assert.equal(isWidgetVisibleInBossMode('class-replay', true), false);
+  assert.equal(isWidgetVisibleInBossMode('boss-mode', true), false);
+  assert.equal(isWidgetVisibleInBossMode('slide-snapper', true), false);
+  assert.equal(isWidgetVisibleInBossMode('camera', false), true);
+});
+
+test('enforces exact SafeSearch domain matching, default PDF credit, and local-host HTTPS skip', () => {
+  // Spoofed domains containing search engine names must NOT trigger SafeSearch query rewriting
+  const spoofGoogle = resolveNavigationInput('https://evil-google.com/search?q=test', defaultPrivacy);
+  assert.equal(spoofGoogle.status, 'ok');
+  assert.equal(spoofGoogle.safeSearchApplied, false);
+  assert.ok(!spoofGoogle.url.includes('safe=active'));
+
+  const spoofBing = resolveNavigationInput('https://notbing.com/search?q=test', defaultPrivacy);
+  assert.equal(spoofBing.status, 'ok');
+  assert.equal(spoofBing.safeSearchApplied, false);
+  assert.ok(!spoofBing.url.includes('adlt=strict'));
+
+  const spoofDdg = resolveNavigationInput('https://fake-duckduckgo.com/?q=test', defaultPrivacy);
+  assert.equal(spoofDdg.status, 'ok');
+  assert.equal(spoofDdg.safeSearchApplied, false);
+  assert.ok(!spoofDdg.url.includes('kp=1'));
+
+  // Passing customWatermark without includeBrowserCredit keeps default credit enabled
+  const omittedCredit = resolvePdfFooterParts({ customWatermark: 'جزوه ریاضی' });
+  assert.equal(omittedCredit.credit, BROWSER_PDF_CREDIT_TEXT);
+  assert.equal(omittedCredit.combined, `${BROWSER_PDF_CREDIT_TEXT} • جزوه ریاضی`);
+
+  // Electron privacy-blocker checks
+  const require = createRequire(import.meta.url);
+  const { evaluateNetworkRequest, isDangerousProtocol } = require('../../electron/privacy-blocker.js') as {
+    evaluateNetworkRequest: (
+      rawUrl: string,
+      config: Record<string, unknown>,
+      resourceType?: string
+    ) => { action: string; redirectURL?: string; reason?: string };
+    isDangerousProtocol: (rawUrl: string) => boolean;
+  };
+
+  assert.equal(isDangerousProtocol('vbscript:msgbox(1)'), true);
+  assert.equal(isDangerousProtocol('ms-msdt:/id PCWDiagnostic'), true);
+  assert.equal(isDangerousProtocol('https://example.com'), false);
+
+  const httpsCfg = {
+    httpsOnly: true,
+    adAndTrackerBlocking: false,
+    safeSearch: true,
+    customBlockedDomains: [],
+    dataSaverEnabled: false,
+  };
+  assert.equal(evaluateNetworkRequest('http://192.168.1.10/panel', httpsCfg, 'mainFrame').action, 'allow');
+  assert.equal(evaluateNetworkRequest('http://printer.local/status', httpsCfg, 'mainFrame').action, 'allow');
+  assert.equal(
+    evaluateNetworkRequest('http://example.org/docs', httpsCfg, 'mainFrame').redirectURL,
+    'https://example.org/docs'
+  );
+  assert.equal(
+    evaluateNetworkRequest('https://evil-google.com/search?q=test', httpsCfg, 'mainFrame').action,
+    'allow'
+  );
+  assert.equal(
+    evaluateNetworkRequest('https://www.google.com/search?q=test', httpsCfg, 'mainFrame').redirectURL,
+    'https://www.google.com/search?q=test&safe=active'
+  );
+});

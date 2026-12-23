@@ -66,7 +66,12 @@ function isDangerousProtocol(rawUrl) {
       lower.startsWith('file://') ||
       lower.startsWith('cmd://') ||
       lower.startsWith('javascript:') ||
-      lower.startsWith('powershell://')
+      lower.startsWith('vbscript:') ||
+      lower.startsWith('powershell://') ||
+      lower.startsWith('ftp://') ||
+      lower.startsWith('shell:') ||
+      lower.startsWith('ms-msdt:') ||
+      lower.startsWith('search-ms:')
     );
   }
 }
@@ -88,16 +93,35 @@ function matchesBlocklist(hostname, customDomains = []) {
   return { blocked: false, matchedRule: null };
 }
 
+function isLocalOrPrivateHost(hostname) {
+  const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return true;
+  if (
+    host === 'localhost' ||
+    host === '::1' ||
+    host === '127.0.0.1' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    return true;
+  }
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (v4) {
+    const a = Number(v4[1]);
+    const b = Number(v4[2]);
+    if (a === 10 || a === 127 || a === 0) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 169 && b === 254) return true;
+  }
+  return false;
+}
+
 function upgradeToHttpsIfNeeded(rawUrl, httpsOnly = true) {
   if (!httpsOnly) return null;
   try {
     const parsed = new URL(rawUrl);
-    if (
-      parsed.protocol === 'http:' &&
-      parsed.hostname !== 'localhost' &&
-      parsed.hostname !== '127.0.0.1' &&
-      parsed.hostname !== '[::1]'
-    ) {
+    if (parsed.protocol === 'http:' && !isLocalOrPrivateHost(parsed.hostname)) {
       parsed.protocol = 'https:';
       return parsed.toString();
     }
@@ -113,18 +137,21 @@ function enforceSafeSearchUrl(rawUrl, safeSearchEnabled = true) {
     const parsed = new URL(rawUrl);
     const host = parsed.hostname.toLowerCase();
 
-    if (host.includes('google.') && parsed.pathname.startsWith('/search')) {
+    if (
+      /(^|\.)google\.(com|ir|co\.[a-z]{2}|[a-z]{2,3})$/.test(host) &&
+      parsed.pathname.startsWith('/search')
+    ) {
       if (parsed.searchParams.get('safe') !== 'active') {
         parsed.searchParams.set('safe', 'active');
         return parsed.toString();
       }
-    } else if (host.includes('bing.com') && parsed.pathname.startsWith('/search')) {
+    } else if ((host === 'bing.com' || host.endsWith('.bing.com')) && parsed.pathname.startsWith('/search')) {
       if (parsed.searchParams.get('adlt') !== 'strict') {
         parsed.searchParams.set('adlt', 'strict');
         return parsed.toString();
       }
     } else if (
-      host.includes('duckduckgo.com') &&
+      (host === 'duckduckgo.com' || host.endsWith('.duckduckgo.com')) &&
       (parsed.pathname === '/' || parsed.pathname.startsWith('/html')) &&
       parsed.searchParams.has('q')
     ) {
@@ -132,7 +159,10 @@ function enforceSafeSearchUrl(rawUrl, safeSearchEnabled = true) {
         parsed.searchParams.set('kp', '1');
         return parsed.toString();
       }
-    } else if (host.includes('search.yahoo.com') && parsed.searchParams.has('p')) {
+    } else if (
+      (host === 'search.yahoo.com' || host.endsWith('.search.yahoo.com')) &&
+      parsed.searchParams.has('p')
+    ) {
       if (parsed.searchParams.get('vm') !== 'r') {
         parsed.searchParams.set('vm', 'r');
         return parsed.toString();

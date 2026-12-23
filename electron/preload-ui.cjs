@@ -155,4 +155,20 @@ contextBridge.exposeInMainWorld('sepanjAPI', {
     ipcRenderer.on('updater:status', handler);
     return () => ipcRenderer.removeListener('updater:status', handler);
   },
+
+  // Rolling Class Replay Audio Stream & RAM/CPU Controls + Boss Key Shortcut
+  onReplayAudioChunk: (cb) => {
+    const handler = (_e, payload) => cb(payload);
+    ipcRenderer.on('replay:audio-chunk', handler);
+    return () => ipcRenderer.removeListener('replay:audio-chunk', handler);
+  },
+  onBossModeShortcut: (cb) => {
+    const handler = () => cb();
+    ipcRenderer.on('boss-mode:toggle', handler);
+    return () => ipcRenderer.removeListener('boss-mode:toggle', handler);
+  },
+  reclaimMemory: () => ipcRenderer.invoke('performance:reclaim-ram'),
+  getHardwareAcceleration: () => ipcRenderer.invoke('performance:get-hw-accel'),
+  setHardwareAcceleration: (enabled) =>
+    ipcRenderer.invoke('performance:set-hw-accel', Boolean(enabled)),
 });

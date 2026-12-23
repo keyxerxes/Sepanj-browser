@@ -22,7 +22,12 @@
 'use strict';
 
 function buildInjectedMainWorldScript(cfg) {
-  const serialized = JSON.stringify(cfg || {});
+  const serialized = JSON.stringify(cfg || {})
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/\//g, '\\/')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
   return `(() => {
     if (window.__sepanjGuestInit) return;
     window.__sepanjGuestInit = true;
@@ -34,6 +39,7 @@ function buildInjectedMainWorldScript(cfg) {
       forceDark: false,
       dataSaverEnabled: false,
       dataSaverBlockMediaAutoplay: true,
+      isCompatProxy: false,
       tabTools: {
         unlockCopy: false,
         zapperActive: false,
@@ -1122,6 +1128,7 @@ function buildInjectedMainWorldScript(cfg) {
       networkStutter: 'off',
       volumeBoost: 100,
       voiceClarity: false,
+      audioTap: false,
     }, state.tabTools || {});
     state.tabTools = tabTools;
 
@@ -1198,7 +1205,7 @@ function buildInjectedMainWorldScript(cfg) {
     const notifyZapperExited = () => {
       try {
         window.dispatchEvent(new CustomEvent('__sepanj_zapper_exited__'));
-        if (window.parent && window.parent !== window) {
+        if (state.isCompatProxy && window.parent && window.parent !== window) {
           window.parent.postMessage({ type: 'sepanj:zapper-exited' }, '*');
         }
       } catch (_) {}
@@ -1453,7 +1460,16 @@ function buildInjectedMainWorldScript(cfg) {
         const docExtRe = /\\.(pdf|docx?|xlsx?|pptx?|zip|rar|7z|epub|csv)(\\?.*)?$/i;
         document.querySelectorAll('a[href], embed[src], iframe[src]').forEach((el, idx) => {
           const raw = el.href || el.src || el.getAttribute('href') || el.getAttribute('src');
-          if (!raw || raw.startsWith('javascript:') || raw.startsWith('#')) return;
+          if (!raw) return;
+          const lowerRaw = String(raw).trim().toLowerCase();
+          if (
+            lowerRaw.startsWith('javascript:') ||
+            lowerRaw.startsWith('vbscript:') ||
+            lowerRaw.startsWith('data:text/html') ||
+            lowerRaw.startsWith('#')
+          ) {
+            return;
+          }
           let absUrl = raw;
           try { absUrl = new URL(raw, window.location.href).toString(); } catch (_) {}
           const text = (el.textContent || '').trim() || absUrl.split('/').pop() || absUrl;
@@ -1567,11 +1583,73 @@ function buildInjectedMainWorldScript(cfg) {
       }
     };
 
-    // 4B-7. Per-Tab Volume Booster (100%-400%) & Voice Clarity EQ (Hiss/Boom Filter)
+    // 4B-7. Per-Tab Volume Booster (100%-400%), Voice Clarity EQ & Rolling Replay Audio Tap
     let boostCtx = null;
     let audioEnhanceTimer = null;
+    let tapBusNode = null;
+    let tapProcessorNode = null;
+    let tapZeroGainNode = null;
+    const TAP_CHUNK_SAMPLES = 2400;
+    const tapSampleBuf = new Int16Array(TAP_CHUNK_SAMPLES);
+    let tapSamplePos = 0;
     const mediaAudioChains = new WeakMap();
     const enhancedStreamEls = new Set();
+
+    const flushAudioTapBuffer = (sampleRate) => {
+      if (tapSamplePos <= 0) return;
+      try {
+        const bytes = new Uint8Array(tapSampleBuf.buffer, 0, tapSamplePos * 2);
+        let bin = '';
+        for (let i = 0; i < bytes.length; i += 1) {
+          bin += String.fromCharCode(bytes[i]);
+        }
+        const b64 = btoa(bin);
+        const detail = { b64, sampleRate };
+        window.dispatchEvent(new CustomEvent('__sepanj_replay_audio__', { detail }));
+        if (state.isCompatProxy && window.parent && window.parent !== window) {
+          try {
+            window.parent.postMessage({ type: 'sepanj:replay-audio', payload: detail }, '*');
+          } catch (_) {}
+        }
+      } catch (_) {}
+      tapSamplePos = 0;
+    };
+
+    const ensureAudioTapPipeline = (ctx) => {
+      if (!ctx || tapBusNode) return tapBusNode;
+      try {
+        tapBusNode = ctx.createGain();
+        tapBusNode.gain.value = 1;
+        tapProcessorNode = ctx.createScriptProcessor(2048, 1, 1);
+        tapZeroGainNode = ctx.createGain();
+        tapZeroGainNode.gain.value = 0;
+        tapProcessorNode.onaudioprocess = (ev) => {
+          if (!tabTools.audioTap) {
+            tapSamplePos = 0;
+            return;
+          }
+          const input = ev.inputBuffer.getChannelData(0);
+          const inRate = ctx.sampleRate || 48000;
+          const step = inRate >= 40000 ? 2 : 1;
+          const outRate = Math.round(inRate / step);
+          const len = Math.floor(input.length / step);
+          for (let i = 0; i < len; i += 1) {
+            const clamped = Math.max(-1, Math.min(1, input[i * step]));
+            tapSampleBuf[tapSamplePos++] =
+              clamped < 0 ? Math.round(clamped * 32768) : Math.round(clamped * 32767);
+            if (tapSamplePos >= TAP_CHUNK_SAMPLES) {
+              flushAudioTapBuffer(outRate);
+            }
+          }
+        };
+        tapBusNode.connect(tapProcessorNode);
+        tapProcessorNode.connect(tapZeroGainNode);
+        tapZeroGainNode.connect(ctx.destination);
+      } catch (_) {
+        tapBusNode = null;
+      }
+      return tapBusNode;
+    };
 
     const ensureBoostCtx = () => {
       if (!boostCtx) {
@@ -1585,6 +1663,7 @@ function buildInjectedMainWorldScript(cfg) {
       return boostCtx;
     };
 
+    const audioTestableCache = new WeakMap();
     const isElementAudioTestable = (el) => {
       if (!el) return false;
       if (el.srcObject && typeof el.srcObject.getAudioTracks === 'function') {
@@ -1598,14 +1677,24 @@ function buildInjectedMainWorldScript(cfg) {
         const parsed = new URL(src, window.location.href);
         if (parsed.origin === window.location.origin) return true;
       } catch (_) {}
+      const cached = audioTestableCache.get(el);
+      if (cached && cached.src === src) return cached.ok;
       if (typeof el.captureStream === 'function') {
         try {
-          el.captureStream();
+          const testStream = el.captureStream();
+          if (testStream && typeof testStream.getTracks === 'function') {
+            testStream.getTracks().forEach((t) => {
+              try { t.stop(); } catch (_) {}
+            });
+          }
+          audioTestableCache.set(el, { src, ok: true });
           return true;
         } catch (_) {
+          audioTestableCache.set(el, { src, ok: false });
           return false;
         }
       }
+      audioTestableCache.set(el, { src, ok: false });
       return false;
     };
 
@@ -1623,26 +1712,41 @@ function buildInjectedMainWorldScript(cfg) {
       chain.compressor.threshold.setTargetAtTime(clarity ? -24 : -3, now, 0.02);
       chain.compressor.ratio.setTargetAtTime(clarity ? 6 : 3, now, 0.02);
       chain.gainNode.gain.setTargetAtTime(gainVal, now, 0.02);
+
+      if (tabTools.audioTap && !chain.connectedToTap) {
+        const bus = ensureAudioTapPipeline(ctx);
+        if (bus) {
+          try {
+            chain.compressor.connect(bus);
+            chain.connectedToTap = true;
+          } catch (_) {}
+        }
+      } else if (!tabTools.audioTap && chain.connectedToTap && tapBusNode) {
+        try {
+          chain.compressor.disconnect(tapBusNode);
+        } catch (_) {}
+        chain.connectedToTap = false;
+      }
     };
 
     const syncPageAudioEnhancer = () => {
       const activeBoost = Math.max(100, Math.min(400, Number(tabTools.volumeBoost) || 100));
       const clarity = Boolean(tabTools.voiceClarity);
-      const isEnhancerActive = activeBoost > 100 || clarity;
+      const tapActive = Boolean(tabTools.audioTap);
+      const isEnhancerActive = activeBoost > 100 || clarity || tapActive;
 
-      if (!isEnhancerActive) {
-        enhancedStreamEls.forEach((el) => {
-          try {
-            if (!el.isConnected) {
-              enhancedStreamEls.delete(el);
-            }
-            if (el.dataset && el.dataset.sepanjMutedForBoost === '1') {
-              el.muted = false;
-              delete el.dataset.sepanjMutedForBoost;
-            }
-          } catch (_) {}
-        });
-      }
+      enhancedStreamEls.forEach((el) => {
+        try {
+          if (!el.isConnected) {
+            enhancedStreamEls.delete(el);
+            return;
+          }
+          if (!isEnhancerActive && el.dataset && el.dataset.sepanjMutedForBoost === '1') {
+            el.muted = false;
+            delete el.dataset.sepanjMutedForBoost;
+          }
+        } catch (_) {}
+      });
 
       if (!isEnhancerActive && !boostCtx) return;
       const ctx = ensureBoostCtx();
@@ -1667,8 +1771,10 @@ function buildInjectedMainWorldScript(cfg) {
               if (hasStream) {
                 streamRef = el.srcObject;
                 source = ctx.createMediaStreamSource(streamRef);
-                el.dataset.sepanjMutedForBoost = '1';
-                el.muted = true;
+                if (ctx.state === 'running') {
+                  el.dataset.sepanjMutedForBoost = '1';
+                  el.muted = true;
+                }
                 enhancedStreamEls.add(el);
               } else {
                 source = ctx.createMediaElementSource(el);
@@ -1701,7 +1807,17 @@ function buildInjectedMainWorldScript(cfg) {
               compressor.connect(gainNode);
               gainNode.connect(ctx.destination);
 
-              entry = { source, streamRef, hasStream, highpass, speechBoost, deHiss, compressor, gainNode };
+              entry = {
+                source,
+                streamRef,
+                hasStream,
+                highpass,
+                speechBoost,
+                deHiss,
+                compressor,
+                gainNode,
+                connectedToTap: false,
+              };
               mediaAudioChains.set(el, entry);
             } catch (_) {
               return;
@@ -1716,9 +1832,12 @@ function buildInjectedMainWorldScript(cfg) {
               } catch (_) {}
             }
             if (entry.hasStream) {
-              if (isEnhancerActive) {
+              if (isEnhancerActive && ctx.state === 'running') {
                 el.dataset.sepanjMutedForBoost = '1';
                 el.muted = true;
+              } else if (el.dataset && el.dataset.sepanjMutedForBoost === '1') {
+                el.muted = false;
+                delete el.dataset.sepanjMutedForBoost;
               }
             }
           }
@@ -1737,8 +1856,12 @@ function buildInjectedMainWorldScript(cfg) {
       if (typeof patch.voiceClarity === 'boolean') {
         tabTools.voiceClarity = patch.voiceClarity;
       }
+      if (typeof patch.audioTap === 'boolean') {
+        tabTools.audioTap = patch.audioTap;
+        if (!patch.audioTap) tapSamplePos = 0;
+      }
       syncPageAudioEnhancer();
-      const needed = tabTools.volumeBoost > 100 || tabTools.voiceClarity;
+      const needed = tabTools.volumeBoost > 100 || tabTools.voiceClarity || Boolean(tabTools.audioTap);
       if (needed && !audioEnhanceTimer) {
         audioEnhanceTimer = origSetInterval(syncPageAudioEnhancer, 1000);
       } else if (!needed && audioEnhanceTimer) {
@@ -1924,7 +2047,11 @@ function buildInjectedMainWorldScript(cfg) {
       if (typeof patch.videoSpeed === 'number') applyVideoSpeed(patch.videoSpeed);
       if (typeof patch.timerSpeed === 'number') applyTimerSpeed(patch.timerSpeed);
       if (typeof patch.networkStutter === 'string') applyNetworkStutter(patch.networkStutter);
-      if (typeof patch.volumeBoost === 'number' || typeof patch.voiceClarity === 'boolean') {
+      if (
+        typeof patch.volumeBoost === 'number' ||
+        typeof patch.voiceClarity === 'boolean' ||
+        typeof patch.audioTap === 'boolean'
+      ) {
         applyAudioEnhancement(patch);
       }
     };
@@ -2052,7 +2179,7 @@ function buildInjectedMainWorldScript(cfg) {
           password,
         };
         window.dispatchEvent(new CustomEvent('__sepanj_credentials_submitted__', { detail }));
-        if (window.parent && window.parent !== window) {
+        if (state.isCompatProxy && window.parent && window.parent !== window) {
           try {
             window.parent.postMessage({ type: 'sepanj:credentials-captured', payload: detail }, '*');
           } catch (_) {}
@@ -2073,6 +2200,16 @@ function buildInjectedMainWorldScript(cfg) {
       (ev) => {
         const btn = ev.target && ev.target.closest ? ev.target.closest('button, input[type="submit"]') : null;
         if (!btn) return;
+        if (btn.tagName === 'BUTTON' && String(btn.getAttribute('type') || '').toLowerCase() === 'button') {
+          const hint = (
+            (btn.getAttribute('aria-label') || '') +
+            ' ' +
+            (btn.getAttribute('title') || '') +
+            ' ' +
+            (btn.textContent || '')
+          ).toLowerCase();
+          if (/show|hide|toggle|reveal|eye|visibility|نمایش|مخفی|دیدن/.test(hint)) return;
+        }
         const form = btn.form || btn.closest('form') || document;
         if (form.querySelector && form.querySelector('input[type="password"]')) {
           captureCredentialsFromScope(form);
@@ -2190,6 +2327,18 @@ if (typeof process !== 'undefined' && process.versions && process.versions.elect
       window.addEventListener('__sepanj_zapper_exited__', () => {
         try {
           ipcRenderer.send('guest:zapper-exited');
+        } catch (_) {}
+      });
+
+      window.addEventListener('__sepanj_replay_audio__', (ev) => {
+        try {
+          const detail = ev.detail;
+          if (detail && detail.b64) {
+            ipcRenderer.send('guest:replay-audio', {
+              b64: detail.b64,
+              sampleRate: detail.sampleRate || 24000,
+            });
+          }
         } catch (_) {}
       });
 

@@ -327,6 +327,8 @@ function createAutoUpdaterController({ app, ipcMain, shell, net, getMainWindow, 
 
   async function checkViaGitHubApi({ manual = false } = {}) {
     emitState({ status: 'checking', manual, errorMessage: '' });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
     try {
       const fetcher = net && typeof net.fetch === 'function' ? net.fetch.bind(net) : fetch;
       const res = await fetcher(RELEASES_API_URL, {
@@ -334,6 +336,7 @@ function createAutoUpdaterController({ app, ipcMain, shell, net, getMainWindow, 
           Accept: 'application/vnd.github+json',
           'User-Agent': `Sepanj-Browser/${currentVersion}`,
         },
+        signal: controller.signal,
       });
 
       if (res.status === 404) {
@@ -381,6 +384,8 @@ function createAutoUpdaterController({ app, ipcMain, shell, net, getMainWindow, 
         errorMessage: formatUpdaterErrorMessage(err),
         checkedAt: Date.now(),
       });
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -447,7 +452,11 @@ function createAutoUpdaterController({ app, ipcMain, shell, net, getMainWindow, 
       return { ok: false, error: 'به‌روزرسانی دانلودشده‌ای برای نصب آماده نیست.' };
     }
     if (typeof beforeInstall === 'function') {
-      beforeInstall();
+      try {
+        beforeInstall();
+      } catch {
+        // Proceed with quitAndInstall even if cleanup throws
+      }
     }
     setImmediate(() => {
       autoUpdater.quitAndInstall(false, true);

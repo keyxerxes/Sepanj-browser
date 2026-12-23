@@ -34,6 +34,8 @@ import {
   Sparkles,
   BookOpen,
   Aperture,
+  History as ReplayIcon,
+  EyeOff,
 } from 'lucide-react';
 import type { ToolbarWidgetId } from '../types/browser';
 
@@ -109,5 +111,9 @@ export function getToolbarWidgetIcon(id: ToolbarWidgetId) {
       return BookOpen;
     case 'slide-snapper':
       return Aperture;
+    case 'class-replay':
+      return ReplayIcon;
+    case 'boss-mode':
+      return EyeOff;
   }
 }

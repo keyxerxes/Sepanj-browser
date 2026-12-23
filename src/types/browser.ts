@@ -221,7 +221,9 @@ export type ToolbarWidgetId =
   | 'volume-boost'
   | 'voice-clarity'
   | 'clean-reader'
-  | 'slide-snapper';
+  | 'slide-snapper'
+  | 'class-replay'
+  | 'boss-mode';
 
 export type NetworkStutterMode = 'off' | 'slow-2g' | 'unstable' | 'offline';
 
@@ -233,6 +235,37 @@ export interface TabPowerToolsState {
   networkStutter: NetworkStutterMode;
   volumeBoost: number;
   voiceClarity: boolean;
+  audioTap?: boolean;
+}
+
+export type PerformancePreset = 'eco' | 'balanced' | 'performance';
+
+export interface PerformanceSettings {
+  preset: PerformancePreset;
+  autoSleepEnabled: boolean;
+  autoSleepMinutes: 5 | 15 | 30 | 60;
+  replayDurationSeconds: 30 | 60 | 120;
+  replayFps: 8 | 10 | 15;
+  replayMaxWidth: 960 | 1280;
+  reduceAnimations: boolean;
+  hardwareAcceleration: boolean;
+}
+
+export interface BossModeSettings {
+  switchToSafeTab: boolean;
+  muteActiveAudio: boolean;
+}
+
+export interface ReplaySegmentItem {
+  id: string;
+  startedAt: number;
+  endedAt: number;
+  durationMs: number;
+  blob: Blob;
+  url: string;
+  mimeType: string;
+  sizeBytes: number;
+  hasAudio: boolean;
 }
 
 export interface CleanArticleBlock {
@@ -310,6 +343,8 @@ export interface BrowserPersistedState {
   history: HistoryItem[];
   scratchpad: string;
   privacy: PrivacySettings;
+  performance: PerformanceSettings;
+  bossMode: BossModeSettings;
   spoofProfile: SpoofProfile;
   toolbarLayout: ToolbarLayoutConfig;
   savedPasswords: SavedPasswordItem[];

@@ -134,16 +134,16 @@ export function UtilityDrawer({
   useEffect(() => {
     if (!timerRunning) return;
     const interval = window.setInterval(() => {
-      setTimerRemaining((prev) => {
-        if (prev <= 1) {
-          setTimerRunning(false);
-          return 0;
-        }
-        return prev - 1;
-      });
+      setTimerRemaining((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     return () => window.clearInterval(interval);
   }, [timerRunning]);
+
+  useEffect(() => {
+    if (timerRunning && timerRemaining === 0) {
+      setTimerRunning(false);
+    }
+  }, [timerRunning, timerRemaining]);
 
   const handleTranslate = async (
     textOverride?: string,
@@ -191,6 +191,8 @@ export function UtilityDrawer({
       if (res.ok && reqSeq === translateSeqRef.current) {
         const data = (await res.json()) as { translated?: string };
         setTranslatedText(data.translated || '');
+      } else if (reqSeq === translateSeqRef.current) {
+        setTranslatedText('خطا در دریافت ترجمه.');
       }
     } catch {
       if (reqSeq === translateSeqRef.current) {

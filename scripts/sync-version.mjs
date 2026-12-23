@@ -48,7 +48,14 @@ async function fetchExistingReleaseTags(repository, token) {
 
   for (let page = 1; page <= 10; page += 1) {
     const url = `https://api.github.com/repos/${repository}/releases?per_page=100&page=${page}`;
-    const res = await fetch(url, { headers });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    let res;
+    try {
+      res = await fetch(url, { headers, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
     if (res.status === 404) {
       return tags;
     }
