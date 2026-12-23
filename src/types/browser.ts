@@ -1,0 +1,323 @@
+export type ThemeMode = 'light' | 'dark';
+
+export type CameraPolicy =
+  | 'allow'
+  | 'loading'
+  | 'low-quality'
+  | 'pixelated'
+  | 'noisy'
+  | 'glitch'
+  | 'freeze'
+  | 'deny';
+export type MicPolicy = 'allow' | 'deny' | 'degraded';
+export type MicDegradeIntensity = 'low' | 'medium' | 'high';
+
+export type GenericPermissionState = 'allow' | 'deny' | 'ask';
+
+export type SitePermissionKind =
+  | 'camera'
+  | 'microphone'
+  | 'media'
+  | 'geolocation'
+  | 'notifications'
+  | 'clipboard-read'
+  | 'clipboard-write'
+  | 'display-capture'
+  | 'midi'
+  | 'pointerLock'
+  | 'openExternal'
+  | 'fullscreen'
+  | 'other';
+
+export interface SiteOriginPermissions {
+  camera?: CameraPolicy | 'ask';
+  microphone?: MicPolicy | 'ask';
+  geolocation?: GenericPermissionState;
+  notifications?: GenericPermissionState;
+  'clipboard-read'?: GenericPermissionState;
+  'clipboard-write'?: GenericPermissionState;
+  'display-capture'?: GenericPermissionState;
+  midi?: GenericPermissionState;
+  pointerLock?: GenericPermissionState;
+  openExternal?: GenericPermissionState;
+  fullscreen?: GenericPermissionState;
+  other?: GenericPermissionState;
+}
+
+export type SidebarUtility =
+  | null
+  | 'scratchpad'
+  | 'timer'
+  | 'translate'
+  | 'downloads'
+  | 'history'
+  | 'bookmarks'
+  | 'extensions';
+
+export interface RubaiPoem {
+  id: string;
+  title: string;
+  poet: string;
+  couplets: [string[], string[]];
+  ganjoorUrl?: string;
+  source: 'ganjoor' | 'offline';
+}
+
+export interface BrowserTab {
+  id: string;
+  title: string;
+  url: string;
+  pinned: boolean;
+  muted: boolean;
+  sleeping: boolean;
+  history: string[];
+  historyIndex: number;
+  zoom: number;
+  accentColor?: string;
+  lastActiveAt: number;
+  canGoBack?: boolean;
+  canGoForward?: boolean;
+  loading?: boolean;
+}
+
+export interface BookmarkItem {
+  id: string;
+  title: string;
+  url: string;
+  createdAt: number;
+}
+
+export interface HistoryItem {
+  id: string;
+  title: string;
+  url: string;
+  visitedAt: number;
+}
+
+export interface DownloadItem {
+  id: string;
+  filename: string;
+  url: string;
+  totalBytes: number;
+  receivedBytes: number;
+  state: 'progressing' | 'paused' | 'completed' | 'cancelled';
+  startedAt: number;
+}
+
+export interface ExtensionItem {
+  id: string;
+  runtimeId?: string;
+  name: string;
+  version: string;
+  description: string;
+  source: 'webstore' | 'crx' | 'unpacked' | 'sepanj-store';
+  storeAppId?: string;
+  enabled: boolean;
+  permissions: string[];
+  actionPopup?: string;
+  optionsPage?: string;
+  iconDataUrl?: string;
+  storeUrl?: string;
+  pinned?: boolean;
+  installed?: boolean;
+}
+
+export interface SavedPasswordItem {
+  id: string;
+  origin: string;
+  username: string;
+  password: string;
+  updatedAt: number;
+}
+
+export interface PasswordPromptRequest {
+  id: string;
+  origin: string;
+  username: string;
+  password: string;
+  isUpdate?: boolean;
+}
+
+export interface SpoofProfile {
+  id: 'native' | 'win11-chrome' | 'macos-safari' | 'linux-firefox' | 'custom';
+  label: string;
+  userAgent: string;
+  platform: string;
+  chPlatform: string;
+  platformVersion: string;
+  brands: { brand: string; version: string }[];
+}
+
+export interface WallpaperOption {
+  id: string;
+  name: string;
+  url: string | null;
+  previewClass?: string;
+  tone: 'light' | 'dark';
+}
+
+export interface PrivacySettings {
+  httpsOnly: boolean;
+  adAndTrackerBlocking: boolean;
+  webrtcIpProtection: boolean;
+  safeSearch: boolean;
+  clearDataOnExit: boolean;
+  customBlockedDomains: string[];
+  dataSaverEnabled?: boolean;
+  dataSaverBlockImages?: boolean;
+  dataSaverBlockWebFonts?: boolean;
+  dataSaverBlockMediaAutoplay?: boolean;
+}
+
+export interface PermissionPromptRequest {
+  id: string;
+  origin: string;
+  kind: SitePermissionKind;
+  rawPermission?: string;
+  mediaTypes?: ('video' | 'audio')[];
+  fromElectron?: boolean;
+}
+
+export interface PermissionPromptDecision {
+  allowed: boolean;
+  cameraPolicy?: CameraPolicy;
+  micPolicy?: MicPolicy;
+  micIntensity?: MicDegradeIntensity;
+  remember: boolean;
+}
+
+export type ToolbarWidgetId =
+  | 'camera'
+  | 'mic'
+  | 'extensions'
+  | 'find'
+  | 'screenshot'
+  | 'screen-record'
+  | 'split-view'
+  | 'force-dark'
+  | 'theme'
+  | 'scratchpad'
+  | 'timer'
+  | 'translate'
+  | 'downloads'
+  | 'bookmarks'
+  | 'history'
+  | 'zoom'
+  | 'mute-tab'
+  | 'copy-url'
+  | 'home'
+  | 'fullscreen'
+  | 'zen-mode'
+  | 'clear-cache'
+  | 'passwords'
+  | 'privacy-shield'
+  | 'data-saver'
+  | 'unlock-copy'
+  | 'element-zapper'
+  | 'video-booster'
+  | 'timer-boost'
+  | 'asset-grabber'
+  | 'network-stutter'
+  | 'volume-boost'
+  | 'voice-clarity'
+  | 'clean-reader'
+  | 'slide-snapper';
+
+export type NetworkStutterMode = 'off' | 'slow-2g' | 'unstable' | 'offline';
+
+export interface TabPowerToolsState {
+  unlockCopy: boolean;
+  zapperActive: boolean;
+  videoSpeed: number;
+  timerSpeed: number;
+  networkStutter: NetworkStutterMode;
+  volumeBoost: number;
+  voiceClarity: boolean;
+}
+
+export interface CleanArticleBlock {
+  type: 'heading' | 'paragraph' | 'quote' | 'code' | 'list' | 'image';
+  level?: number;
+  text?: string;
+  items?: string[];
+  src?: string;
+  alt?: string;
+}
+
+export interface CleanArticleData {
+  title: string;
+  byline: string;
+  siteName: string;
+  url: string;
+  dir: 'rtl' | 'ltr';
+  wordCount: number;
+  readingMinutes: number;
+  blocks: CleanArticleBlock[];
+}
+
+export interface SlideCropRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface CapturedSlideItem {
+  id: string;
+  index: number;
+  dataUrl: string;
+  width: number;
+  height: number;
+  diffPercent: number;
+  capturedAt: number;
+}
+
+export interface PdfFooterOptions {
+  includeBrowserCredit: boolean;
+  customWatermark: string;
+}
+
+export interface ExtractedPageAssetItem {
+  id: string;
+  kind: 'image' | 'pdf' | 'media' | 'link';
+  url: string;
+  label: string;
+  meta?: string;
+}
+
+export interface ExtractedPageAssets {
+  images: ExtractedPageAssetItem[];
+  pdfs: ExtractedPageAssetItem[];
+  media: ExtractedPageAssetItem[];
+  links: ExtractedPageAssetItem[];
+}
+
+export interface ToolbarLayoutConfig {
+  topBar: ToolbarWidgetId[];
+  sidebar: ToolbarWidgetId[];
+}
+
+export interface BrowserPersistedState {
+  theme: ThemeMode;
+  forceDark: boolean;
+  wallpaperId: string;
+  customWallpaperUrl: string;
+  sidebarCollapsed: boolean;
+  tabs: BrowserTab[];
+  activeTabId: string;
+  splitTabId: string | null;
+  bookmarks: BookmarkItem[];
+  history: HistoryItem[];
+  scratchpad: string;
+  privacy: PrivacySettings;
+  spoofProfile: SpoofProfile;
+  toolbarLayout: ToolbarLayoutConfig;
+  savedPasswords: SavedPasswordItem[];
+  neverSavePasswordOrigins: string[];
+  cameraPolicy: CameraPolicy;
+  micPolicy: MicPolicy;
+  micIntensity: MicDegradeIntensity;
+  sitePermissions: Record<string, SiteOriginPermissions>;
+  extensions: ExtensionItem[];
+  blockedHitCount: number;
+}

@@ -1,0 +1,2456 @@
+'use strict';
+
+/**
+ * Sepanj Browser — Electron Main Process (electron/main.js)
+ * Crafted by KeyXerxes
+ *
+ * Core Architecture:
+ *  - Real Chromium WebContentsView tabs (Chrome-grade compatibility for everyday browsing)
+ *  - Zero-Detection Tab Switching:
+ *      * Chromium background throttling & native window occlusion completely disabled
+ *      * Background web tabs NEVER call setVisible(false) or resize — they stay live at
+ *        full viewport size underneath the active tab (z-order stacking)
+ *      * Form-safe visibility/focus shield injected into main frame + all child iframes
+ *  - Live-Switchable Camera Loading Mode & Degraded/Noisy Microphone (mid-call switching)
+ *  - Universal Chrome-style permission prompts for Camera, Mic, Location, Notifications, Screen Share, etc.
+ */
+
+const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
+const { pathToFileURL } = require('node:url');
+const {
+  app,
+  BrowserWindow,
+  WebContentsView,
+  ipcMain,
+  session,
+  dialog,
+  desktopCapturer,
+  Menu,
+  net,
+  safeStorage,
+} = require('electron');
+const { ElectronChromeExtensions } = require('electron-chrome-extensions');
+const { getRandomKhayyamRubai } = require('./ganjoor-service');
+const { evaluateNetworkRequest, isDangerousProtocol } = require('./privacy-blocker');
+const {
+  downloadCrxFromWebStore,
+  installCrxBuffer,
+  readExtensionMetadata,
+  extractChromeExtensionId,
+} = require('./crx-installer');
+
+if (typeof app.setAppUserModelId === 'function') {
+  app.setAppUserModelId('com.sepanj.browser');
+}
+
+// ============================================================================
+// 1. CHROMIUM ANTI-THROTTLING & ANTI-OCCLUSION SWITCHES (BEFORE app.whenReady)
+// ============================================================================
+const DIST_DIR = path.resolve(__dirname, '../dist');
+const DIST_FILE_URL_PREFIX = pathToFileURL(DIST_DIR + path.sep).href;
+let isQuitting = false;
+
+// Prevent Chromium from pausing, throttling, or marking background tabs as occluded
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+app.commandLine.appendSwitch(
+  'disable-features',
+  'CalculateNativeWinOcclusion,IntensiveWakeUpThrottling,ThrottleDisplayNoneAndVisibilityNoneCrossOriginIframes'
+);
+
+function buildCleanChromeUserAgent(rawUa) {
+  const cleaned = String(rawUa || '')
+    .replace(/\s*sepanj-browser\/[^\s]+/gi, '')
+    .replace(/\s*Electron\/[^\s]+/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return (
+    cleaned ||
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36'
+  );
+}
+
+let cleanDefaultUserAgent = buildCleanChromeUserAgent(app.userAgentFallback);
+app.userAgentFallback = cleanDefaultUserAgent;
+
+// ============================================================================
+// 2. RUNTIME STATE (Everyday Chrome Defaults)
+// ============================================================================
+let mainWindow = null;
+let chromeExtensions = null;
+const tabViews = new Map(); // tabId -> { view, url, sleeping, muted }
+const activeDownloads = new Map(); // downloadId -> DownloadItem
+const pendingPermissions = new Map(); // reqId -> { resolve, tabId }
+const sitePermissions = new Map(); // origin -> { camera, microphone, geolocation, notifications, ... }
+const tabToolsMap = new Map(); // tabId -> { unlockCopy, zapperActive, videoSpeed, timerSpeed, networkStutter, stutterTimer }
+
+function getDefaultTabTools() {
+  return {
+    unlockCopy: false,
+    zapperActive: false,
+    videoSpeed: 1,
+    timerSpeed: 1,
+    networkStutter: 'off',
+    volumeBoost: 100,
+    voiceClarity: false,
+    stutterTimer: null,
+  };
+}
+
+function findTabIdByWebContents(wc) {
+  if (!wc) return null;
+  for (const [id, entry] of tabViews.entries()) {
+    if (entry?.view?.webContents === wc) return id;
+  }
+  return null;
+}
+
+function stopTabStutterTimer(tabId) {
+  const cur = tabToolsMap.get(tabId);
+  if (cur?.stutterTimer) {
+    clearInterval(cur.stutterTimer);
+    cur.stutterTimer = null;
+  }
+}
+
+async function applyTabNetworkStutter(tabId, mode) {
+  stopTabStutterTimer(tabId);
+  const entry = tabViews.get(tabId);
+  const wc = entry?.view?.webContents;
+  if (!wc || wc.isDestroyed()) return;
+
+  const sendNet = async (params) => {
+    try {
+      if (wc.isDestroyed()) return;
+      if (!wc.debugger.isAttached()) {
+        wc.debugger.attach('1.3');
+        await wc.debugger.sendCommand('Network.enable');
+      }
+      await wc.debugger.sendCommand('Network.emulateNetworkConditions', params);
+    } catch {
+      // ignore debugger errors if DevTools or closed
+    }
+  };
+
+  if (!mode || mode === 'off') {
+    try {
+      if (wc.debugger.isAttached()) {
+        await wc.debugger.sendCommand('Network.emulateNetworkConditions', {
+          offline: false,
+          latency: 0,
+          downloadThroughput: -1,
+          uploadThroughput: -1,
+        });
+        wc.debugger.detach();
+      }
+    } catch {}
+    return;
+  }
+
+  if (mode === 'slow-2g') {
+    await sendNet({
+      offline: false,
+      latency: 1450,
+      downloadThroughput: 20 * 1024,
+      uploadThroughput: 12 * 1024,
+    });
+    return;
+  }
+
+  if (mode === 'offline') {
+    await sendNet({
+      offline: true,
+      latency: 0,
+      downloadThroughput: 0,
+      uploadThroughput: 0,
+    });
+    return;
+  }
+
+  if (mode === 'unstable') {
+    const tools = tabToolsMap.get(tabId);
+    let phase = 0;
+    const step = () => {
+      phase = (phase + 1) % 3;
+      if (phase === 0) {
+        sendNet({
+          offline: false,
+          latency: 2200,
+          downloadThroughput: 14 * 1024,
+          uploadThroughput: 8 * 1024,
+        });
+      } else if (phase === 1) {
+        sendNet({
+          offline: true,
+          latency: 0,
+          downloadThroughput: 0,
+          uploadThroughput: 0,
+        });
+      } else {
+        sendNet({
+          offline: false,
+          latency: 850,
+          downloadThroughput: 45 * 1024,
+          uploadThroughput: 22 * 1024,
+        });
+      }
+    };
+    step();
+    if (tools) {
+      tools.stutterTimer = setInterval(step, 1750);
+    }
+  }
+}
+
+function normalizeOriginKey(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.origin && parsed.origin !== 'null') return parsed.origin;
+  } catch {
+    // ignore
+  }
+  return String(rawUrl || 'unknown');
+}
+
+function isWebUrl(url) {
+  return typeof url === 'string' && (url.startsWith('http://') || url.startsWith('https://'));
+}
+
+let layoutState = {
+  bounds: { x: 268, y: 60, width: 1156, height: 832 },
+  activeTabId: null,
+  splitTabId: null,
+  splitRatio: 0.5,
+  overlayActive: false,
+};
+
+// Chrome-like everyday defaults: NO aggressive blocking or UA spoofing that breaks websites
+let browserConfig = {
+  httpsOnly: false,
+  adAndTrackerBlocking: false,
+  safeSearch: false,
+  clearDataOnExit: false,
+  customBlockedDomains: [],
+  dataSaverEnabled: false,
+  dataSaverBlockImages: false,
+  dataSaverBlockWebFonts: true,
+  dataSaverBlockMediaAutoplay: true,
+  forceDark: false,
+  cameraMode: 'allow',
+  micMode: 'allow',
+  micIntensity: 'medium',
+  spoof: {
+    id: 'native',
+    label: 'پیش‌فرض واقعی مرورگر (کروم استاندارد)',
+    userAgent: '',
+    platform: '',
+    chPlatform: '',
+    platformVersion: '',
+    brands: [],
+  },
+};
+
+function getExtensionsDir() {
+  const dir = path.join(app.getPath('userData'), 'sepanj-extensions');
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function getSessionFilePath() {
+  return path.join(app.getPath('userData'), 'sepanj-session.json');
+}
+
+const CHILD_FRAME_STEALTH_SCRIPT = `(() => {
+  if (window.__sepanjSubframeShield) return;
+  window.__sepanjSubframeShield = true;
+  const def = (t, p, g) => { try { Object.defineProperty(t, p, { get: g, configurable: true }); } catch (_) {} };
+  def(Document.prototype, 'hidden', () => false);
+  def(Document.prototype, 'webkitHidden', () => false);
+  def(Document.prototype, 'visibilityState', () => 'visible');
+  def(Document.prototype, 'webkitVisibilityState', () => 'visible');
+  Document.prototype.hasFocus = () => true;
+  const swallow = (e) => e.stopImmediatePropagation();
+  for (const ev of ['visibilitychange', 'webkitvisibilitychange', 'pagehide', 'freeze']) {
+    window.addEventListener(ev, swallow, true);
+    document.addEventListener(ev, swallow, true);
+  }
+  const swallowWin = (e) => { if (e.target === window || e.target === document) e.stopImmediatePropagation(); };
+  window.addEventListener('blur', swallowWin, true);
+  document.addEventListener('blur', swallowWin, true);
+})();`;
+
+function getActiveUserAgent() {
+  if (browserConfig.spoof && browserConfig.spoof.id !== 'native' && browserConfig.spoof.userAgent) {
+    return String(browserConfig.spoof.userAgent).trim();
+  }
+  return cleanDefaultUserAgent;
+}
+
+function buildSecChUaHeader(brands) {
+  if (!Array.isArray(brands) || brands.length === 0) return '';
+  return brands
+    .filter((b) => b && b.brand)
+    .map(
+      (b) =>
+        `"${String(b.brand).replace(/"/g, '')}";v="${String(b.version || '').replace(/"/g, '')}"`
+    )
+    .join(', ');
+}
+
+function applyUserAgentToAllViews() {
+  const activeUa = getActiveUserAgent();
+  app.userAgentFallback = activeUa;
+  try {
+    session.defaultSession.setUserAgent(activeUa);
+  } catch {}
+  for (const entry of tabViews.values()) {
+    if (entry.view && !entry.sleeping && !entry.view.webContents.isDestroyed()) {
+      try {
+        entry.view.webContents.setUserAgent(activeUa);
+      } catch {}
+    }
+  }
+}
+
+function broadcastGuestConfig() {
+  const payload = {
+    spoof: browserConfig.spoof,
+    cameraMode: browserConfig.cameraMode,
+    micMode: browserConfig.micMode,
+    micIntensity: browserConfig.micIntensity,
+    forceDark: browserConfig.forceDark,
+    dataSaverEnabled: Boolean(browserConfig.dataSaverEnabled),
+    dataSaverBlockMediaAutoplay: browserConfig.dataSaverBlockMediaAutoplay !== false,
+  };
+  for (const entry of tabViews.values()) {
+    if (entry.view && !entry.sleeping && !entry.view.webContents.isDestroyed()) {
+      entry.view.webContents.send('guest:config-updated', payload);
+    }
+  }
+}
+
+/**
+ * Zero-Detection Tab Layout Engine:
+ *  - Active web tab sits visually on top at { x, y, width, height }.
+ *  - Background web tabs NEVER call setVisible(false) and NEVER shrink/resize:
+ *    they stay setVisible(true) at the exact full { width, height } underneath!
+ *  - When an internal sepanj:// page or a React modal/popover is open, web views slide
+ *    to off-screen x coordinates while keeping setVisible(true) and identical width/height
+ *    so background pages NEVER detect visibilitychange, blur, resize, or RAF throttling!
+ */
+function applySplitBounds() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+
+  const { x, y, width, height } = layoutState.bounds;
+  if (width < 50 || height < 50) return;
+
+  const offscreenX = -Math.max(6000, width + 500);
+  const activeEntry = layoutState.activeTabId ? tabViews.get(layoutState.activeTabId) : null;
+  const splitEntry =
+    layoutState.splitTabId && layoutState.splitTabId !== layoutState.activeTabId
+      ? tabViews.get(layoutState.splitTabId)
+      : null;
+
+  const activeIsLiveWeb = Boolean(activeEntry?.view && !activeEntry.sleeping);
+  const splitIsLiveWeb = Boolean(splitEntry?.view && !splitEntry.sleeping);
+  const hideAllForUi = Boolean(layoutState.overlayActive || (!activeIsLiveWeb && !splitIsLiveWeb));
+
+  const primaryWidth =
+    layoutState.splitTabId && splitEntry
+      ? Math.max(240, Math.floor(width * layoutState.splitRatio) - 4)
+      : width;
+  const secondaryWidth = Math.max(240, width - primaryWidth - 8);
+
+  // 1. Keep all background views alive & full-sized without setVisible(false)
+  for (const [id, entry] of tabViews.entries()) {
+    if (!entry.view || entry.sleeping || entry.view.webContents.isDestroyed()) continue;
+    const isPrimary = id === layoutState.activeTabId;
+    const isSecondary = Boolean(layoutState.splitTabId && id === layoutState.splitTabId);
+
+    entry.view.setVisible(true);
+
+    if (hideAllForUi) {
+      entry.view.setBounds({ x: offscreenX, y: 0, width, height });
+    } else if (!isPrimary && !isSecondary) {
+      // Background tab: keep underneath the active web tab at identical dimensions if a full web tab covers it,
+      // or off-screen at identical dimensions if only one half of split view is a web tab
+      if (activeIsLiveWeb && (!layoutState.splitTabId || splitIsLiveWeb)) {
+        entry.view.setBounds({ x, y, width, height });
+      } else {
+        entry.view.setBounds({ x: offscreenX, y: 0, width, height });
+      }
+    }
+  }
+
+  if (hideAllForUi) return;
+
+  // 2. Position & raise visible active/split views to the top of the z-order
+  // Note: Main React layout is RTL, so Primary tab is on the RIGHT and Split tab is on the LEFT!
+  if (splitIsLiveWeb && splitEntry?.view) {
+    if (activeEntry && layoutState.splitTabId) {
+      splitEntry.view.setBounds({ x, y, width: secondaryWidth, height });
+    } else {
+      splitEntry.view.setBounds({ x, y, width, height });
+    }
+    try {
+      mainWindow.contentView.addChildView(splitEntry.view);
+    } catch {}
+  }
+
+  if (activeIsLiveWeb && activeEntry?.view) {
+    if (layoutState.splitTabId) {
+      activeEntry.view.setBounds({
+        x: x + secondaryWidth + 8,
+        y,
+        width: primaryWidth,
+        height,
+      });
+    } else {
+      activeEntry.view.setBounds({ x, y, width, height });
+    }
+    try {
+      mainWindow.contentView.addChildView(activeEntry.view);
+    } catch {}
+  }
+}
+
+function emitTabUpdate(tabId, wc, extra = {}) {
+  if (!mainWindow || mainWindow.isDestroyed() || !wc || wc.isDestroyed()) return;
+  mainWindow.webContents.send('tabs:updated', {
+    tabId,
+    url: wc.getURL(),
+    title: wc.getTitle(),
+    canGoBack: wc.navigationHistory ? wc.navigationHistory.canGoBack() : wc.canGoBack(),
+    canGoForward: wc.navigationHistory ? wc.navigationHistory.canGoForward() : wc.canGoForward(),
+    ...extra,
+  });
+}
+
+function attachContextMenu(wc) {
+  wc.on('context-menu', (_event, params) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const menuTemplate = [];
+
+    if (params.linkURL) {
+      menuTemplate.push({
+        label: 'باز کردن لینک در تب جدید',
+        click: () => {
+          mainWindow?.webContents.send('tabs:external-open', params.linkURL);
+        },
+      });
+      menuTemplate.push({ type: 'separator' });
+    }
+
+    if (params.isEditable) {
+      menuTemplate.push(
+        { label: 'برش (Cut)', role: 'cut' },
+        { label: 'کپی (Copy)', role: 'copy' },
+        { label: 'جای‌گذاری (Paste)', role: 'paste' },
+        { label: 'انتخاب همه', role: 'selectAll' },
+        { type: 'separator' }
+      );
+    } else if (params.selectionText) {
+      menuTemplate.push(
+        { label: 'کپی (Copy)', role: 'copy' },
+        {
+          label: 'جستجو در گوگل',
+          click: () => {
+            const q = encodeURIComponent(params.selectionText.trim());
+            mainWindow?.webContents.send('tabs:external-open', `https://www.google.com/search?q=${q}`);
+          },
+        },
+        { type: 'separator' }
+      );
+    }
+
+    menuTemplate.push(
+      {
+        label: 'بازگشت',
+        enabled: wc.navigationHistory ? wc.navigationHistory.canGoBack() : wc.canGoBack(),
+        click: () => wc.goBack(),
+      },
+      {
+        label: 'صفحه بعد',
+        enabled: wc.navigationHistory ? wc.navigationHistory.canGoForward() : wc.canGoForward(),
+        click: () => wc.goForward(),
+      },
+      {
+        label: 'بارگذاری مجدد',
+        click: () => wc.reload(),
+      }
+    );
+
+    const menu = Menu.buildFromTemplate(menuTemplate);
+    menu.popup({ window: mainWindow });
+  });
+}
+
+function destroyTabViewOnly(tabId) {
+  stopTabStutterTimer(tabId);
+  const entry = tabViews.get(tabId);
+  if (!entry) return;
+  if (entry.view) {
+    try {
+      if (!entry.view.webContents.isDestroyed() && entry.view.webContents.debugger.isAttached()) {
+        entry.view.webContents.debugger.detach();
+      }
+    } catch {}
+    try {
+      mainWindow?.contentView.removeChildView(entry.view);
+    } catch {}
+    try {
+      if (!entry.view.webContents.isDestroyed()) {
+        entry.view.webContents.close();
+      }
+    } catch {}
+    entry.view = null;
+  }
+}
+
+function createRealTabView(tabId, initialUrl) {
+  if (!mainWindow || mainWindow.isDestroyed()) return null;
+
+  // Clean up any previous view for this tabId
+  destroyTabViewOnly(tabId);
+
+  const view = new WebContentsView({
+    webPreferences: {
+      preload: path.join(__dirname, 'preload-guest.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      enableRemoteModule: false,
+      webSecurity: true,
+      backgroundThrottling: false,
+    },
+  });
+
+  const wc = view.webContents;
+  try {
+    wc.setUserAgent(getActiveUserAgent());
+  } catch {}
+
+  // Enforce dangerous protocol guard only (file://, cmd://, powershell://)
+  wc.on('will-navigate', (event, targetUrl) => {
+    if (isDangerousProtocol(targetUrl)) {
+      event.preventDefault();
+    }
+  });
+
+  // Chrome-like popup & target="_blank" handling:
+  // Allow real OAuth / login / payment popup windows (so Google Login works!),
+  // and open normal _blank links in a managed tab.
+  wc.setWindowOpenHandler(({ url, disposition, features }) => {
+    if (isDangerousProtocol(url)) {
+      return { action: 'deny' };
+    }
+    const evalResult = evaluateNetworkRequest(url, browserConfig, 'mainFrame');
+    if (evalResult.action === 'block') {
+      return { action: 'deny' };
+    }
+
+    const lowerUrl = String(url || '').toLowerCase();
+    const isPopupFeatures =
+      disposition === 'new-window' ||
+      /width=|height=|popup/i.test(String(features || '')) ||
+      lowerUrl.includes('accounts.google.com') ||
+      lowerUrl.includes('oauth') ||
+      lowerUrl.includes('login.microsoftonline.com');
+
+    if (isPopupFeatures) {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          width: 540,
+          height: 680,
+          autoHideMenuBar: true,
+          webPreferences: {
+            contextIsolation: true,
+            sandbox: true,
+            nodeIntegration: false,
+            backgroundThrottling: false,
+          },
+        },
+      };
+    }
+
+    mainWindow?.webContents.send('tabs:external-open', evalResult.redirectURL || url);
+    return { action: 'deny' };
+  });
+
+  // Sync live URL, title, loading & history back to React UI
+  wc.on('did-start-loading', () => emitTabUpdate(tabId, wc, { loading: true }));
+  wc.on('did-stop-loading', () => emitTabUpdate(tabId, wc, { loading: false }));
+  wc.on('did-navigate', (_e, nextUrl) => {
+    const entry = tabViews.get(tabId);
+    if (entry) entry.url = nextUrl;
+    emitTabUpdate(tabId, wc, { url: nextUrl });
+  });
+  wc.on('did-navigate-in-page', (_e, nextUrl, isMainFrame) => {
+    if (!isMainFrame) return;
+    const entry = tabViews.get(tabId);
+    if (entry) entry.url = nextUrl;
+    emitTabUpdate(tabId, wc, { url: nextUrl });
+  });
+  wc.on('page-title-updated', (_e, nextTitle) => {
+    emitTabUpdate(tabId, wc, { title: nextTitle });
+  });
+
+  // Inject tab-switch stealth into every child iframe as well
+  wc.on('did-frame-finish-load', (_e, isMainFrame) => {
+    if (isMainFrame) return;
+    try {
+      const frames = wc.mainFrame?.framesInSubtree || [];
+      for (const frame of frames) {
+        if (frame !== wc.mainFrame) {
+          frame.executeJavaScript(CHILD_FRAME_STEALTH_SCRIPT).catch(() => {});
+        }
+      }
+    } catch {}
+  });
+
+  attachContextMenu(wc);
+
+  if (chromeExtensions) {
+    try {
+      chromeExtensions.addTab(wc, mainWindow);
+    } catch {}
+  }
+
+  mainWindow.contentView.addChildView(view);
+  tabViews.set(tabId, { view, url: initialUrl, sleeping: false, muted: false });
+
+  const existingTools = tabToolsMap.get(tabId);
+  if (existingTools && existingTools.networkStutter && existingTools.networkStutter !== 'off') {
+    applyTabNetworkStutter(tabId, existingTools.networkStutter).catch(() => {});
+  }
+
+  wc.on('did-finish-load', () => {
+    const tools = tabToolsMap.get(tabId);
+    if (tools && !wc.isDestroyed()) {
+      const { stutterTimer: _ignored, ...serializable } = tools;
+      wc.send('guest:tab-tools-updated', serializable);
+    }
+  });
+
+  if (isWebUrl(initialUrl)) {
+    wc.loadURL(initialUrl).catch(() => {});
+  }
+
+  applySplitBounds();
+  return view;
+}
+
+// ============================================================================
+// 3. SESSION CONFIGURATION: CHROME-COMPATIBLE NETWORKING, PERMISSIONS, DOWNLOADS
+// ============================================================================
+function configureBrowserSession() {
+  const defaultSession = session.defaultSession;
+
+  // Strip sepanj-browser/... and Electron/... from default Chromium User-Agent
+  cleanDefaultUserAgent = buildCleanChromeUserAgent(
+    defaultSession.getUserAgent() || app.userAgentFallback
+  );
+  app.userAgentFallback = getActiveUserAgent();
+  defaultSession.setUserAgent(getActiveUserAgent());
+
+  // Optional network blocker / HTTPS-only / SafeSearch (ALL OFF by default for 100% Chrome compatibility!)
+  defaultSession.webRequest.onBeforeRequest((details, callback) => {
+    const isPackagedInternalUi = details.url.startsWith(DIST_FILE_URL_PREFIX);
+    if (
+      isPackagedInternalUi ||
+      details.url.startsWith('http://localhost:') ||
+      details.url.startsWith('devtools://') ||
+      details.url.startsWith('chrome-extension://')
+    ) {
+      callback({});
+      return;
+    }
+
+    // Fast path: when optional privacy & data-saver filters are off, only block dangerous protocols
+    if (
+      !browserConfig.adAndTrackerBlocking &&
+      !browserConfig.httpsOnly &&
+      !browserConfig.safeSearch &&
+      !browserConfig.dataSaverEnabled &&
+      (!browserConfig.customBlockedDomains || browserConfig.customBlockedDomains.length === 0)
+    ) {
+      if (isDangerousProtocol(details.url)) {
+        callback({ cancel: true });
+        return;
+      }
+      callback({});
+      return;
+    }
+
+    const decision = evaluateNetworkRequest(details.url, browserConfig, details.resourceType);
+    if (decision.action === 'block') {
+      if (decision.reason === 'data-saver') {
+        mainWindow?.webContents.send('privacy:data-saved', {
+          url: details.url,
+          rule: decision.rule,
+          savedKb: decision.savedKb || 32,
+        });
+      } else {
+        mainWindow?.webContents.send('privacy:blocked-hit', {
+          url: details.url,
+          rule: decision.rule,
+          reason: decision.reason,
+        });
+      }
+      callback({ cancel: true });
+      return;
+    }
+    if (decision.action === 'redirect' && decision.redirectURL) {
+      callback({ redirectURL: decision.redirectURL });
+      return;
+    }
+    callback({});
+  });
+
+  // Always send clean Chrome User-Agent (without sepanj-browser/Electron), enforce Spoof & Save-Data headers
+  defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
+    const headers = { ...(details.requestHeaders || {}) };
+    const activeUa = getActiveUserAgent();
+
+    for (const key of Object.keys(headers)) {
+      if (key.toLowerCase() === 'user-agent') {
+        delete headers[key];
+      }
+    }
+    headers['User-Agent'] = activeUa;
+
+    if (browserConfig.dataSaverEnabled) {
+      headers['Save-Data'] = 'on';
+    }
+
+    if (browserConfig.spoof && browserConfig.spoof.id !== 'native' && browserConfig.spoof.userAgent) {
+      if (browserConfig.spoof.chPlatform) {
+        headers['Sec-CH-UA-Platform'] = `"${browserConfig.spoof.chPlatform}"`;
+      }
+      if (browserConfig.spoof.platformVersion) {
+        headers['Sec-CH-UA-Platform-Version'] = `"${browserConfig.spoof.platformVersion}"`;
+      }
+      const chUa = buildSecChUaHeader(browserConfig.spoof.brands);
+      if (chUa) {
+        headers['Sec-CH-UA'] = chUa;
+      }
+      headers['Sec-CH-UA-Mobile'] = '?0';
+    }
+    callback({ requestHeaders: headers });
+  });
+
+  // Consistent Permission Check Handler so navigator.permissions.query() matches real permissions
+  defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin) => {
+    const origin = normalizeOriginKey(requestingOrigin || webContents?.getURL() || '');
+    const saved = sitePermissions.get(origin) || {};
+
+    if (permission === 'media' || permission === 'camera') {
+      const cam = saved.camera && saved.camera !== 'ask' ? saved.camera : browserConfig.cameraMode;
+      return cam !== 'deny';
+    }
+    if (permission === 'microphone' || permission === 'audioCapture') {
+      const mic = saved.microphone && saved.microphone !== 'ask' ? saved.microphone : browserConfig.micMode;
+      return mic !== 'deny';
+    }
+    if (saved[permission] === 'allow') return true;
+    if (saved[permission] === 'deny') return false;
+    return true;
+  });
+
+  // Universal Chrome-Style Permission Prompt Handler
+  defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    const originUrl = details?.requestingUrl || webContents?.getURL() || '';
+    const origin = normalizeOriginKey(originUrl);
+    const saved = sitePermissions.get(origin) || {};
+
+    if (permission === 'media') {
+      const mediaTypes =
+        Array.isArray(details?.mediaTypes) && details.mediaTypes.length > 0
+          ? details.mediaTypes
+          : ['video', 'audio'];
+      const wantsVideo = mediaTypes.includes('video');
+      const wantsAudio = mediaTypes.includes('audio');
+
+      // Honor saved per-site decision immediately if user previously clicked "Remember"
+      const hasSavedCam = !wantsVideo || (saved.camera && saved.camera !== 'ask');
+      const hasSavedMic = !wantsAudio || (saved.microphone && saved.microphone !== 'ask');
+      if (hasSavedCam && hasSavedMic) {
+        const camMode = wantsVideo ? saved.camera : browserConfig.cameraMode;
+        const micMode = wantsAudio ? saved.microphone : browserConfig.micMode;
+        if (wantsVideo && camMode) browserConfig.cameraMode = camMode;
+        if (wantsAudio && micMode) browserConfig.micMode = micMode;
+        broadcastGuestConfig();
+        const videoAllowed = !wantsVideo || camMode !== 'deny';
+        const audioAllowed = !wantsAudio || micMode !== 'deny';
+        callback(videoAllowed && audioAllowed);
+        return;
+      }
+
+      if (!mainWindow || mainWindow.isDestroyed()) {
+        const videoAllowed = !wantsVideo || browserConfig.cameraMode !== 'deny';
+        const audioAllowed = !wantsAudio || browserConfig.micMode !== 'deny';
+        callback(videoAllowed && audioAllowed);
+        return;
+      }
+
+      const reqId = `perm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      pendingPermissions.set(reqId, {
+        resolve: (decision = {}) => {
+          const nextCam = decision.cameraMode || browserConfig.cameraMode;
+          const nextMic = decision.micMode || browserConfig.micMode;
+          if (decision.cameraMode) browserConfig.cameraMode = decision.cameraMode;
+          if (decision.micMode) browserConfig.micMode = decision.micMode;
+          if (decision.micIntensity) browserConfig.micIntensity = decision.micIntensity;
+          broadcastGuestConfig();
+
+          if (decision.remember) {
+            const current = sitePermissions.get(origin) || {};
+            if (wantsVideo && decision.cameraMode) current.camera = decision.cameraMode;
+            if (wantsAudio && decision.micMode) current.microphone = decision.micMode;
+            sitePermissions.set(origin, current);
+          }
+
+          const videoAllowed = !wantsVideo || nextCam !== 'deny';
+          const audioAllowed = !wantsAudio || nextMic !== 'deny';
+          callback(Boolean(decision.allowed !== false && videoAllowed && audioAllowed));
+        },
+      });
+
+      mainWindow.webContents.send('permission:request', {
+        requestId: reqId,
+        origin,
+        permission: 'media',
+        mediaTypes,
+      });
+      return;
+    }
+
+    // Standard user-initiated fullscreen & clipboard write work seamlessly without annoying popups
+    if (permission === 'fullscreen' || permission === 'clipboard-sanitized-write') {
+      if (saved[permission] === 'deny') {
+        callback(false);
+        return;
+      }
+      callback(true);
+      return;
+    }
+
+    if (saved[permission] === 'allow') {
+      callback(true);
+      return;
+    }
+    if (saved[permission] === 'deny') {
+      callback(false);
+      return;
+    }
+
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      callback(false);
+      return;
+    }
+
+    const reqId = `perm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    pendingPermissions.set(reqId, {
+      resolve: (decision = {}) => {
+        const granted = Boolean(decision.allowed);
+        if (decision.remember) {
+          const current = sitePermissions.get(origin) || {};
+          current[permission] = granted ? 'allow' : 'deny';
+          sitePermissions.set(origin, current);
+        }
+        callback(granted);
+      },
+    });
+
+    mainWindow.webContents.send('permission:request', {
+      requestId: reqId,
+      origin,
+      permission,
+      mediaTypes: [],
+    });
+  });
+
+  // Chrome-style Screen Sharing (getDisplayMedia) prompt handler
+  if (typeof defaultSession.setDisplayMediaRequestHandler === 'function') {
+    defaultSession.setDisplayMediaRequestHandler((request, callback) => {
+      const origin = normalizeOriginKey(request.frame?.url || request.securityOrigin || '');
+      const saved = sitePermissions.get(origin) || {};
+
+      const grantPrimaryScreen = async () => {
+        try {
+          const sources = await desktopCapturer.getSources({ types: ['screen', 'window'] });
+          if (sources[0]) {
+            callback({ video: sources[0] });
+            return;
+          }
+        } catch {
+          // ignore
+        }
+        callback({});
+      };
+
+      if (saved['display-capture'] === 'allow') {
+        grantPrimaryScreen();
+        return;
+      }
+      if (saved['display-capture'] === 'deny' || !mainWindow || mainWindow.isDestroyed()) {
+        callback({});
+        return;
+      }
+
+      const reqId = `perm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      pendingPermissions.set(reqId, {
+        resolve: (decision = {}) => {
+          const granted = Boolean(decision.allowed);
+          if (decision.remember) {
+            const current = sitePermissions.get(origin) || {};
+            current['display-capture'] = granted ? 'allow' : 'deny';
+            sitePermissions.set(origin, current);
+          }
+          if (granted) {
+            grantPrimaryScreen();
+          } else {
+            callback({});
+          }
+        },
+      });
+
+      mainWindow.webContents.send('permission:request', {
+        requestId: reqId,
+        origin,
+        permission: 'display-capture',
+        mediaTypes: [],
+      });
+    });
+  }
+
+  // Compact Download Manager (will-download)
+  defaultSession.on('will-download', (_event, item) => {
+    const id = `dl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    activeDownloads.set(id, item);
+
+    const emitState = (state) => {
+      mainWindow?.webContents.send('downloads:updated', {
+        id,
+        filename: item.getFilename(),
+        url: item.getURL(),
+        totalBytes: item.getTotalBytes(),
+        receivedBytes: item.getReceivedBytes(),
+        state,
+        paused: item.isPaused(),
+      });
+    };
+
+    emitState('progressing');
+    item.on('updated', (_e, state) => emitState(state));
+    item.once('done', (_e, state) => {
+      emitState(state);
+      activeDownloads.delete(id);
+    });
+  });
+
+  // Initialize electron-chrome-extensions safely
+  try {
+    chromeExtensions = new ElectronChromeExtensions({
+      session: defaultSession,
+      license: 'GPL-3.0',
+    });
+  } catch {
+    chromeExtensions = null;
+  }
+
+  // Periodically flush cookies & storage so active logins are always saved on disk
+  setInterval(() => {
+    try {
+      defaultSession.cookies.flushStore().catch(() => {});
+      defaultSession.flushStorageData();
+    } catch {}
+  }, 30000);
+}
+
+// ============================================================================
+// 4B. PERSISTENT SETTINGS, PASSWORDS & EXTENSION POPUPS
+// ============================================================================
+let extensionPopupWindow = null;
+let extensionPopupTargetId = null;
+const extensionRegistry = new Map(); // id -> metadata + runtimeId + enabled
+
+let persistentSettings = {
+  disabledExtensions: [],
+};
+
+function getPersistentSettingsPath() {
+  return path.join(app.getPath('userData'), 'sepanj-settings.json');
+}
+
+function getPasswordsFilePath() {
+  return path.join(app.getPath('userData'), 'sepanj-passwords.json');
+}
+
+function loadPersistentSettings() {
+  try {
+    const file = getPersistentSettingsPath();
+    if (!fs.existsSync(file)) return;
+    const raw = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    if (raw && typeof raw === 'object') {
+      persistentSettings = {
+        disabledExtensions: Array.isArray(raw.disabledExtensions) ? raw.disabledExtensions : [],
+      };
+    }
+  } catch {}
+}
+
+function savePersistentSettings() {
+  try {
+    const file = getPersistentSettingsPath();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(persistentSettings, null, 2), { encoding: 'utf-8', mode: 0o600 });
+  } catch {}
+}
+
+function encryptSecret(plainText) {
+  const str = String(plainText || '');
+  try {
+    if (safeStorage && typeof safeStorage.isEncryptionAvailable === 'function' && safeStorage.isEncryptionAvailable()) {
+      return `enc:${safeStorage.encryptString(str).toString('base64')}`;
+    }
+  } catch {}
+  return `b64:${Buffer.from(str, 'utf-8').toString('base64')}`;
+}
+
+function decryptSecret(stored) {
+  const raw = String(stored || '');
+  try {
+    if (raw.startsWith('enc:') && safeStorage && typeof safeStorage.decryptString === 'function') {
+      return safeStorage.decryptString(Buffer.from(raw.slice(4), 'base64'));
+    }
+    if (raw.startsWith('b64:')) {
+      return Buffer.from(raw.slice(4), 'base64').toString('utf-8');
+    }
+  } catch {}
+  return raw;
+}
+
+function readPasswordStoreRaw() {
+  try {
+    const file = getPasswordsFilePath();
+    if (!fs.existsSync(file)) return { items: [], neverSaveOrigins: [] };
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    return {
+      items: Array.isArray(parsed?.items) ? parsed.items : [],
+      neverSaveOrigins: Array.isArray(parsed?.neverSaveOrigins) ? parsed.neverSaveOrigins : [],
+    };
+  } catch {
+    return { items: [], neverSaveOrigins: [] };
+  }
+}
+
+function writePasswordStoreRaw(store) {
+  try {
+    const file = getPasswordsFilePath();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(store, null, 2), { encoding: 'utf-8', mode: 0o600 });
+  } catch {}
+}
+
+function listDecryptedPasswords() {
+  const raw = readPasswordStoreRaw();
+  return {
+    items: raw.items.map((item) => ({
+      id: item.id,
+      origin: item.origin,
+      username: item.username,
+      password: decryptSecret(item.passwordEnc ?? item.password ?? ''),
+      updatedAt: item.updatedAt || Date.now(),
+    })),
+    neverSaveOrigins: raw.neverSaveOrigins,
+  };
+}
+
+function getPasswordsForOrigin(originUrl) {
+  const normalized = normalizeOriginKey(originUrl);
+  const { items } = listDecryptedPasswords();
+  return items
+    .filter((it) => normalizeOriginKey(it.origin) === normalized)
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+
+function upsertSavedPassword({ origin, username, password }) {
+  const cleanOrigin = normalizeOriginKey(origin);
+  const cleanUser = String(username || '').trim();
+  const cleanPass = String(password || '');
+  if (!cleanOrigin || !cleanPass) return listDecryptedPasswords();
+
+  const raw = readPasswordStoreRaw();
+  const idx = raw.items.findIndex(
+    (it) =>
+      normalizeOriginKey(it.origin) === cleanOrigin &&
+      String(it.username || '').trim().toLowerCase() === cleanUser.toLowerCase()
+  );
+
+  const now = Date.now();
+  const entry = {
+    id: idx >= 0 ? raw.items[idx].id : `pw-${now}-${Math.random().toString(36).slice(2, 7)}`,
+    origin: cleanOrigin,
+    username: cleanUser || 'حساب کاربری',
+    passwordEnc: encryptSecret(cleanPass),
+    updatedAt: now,
+  };
+
+  if (idx >= 0) {
+    raw.items[idx] = entry;
+  } else {
+    raw.items.unshift(entry);
+  }
+  raw.neverSaveOrigins = raw.neverSaveOrigins.filter((o) => normalizeOriginKey(o) !== cleanOrigin);
+  writePasswordStoreRaw(raw);
+  return listDecryptedPasswords();
+}
+
+function serializeExtensionsList() {
+  return Array.from(extensionRegistry.values()).map((ext) => ({
+    id: ext.id,
+    runtimeId: ext.runtimeId || '',
+    name: ext.name,
+    version: ext.version,
+    description: ext.description,
+    source: ext.source || 'webstore',
+    enabled: Boolean(ext.enabled),
+    permissions: Array.isArray(ext.permissions) ? ext.permissions : [],
+    actionPopup: ext.actionPopup || '',
+    optionsPage: ext.optionsPage || '',
+    iconDataUrl: ext.iconDataUrl || '',
+    storeUrl: ext.storeUrl || '',
+    pinned: Boolean(ext.pinned),
+    installed: Boolean(ext.installed),
+  }));
+}
+
+function emitExtensionsUpdated() {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('extensions:updated', serializeExtensionsList());
+  }
+}
+
+async function loadExtensionDirIntoSession(extDir, storeId, source = 'webstore') {
+  const meta = readExtensionMetadata(extDir, storeId);
+  const disabled = persistentSettings.disabledExtensions.includes(meta.id);
+  let runtimeId = '';
+  if (!disabled) {
+    const loaded = await session.defaultSession.loadExtension(meta.path, {
+      allowFileAccess: true,
+    });
+    runtimeId = loaded.id;
+  }
+
+  const record = {
+    ...meta,
+    runtimeId,
+    source,
+    enabled: !disabled,
+    pinned: false,
+    storeUrl: '',
+    installed: true,
+  };
+  extensionRegistry.set(meta.id, record);
+  emitExtensionsUpdated();
+  return record;
+}
+
+async function installWebStoreExtensionById(idOrUrl) {
+  const id = extractChromeExtensionId(idOrUrl);
+  if (!id) throw new Error('لینک یا شناسه ۳۲ کاراکتری افزونه کروم معتبر نیست.');
+  const { crxBuffer } = await downloadCrxFromWebStore(id, '132.0.6834.83', (...args) =>
+    net.fetch(...args)
+  );
+  const meta = await installCrxBuffer(crxBuffer, getExtensionsDir(), id);
+  persistentSettings.disabledExtensions = persistentSettings.disabledExtensions.filter(
+    (x) => x !== id
+  );
+  savePersistentSettings();
+  return loadExtensionDirIntoSession(meta.path, id, 'webstore');
+}
+
+async function bootstrapExtensionsOnStartup() {
+  const rootDir = getExtensionsDir();
+  // Clean up any leftover default VeePN directory if it was previously auto-downloaded
+  const legacyVeepnDir = path.join(rootDir, 'majdfhpaihoncoakbjgbdhglocklcgno');
+  if (fs.existsSync(legacyVeepnDir)) {
+    try {
+      fs.rmSync(legacyVeepnDir, { recursive: true, force: true });
+    } catch {}
+  }
+
+  try {
+    const entries = fs.readdirSync(rootDir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const candidate = path.join(rootDir, entry.name);
+      if (!fs.existsSync(path.join(candidate, 'manifest.json'))) continue;
+      try {
+        await loadExtensionDirIntoSession(candidate, entry.name, 'webstore');
+      } catch {}
+    }
+  } catch {}
+}
+
+function findExtensionRecord(idOrRuntimeId) {
+  if (extensionRegistry.has(idOrRuntimeId)) return extensionRegistry.get(idOrRuntimeId);
+  for (const ext of extensionRegistry.values()) {
+    if (ext.runtimeId === idOrRuntimeId) return ext;
+  }
+  return null;
+}
+
+function resolveExtensionPopupPath(record) {
+  if (!record) return '';
+  if (record.actionPopup) return record.actionPopup;
+  if (record.optionsPage) return record.optionsPage;
+  if (record.path && fs.existsSync(record.path)) {
+    const candidates = ['popup.html', 'popup/index.html', 'popup/popup.html', 'index.html'];
+    for (const rel of candidates) {
+      if (fs.existsSync(path.join(record.path, rel))) return rel;
+    }
+  }
+  return '';
+}
+
+async function openExtensionPopupWindow(idOrRuntimeId) {
+  let record = findExtensionRecord(idOrRuntimeId);
+
+  // If VeePN or another Web Store extension wasn't downloaded yet (e.g. first launch offline), install now!
+  if ((!record || !record.installed) && extractChromeExtensionId(idOrRuntimeId)) {
+    try {
+      record = await installWebStoreExtensionById(idOrRuntimeId);
+    } catch (err) {
+      return {
+        ok: false,
+        error: `خطا در دانلود افزونه از Chrome Web Store: ${err?.message || 'اتصال اینترنت را بررسی کنید.'}`,
+      };
+    }
+  }
+
+  if (!record) {
+    return { ok: false, error: 'افزونه مورد نظر یافت نشد.' };
+  }
+
+  // Ensure loaded in session
+  if (!record.runtimeId && record.path && fs.existsSync(record.path)) {
+    try {
+      persistentSettings.disabledExtensions = persistentSettings.disabledExtensions.filter(
+        (x) => x !== record.id
+      );
+      savePersistentSettings();
+      record = await loadExtensionDirIntoSession(record.path, record.id, record.source);
+    } catch (err) {
+      return { ok: false, error: `امکان بارگذاری افزونه وجود ندارد: ${err?.message || ''}` };
+    }
+  }
+
+  const popupRel = resolveExtensionPopupPath(record);
+  if (!popupRel || !record.runtimeId) {
+    return { ok: false, error: 'این افزونه صفحه پاپ‌آپ اختصاصی ندارد.' };
+  }
+
+  const popupUrl = `chrome-extension://${record.runtimeId}/${popupRel.replace(/^\/+/, '')}`;
+
+  if (extensionPopupWindow && !extensionPopupWindow.isDestroyed()) {
+    if (extensionPopupTargetId === record.id) {
+      extensionPopupWindow.focus();
+      return { ok: true, url: popupUrl };
+    }
+    try {
+      extensionPopupWindow.close();
+    } catch {}
+  }
+
+  const parentBounds =
+    mainWindow && !mainWindow.isDestroyed() ? mainWindow.getBounds() : { x: 100, y: 100, width: 1280, height: 800 };
+  const popupWidth = 400;
+  const popupHeight = 610;
+  const popupX = Math.max(20, parentBounds.x + 28);
+  const popupY = Math.max(40, parentBounds.y + 84);
+
+  extensionPopupTargetId = record.id;
+  extensionPopupWindow = new BrowserWindow({
+    width: popupWidth,
+    height: popupHeight,
+    minWidth: 340,
+    minHeight: 440,
+    x: popupX,
+    y: popupY,
+    parent: mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,
+    title: record.name || 'افزونه کروم',
+    autoHideMenuBar: true,
+    backgroundColor: '#111318',
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      webSecurity: true,
+    },
+  });
+
+  try {
+    extensionPopupWindow.webContents.setUserAgent(getActiveUserAgent());
+  } catch {}
+
+  extensionPopupWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url && (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('chrome-extension://'))) {
+      mainWindow?.webContents.send('tabs:external-open', url);
+    }
+    return { action: 'deny' };
+  });
+
+  extensionPopupWindow.on('closed', () => {
+    extensionPopupWindow = null;
+    extensionPopupTargetId = null;
+  });
+
+  await extensionPopupWindow.loadURL(popupUrl);
+  return { ok: true, url: popupUrl };
+}
+
+// ============================================================================
+// 5. MAIN WINDOW CREATION
+// ============================================================================
+async function createMainWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 960,
+    minHeight: 640,
+    title: 'مرورگر سپنج — Sepanj Browser',
+    backgroundColor: '#F5F6F8',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload-ui.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      enableRemoteModule: false,
+      backgroundThrottling: false,
+    },
+  });
+
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (isDangerousProtocol(url)) event.preventDefault();
+  });
+
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+
+  mainWindow.on('resize', () => {
+    applySplitBounds();
+  });
+
+  const devUrl = process.env.ELECTRON_START_URL;
+  if (devUrl) {
+    await mainWindow.loadURL(devUrl);
+  } else {
+    await mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
+  }
+}
+
+// ============================================================================
+// 6. MAIN BROWSER IPC HANDLERS & ELECTRON NET.FETCH TRANSLATOR
+// ============================================================================
+const EN_TO_FA_FALLBACK = {
+  hello: 'سلام',
+  hi: 'سلام',
+  welcome: 'خوش آمدید',
+  browser: 'مرورگر',
+  privacy: 'حریم خصوصی',
+  security: 'امنیت',
+  settings: 'تنظیمات',
+  download: 'دانلود',
+  bookmark: 'بوکمارک',
+  history: 'تاریخچه',
+  focus: 'تمرکز',
+  search: 'جستجو',
+  camera: 'دوربین',
+  microphone: 'میکروفون',
+  extension: 'افزونه',
+  tab: 'تب',
+  split: 'تقسیم صفحه',
+  dark: 'تاریک',
+  light: 'روشن',
+  poetry: 'شعر',
+  khayyam: 'خیام',
+  translate: 'ترجمه',
+};
+
+const FA_TO_EN_FALLBACK = {
+  'سلام': 'Hello',
+  'خوش آمدید': 'Welcome',
+  'مرورگر': 'Browser',
+  'امنیت': 'Security',
+  'حریم خصوصی': 'Privacy',
+  'تنظیمات': 'Settings',
+  'تمرکز': 'Focus',
+  'جستجو': 'Search',
+  'شعر': 'Poetry',
+  'خیام': 'Khayyam',
+  'دوربین': 'Camera',
+  'میکروفون': 'Microphone',
+  'دانلود': 'Download',
+  'بوکمارک': 'Bookmark',
+  'تاریخچه': 'History',
+  'افزونه': 'Extension',
+  'تاریک': 'Dark',
+  'روشن': 'Light',
+  'ترجمه': 'Translate',
+};
+
+async function fetchWithNetTimeout(url, timeoutMs = 6500) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await net.fetch(url, {
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': getActiveUserAgent(),
+      },
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function translateTextViaElectronNet(rawText, targetLang, requestedSourceLang) {
+  const clean = String(rawText || '').trim().slice(0, 1000);
+  if (!clean) {
+    return { translated: '', sourceLang: 'en', targetLang: targetLang || 'fa', provider: 'local' };
+  }
+
+  const isFaOrArScript = /[\u0600-\u06FF]/.test(clean);
+  const resolvedTarget =
+    targetLang === 'fa' || targetLang === 'en' ? targetLang : isFaOrArScript ? 'en' : 'fa';
+  const sourceLang =
+    requestedSourceLang === 'ar' || requestedSourceLang === 'fa' || requestedSourceLang === 'en'
+      ? requestedSourceLang
+      : isFaOrArScript
+        ? 'fa'
+        : 'en';
+
+  if (sourceLang === resolvedTarget) {
+    return { translated: clean, sourceLang, targetLang: resolvedTarget, provider: 'local' };
+  }
+
+  const online = typeof net.isOnline === 'function' ? net.isOnline() : true;
+  if (online) {
+    // 1. Primary: Google Translate lightweight endpoint via Electron net.fetch (CORS-free)
+    try {
+      const gUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(
+        sourceLang
+      )}&tl=${encodeURIComponent(resolvedTarget)}&dt=t&q=${encodeURIComponent(clean)}`;
+      const res = await fetchWithNetTimeout(gUrl, 6000);
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data) && Array.isArray(data[0])) {
+          const joined = data[0]
+            .map((part) => (Array.isArray(part) && typeof part[0] === 'string' ? part[0] : ''))
+            .join('')
+            .trim();
+          if (joined) {
+            return {
+              translated: joined,
+              sourceLang,
+              targetLang: resolvedTarget,
+              provider: 'google',
+            };
+          }
+        }
+      }
+    } catch {
+      // Fall through to MyMemory
+    }
+
+    // 2. Secondary: MyMemory API via Electron net.fetch (CORS-free)
+    try {
+      const pair = `${sourceLang}|${resolvedTarget}`;
+      const mmUrl = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(
+        clean
+      )}&langpair=${encodeURIComponent(pair)}`;
+      const res = await fetchWithNetTimeout(mmUrl, 6000);
+      if (res.ok) {
+        const data = await res.json();
+        const out = data?.responseData?.translatedText?.trim();
+        if (out && out.toLowerCase() !== clean.toLowerCase()) {
+          return {
+            translated: out,
+            sourceLang,
+            targetLang: resolvedTarget,
+            provider: 'mymemory',
+          };
+        }
+      }
+    } catch {
+      // Fall through to offline dictionary
+    }
+  }
+
+  // 3. Offline fallback dictionary
+  const activeDict = resolvedTarget === 'fa' ? EN_TO_FA_FALLBACK : FA_TO_EN_FALLBACK;
+  const exactHit = activeDict[clean.toLowerCase()] || activeDict[clean];
+  if (exactHit) {
+    return { translated: exactHit, sourceLang, targetLang: resolvedTarget, provider: 'offline' };
+  }
+
+  const words = clean.split(/\s+/);
+  const mappedWords = words.map((w) => {
+    const bare = w.replace(/[.,!?؛،]/g, '').toLowerCase();
+    return activeDict[bare] || activeDict[w] || null;
+  });
+  if (mappedWords.some(Boolean)) {
+    return {
+      translated: words.map((w, idx) => mappedWords[idx] || w).join(' '),
+      sourceLang,
+      targetLang: resolvedTarget,
+      provider: 'offline',
+    };
+  }
+
+  return {
+    translated:
+      resolvedTarget === 'fa'
+        ? `ترجمه آفلاین برای «${clean}» در دسترس نیست (اتصال اینترنت را بررسی کنید).`
+        : `Offline translation for "${clean}" unavailable without internet access.`,
+    sourceLang,
+    targetLang: resolvedTarget,
+    provider: 'offline',
+  };
+}
+
+function registerIpcHandlers() {
+  ipcMain.on('guest:get-initial-config', (event) => {
+    const tabId = findTabIdByWebContents(event.sender);
+    const tools = tabId ? tabToolsMap.get(tabId) : null;
+    const { stutterTimer: _ignored, ...serializableTools } = tools || getDefaultTabTools();
+    event.returnValue = {
+      spoof: browserConfig.spoof,
+      cameraMode: browserConfig.cameraMode,
+      micMode: browserConfig.micMode,
+      micIntensity: browserConfig.micIntensity,
+      forceDark: browserConfig.forceDark,
+      dataSaverEnabled: Boolean(browserConfig.dataSaverEnabled),
+      dataSaverBlockMediaAutoplay: browserConfig.dataSaverBlockMediaAutoplay !== false,
+      tabTools: serializableTools,
+    };
+  });
+
+  ipcMain.on('guest:text-selected', (_event, text) => {
+    mainWindow?.webContents.send('guest:text-selected', text);
+  });
+
+  ipcMain.on('guest:zapper-exited', (event) => {
+    const tabId = findTabIdByWebContents(event.sender);
+    if (tabId) {
+      const cur = tabToolsMap.get(tabId);
+      if (cur) cur.zapperActive = false;
+      mainWindow?.webContents.send('tab-tools:zapper-exited', { tabId });
+    }
+  });
+
+  // Ganjoor Khayyam API via Main Process & Electron net.fetch (bypasses CORS; offline fallback only when offline/failed)
+  ipcMain.handle('ganjoor:random-rubai', () =>
+    getRandomKhayyamRubai({
+      fetchImpl: (...args) => net.fetch(...args),
+      isOnline: typeof net.isOnline === 'function' ? () => net.isOnline() : undefined,
+    })
+  );
+
+  // Quick Translate API via Main Process & Electron net.fetch (bypasses CORS)
+  ipcMain.handle('translate:text', (_e, payload = {}) =>
+    translateTextViaElectronNet(payload?.text, payload?.targetLang, payload?.sourceLang)
+  );
+
+  // Tabs & Navigation (keyed by exact React tabId!)
+  ipcMain.handle('tabs:ensure', (_e, { tabId, url }) => {
+    if (!tabId) return { ok: false };
+    if (!isWebUrl(url)) {
+      destroyTabViewOnly(tabId);
+      tabViews.delete(tabId);
+      applySplitBounds();
+      return { ok: true, isWeb: false };
+    }
+
+    const existing = tabViews.get(tabId);
+    if (existing && existing.view && !existing.sleeping && !existing.view.webContents.isDestroyed()) {
+      if (existing.url !== url && existing.view.webContents.getURL() !== url) {
+        existing.url = url;
+        existing.view.webContents.loadURL(url).catch(() => {});
+      }
+      applySplitBounds();
+      return { ok: true, isWeb: true };
+    }
+
+    createRealTabView(tabId, url);
+    return { ok: true, isWeb: true };
+  });
+
+  ipcMain.handle('tabs:create', (_e, url) => {
+    const id = `tab-${Date.now()}`;
+    if (isWebUrl(url)) {
+      createRealTabView(id, url);
+    }
+    layoutState.activeTabId = id;
+    applySplitBounds();
+    return { id };
+  });
+
+  ipcMain.handle('tabs:close', (_e, tabId) => {
+    destroyTabViewOnly(tabId);
+    tabViews.delete(tabId);
+    tabToolsMap.delete(tabId);
+    if (layoutState.splitTabId === tabId) layoutState.splitTabId = null;
+    applySplitBounds();
+    return { ok: true };
+  });
+
+  ipcMain.handle('tabs:select', (_e, tabId) => {
+    if (layoutState.splitTabId && layoutState.splitTabId === tabId) {
+      layoutState.splitTabId = layoutState.activeTabId;
+    }
+    layoutState.activeTabId = tabId;
+    applySplitBounds();
+    return { ok: true };
+  });
+
+  ipcMain.handle('tabs:navigate', (_e, { tabId, url }) => {
+    if (!tabId || isDangerousProtocol(url)) return { ok: false };
+    if (!isWebUrl(url)) {
+      destroyTabViewOnly(tabId);
+      tabViews.delete(tabId);
+      applySplitBounds();
+      return { ok: true };
+    }
+
+    const entry = tabViews.get(tabId);
+    if (!entry || !entry.view || entry.sleeping || entry.view.webContents.isDestroyed()) {
+      createRealTabView(tabId, url);
+      return { ok: true };
+    }
+
+    entry.url = url;
+    entry.view.webContents.loadURL(url).catch(() => {});
+    applySplitBounds();
+    return { ok: true };
+  });
+
+  ipcMain.handle('tabs:reload', (_e, tabId) => {
+    tabViews.get(tabId)?.view?.webContents.reload();
+    return { ok: true };
+  });
+
+  ipcMain.handle('tabs:back', (_e, tabId) => {
+    const wc = tabViews.get(tabId)?.view?.webContents;
+    if (wc && (wc.navigationHistory ? wc.navigationHistory.canGoBack() : wc.canGoBack())) {
+      wc.goBack();
+      return { ok: true };
+    }
+    return { ok: false };
+  });
+
+  ipcMain.handle('tabs:forward', (_e, tabId) => {
+    const wc = tabViews.get(tabId)?.view?.webContents;
+    if (wc && (wc.navigationHistory ? wc.navigationHistory.canGoForward() : wc.canGoForward())) {
+      wc.goForward();
+      return { ok: true };
+    }
+    return { ok: false };
+  });
+
+  ipcMain.handle('tabs:mute', (_e, { tabId, muted }) => {
+    const entry = tabViews.get(tabId);
+    if (entry?.view && !entry.view.webContents.isDestroyed()) {
+      entry.muted = Boolean(muted);
+      entry.view.webContents.setAudioMuted(entry.muted);
+    }
+    return { ok: true };
+  });
+
+  ipcMain.handle('tabs:sleep', (_e, tabId) => {
+    const entry = tabViews.get(tabId);
+    if (entry && entry.view && !entry.sleeping) {
+      destroyTabViewOnly(tabId);
+      entry.sleeping = true;
+    }
+    applySplitBounds();
+    return { ok: true };
+  });
+
+  ipcMain.handle('tabs:wake', (_e, tabId) => {
+    const entry = tabViews.get(tabId);
+    if (entry && entry.sleeping && isWebUrl(entry.url)) {
+      createRealTabView(tabId, entry.url);
+    }
+    return { ok: true };
+  });
+
+  ipcMain.handle('tabs:capture-preview', async (_e, tabId) => {
+    const entry = tabViews.get(tabId);
+    if (!entry?.view || entry.sleeping || entry.view.webContents.isDestroyed()) return null;
+    try {
+      const image = await entry.view.webContents.capturePage();
+      return image.resize({ width: 320 }).toDataURL();
+    } catch {
+      return null;
+    }
+  });
+
+  // Split View, Bounds & Modal Overlay Occlusion
+  ipcMain.handle('layout:split', (_e, { primaryId, secondaryId, ratio }) => {
+    layoutState.activeTabId = primaryId;
+    layoutState.splitTabId = secondaryId || null;
+    layoutState.splitRatio = typeof ratio === 'number' ? ratio : 0.5;
+    applySplitBounds();
+    return { ok: true };
+  });
+
+  ipcMain.handle('layout:bounds', (_e, bounds) => {
+    if (bounds && bounds.width > 0 && bounds.height > 0) {
+      layoutState.bounds = {
+        x: Math.round(bounds.x),
+        y: Math.round(bounds.y),
+        width: Math.round(bounds.width),
+        height: Math.round(bounds.height),
+      };
+      applySplitBounds();
+    }
+    return { ok: true };
+  });
+
+  ipcMain.handle('layout:overlay', (_e, active) => {
+    layoutState.overlayActive = Boolean(active);
+    applySplitBounds();
+    return { ok: true };
+  });
+
+  // Privacy, Data Saver, Spoofing & Force Dark
+  ipcMain.handle('privacy:update', (_e, config) => {
+    browserConfig = { ...browserConfig, ...config };
+    broadcastGuestConfig();
+    return { ok: true };
+  });
+
+  ipcMain.handle('spoof:update', (_e, profile) => {
+    browserConfig.spoof = profile || { id: 'native', userAgent: '' };
+    applyUserAgentToAllViews();
+    broadcastGuestConfig();
+    return { ok: true, userAgent: getActiveUserAgent() };
+  });
+
+  ipcMain.handle('view:force-dark', (_e, enabled) => {
+    browserConfig.forceDark = Boolean(enabled);
+    broadcastGuestConfig();
+    return { ok: true };
+  });
+
+  ipcMain.handle('privacy:clear-data', async (_e, options = {}) => {
+    if (options.cache !== false) await session.defaultSession.clearCache();
+    if (options.cookies !== false) {
+      await session.defaultSession.clearStorageData({ storages: ['cookies', 'localstorage'] });
+    }
+    return { ok: true };
+  });
+
+  // Live Camera & Microphone policy sync (applies immediately even mid-call!)
+  ipcMain.handle('media:update', (_e, { cameraMode, micMode, micIntensity }) => {
+    if (cameraMode) browserConfig.cameraMode = cameraMode;
+    if (micMode) browserConfig.micMode = micMode;
+    if (micIntensity) browserConfig.micIntensity = micIntensity;
+    broadcastGuestConfig();
+    return { ok: true };
+  });
+
+  // Per-site Chrome-style permission overrides
+  ipcMain.handle('permissions:update-site', (_e, { origin, permission, value }) => {
+    const key = normalizeOriginKey(origin);
+    const current = sitePermissions.get(key) || {};
+    if (value === 'ask' || !value) {
+      delete current[permission];
+    } else {
+      current[permission] = value;
+      if (permission === 'camera') browserConfig.cameraMode = value;
+      if (permission === 'microphone') browserConfig.micMode = value;
+      broadcastGuestConfig();
+    }
+    sitePermissions.set(key, current);
+    return { ok: true };
+  });
+
+  ipcMain.handle('permissions:reset-site', (_e, origin) => {
+    const key = normalizeOriginKey(origin);
+    sitePermissions.delete(key);
+    return { ok: true };
+  });
+
+  // Permission Modal Response
+  ipcMain.handle('permission:respond', (_e, { requestId, decision }) => {
+    const pending = pendingPermissions.get(requestId);
+    if (pending) {
+      pending.resolve(decision);
+      pendingPermissions.delete(requestId);
+    }
+    return { ok: true };
+  });
+
+  // Direct Zero-Permission Screenshot & Screen Recording (captures displayed viewport without site permissions or detection)
+  async function captureViewportSnapshot({
+    tabId,
+    format = 'png',
+    maxWidth = 0,
+    fullWindow = false,
+    preferTabWebContents = false,
+  } = {}) {
+    if (!mainWindow || mainWindow.isDestroyed()) return null;
+
+    const targetId = tabId || layoutState.activeTabId;
+    const activeEntry = targetId ? tabViews.get(targetId) : null;
+    const splitId =
+      layoutState.splitTabId && layoutState.splitTabId !== targetId
+        ? layoutState.splitTabId
+        : null;
+    const splitEntry = splitId ? tabViews.get(splitId) : null;
+
+    const activeIsLive = Boolean(
+      activeEntry?.view && !activeEntry.sleeping && !activeEntry.view.webContents.isDestroyed()
+    );
+    const splitIsLive = Boolean(
+      splitEntry?.view && !splitEntry.sleeping && !splitEntry.view.webContents.isDestroyed()
+    );
+
+    const encodeImage = (nativeImg) => {
+      if (!nativeImg || nativeImg.isEmpty()) return null;
+      let processed = nativeImg;
+      const origSize = processed.getSize();
+      if (maxWidth > 0 && origSize.width > maxWidth) {
+        processed = processed.resize({ width: maxWidth, quality: 'good' });
+      }
+      const finalSize = processed.getSize();
+      const isJpeg = format === 'jpeg';
+      const bytes = isJpeg ? processed.toJPEG(82) : processed.toPNG();
+      return {
+        width: finalSize.width,
+        height: finalSize.height,
+        mime: isJpeg ? 'image/jpeg' : 'image/png',
+        bytes,
+      };
+    };
+
+    // Explicit background/tab capture for Auto Slide-Snapper even if React modal is open
+    if (preferTabWebContents && activeIsLive) {
+      const img = await activeEntry.view.webContents.capturePage();
+      const encoded = encodeImage(img);
+      return encoded ? { kind: 'single', ...encoded } : null;
+    }
+
+    // Overlay modal (e.g. Sepanj Web Store app runner) or explicit full window
+    if (fullWindow || layoutState.overlayActive) {
+      const img = await mainWindow.webContents.capturePage();
+      const encoded = encodeImage(img);
+      return encoded ? { kind: 'single', ...encoded } : null;
+    }
+
+    // Single live WebContentsView -> capture directly from Chromium compositor (no site permissions)
+    if (activeIsLive && !splitEntry) {
+      const img = await activeEntry.view.webContents.capturePage();
+      const encoded = encodeImage(img);
+      return encoded ? { kind: 'single', ...encoded } : null;
+    }
+
+    const bounds = layoutState.bounds;
+    const hasBounds = bounds && bounds.width >= 50 && bounds.height >= 50;
+
+    // Internal sepanj:// page -> capture only the visible viewport rect
+    if (!activeIsLive && !splitIsLive) {
+      const img = hasBounds
+        ? await mainWindow.webContents.capturePage(bounds)
+        : await mainWindow.webContents.capturePage();
+      const encoded = encodeImage(img);
+      return encoded ? { kind: 'single', ...encoded } : null;
+    }
+
+    // Split View -> capture base viewport + live WebContentsView panes in parallel
+    const vpW = hasBounds ? bounds.width : 1280;
+    const vpH = hasBounds ? bounds.height : 720;
+    const primaryWidth = Math.max(240, Math.floor(vpW * layoutState.splitRatio) - 4);
+    const secondaryWidth = Math.max(240, vpW - primaryWidth - 8);
+
+    const scale = maxWidth > 0 && vpW > maxWidth ? maxWidth / vpW : 1;
+    const outW = Math.max(1, Math.round(vpW * scale));
+    const outH = Math.max(1, Math.round(vpH * scale));
+
+    const [baseImg, splitImg, activeImg] = await Promise.all([
+      hasBounds
+        ? mainWindow.webContents.capturePage(bounds)
+        : mainWindow.webContents.capturePage(),
+      splitIsLive ? splitEntry.view.webContents.capturePage() : Promise.resolve(null),
+      activeIsLive ? activeEntry.view.webContents.capturePage() : Promise.resolve(null),
+    ]);
+
+    const baseEncoded = encodeImage(baseImg);
+    const panes = [];
+    const isJpeg = format === 'jpeg';
+
+    if (splitImg && !splitImg.isEmpty()) {
+      const targetPaneW = Math.max(1, Math.round(secondaryWidth * scale));
+      let processed = splitImg;
+      if (maxWidth > 0 && processed.getSize().width > targetPaneW) {
+        processed = processed.resize({ width: targetPaneW, quality: 'good' });
+      }
+      panes.push({
+        x: 0,
+        y: 0,
+        width: targetPaneW,
+        height: outH,
+        mime: isJpeg ? 'image/jpeg' : 'image/png',
+        bytes: isJpeg ? processed.toJPEG(82) : processed.toPNG(),
+      });
+    }
+
+    if (activeImg && !activeImg.isEmpty()) {
+      const targetPaneW = Math.max(1, Math.round(primaryWidth * scale));
+      let processed = activeImg;
+      if (maxWidth > 0 && processed.getSize().width > targetPaneW) {
+        processed = processed.resize({ width: targetPaneW, quality: 'good' });
+      }
+      panes.push({
+        x: Math.round((secondaryWidth + 8) * scale),
+        y: 0,
+        width: targetPaneW,
+        height: outH,
+        mime: isJpeg ? 'image/jpeg' : 'image/png',
+        bytes: isJpeg ? processed.toJPEG(82) : processed.toPNG(),
+      });
+    }
+
+    return {
+      kind: 'composite',
+      width: outW,
+      height: outH,
+      base: baseEncoded,
+      panes,
+    };
+  }
+
+  ipcMain.handle('capture:viewport-frame', async (_e, opts = {}) => {
+    try {
+      return await captureViewportSnapshot(opts || {});
+    } catch {
+      return null;
+    }
+  });
+
+  ipcMain.handle('capture:screenshot', async (_e, tabId) => {
+    try {
+      const snap = await captureViewportSnapshot({ tabId, format: 'png', maxWidth: 0 });
+      if (!snap || snap.kind !== 'single' || !snap.bytes) return null;
+      return `data:${snap.mime};base64,${Buffer.from(snap.bytes).toString('base64')}`;
+    } catch {
+      return null;
+    }
+  });
+
+  ipcMain.handle('capture:desktop-sources', async () => {
+    const sources = await desktopCapturer.getSources({ types: ['window', 'screen'] });
+    return sources.map((s) => ({
+      id: s.id,
+      name: s.name,
+      thumbnail: s.thumbnail.toDataURL(),
+    }));
+  });
+
+  // Find in Page & Zoom
+  ipcMain.handle('view:find', (_e, { tabId, text, options }) => {
+    const wc = tabViews.get(tabId)?.view?.webContents;
+    if (wc && !wc.isDestroyed() && text) wc.findInPage(text, options || {});
+  });
+
+  ipcMain.handle('view:stop-find', (_e, tabId) => {
+    const wc = tabViews.get(tabId)?.view?.webContents;
+    if (wc && !wc.isDestroyed()) wc.stopFindInPage('clearSelection');
+  });
+
+  ipcMain.handle('view:zoom', (_e, { tabId, factor }) => {
+    const wc = tabViews.get(tabId)?.view?.webContents;
+    if (wc && !wc.isDestroyed()) wc.setZoomFactor(Math.max(0.5, Math.min(2.5, factor)));
+  });
+
+  // Per-Tab Power Tools (Unlock Copy, Element Zapper, Video Speed + Force PiP, Timer Boost, Asset Grabber, Fake Network Stutter)
+  ipcMain.handle('tab-tools:update', async (_e, { tabId, patch } = {}) => {
+    if (!tabId || !patch || typeof patch !== 'object') return { ok: false };
+    const prev = tabToolsMap.get(tabId) || getDefaultTabTools();
+    const next = { ...prev, ...patch };
+    tabToolsMap.set(tabId, next);
+
+    if (typeof patch.networkStutter === 'string' && patch.networkStutter !== prev.networkStutter) {
+      await applyTabNetworkStutter(tabId, patch.networkStutter);
+    }
+
+    const wc = tabViews.get(tabId)?.view?.webContents;
+    if (wc && !wc.isDestroyed()) {
+      const { stutterTimer: _ignored, ...serializable } = next;
+      wc.send('guest:tab-tools-updated', serializable);
+    }
+    return { ok: true };
+  });
+
+  ipcMain.handle('tab-tools:force-pip', async (_e, tabId) => {
+    const wc = tabViews.get(tabId)?.view?.webContents;
+    if (!wc || wc.isDestroyed()) {
+      return { ok: false, message: 'ویدیویی در تب وب فعال یافت نشد.' };
+    }
+    try {
+      const res = await wc.executeJavaScript('window.__sepanjTools?.forcePip?.()', true);
+      return res || { ok: false, message: 'ویدیوی قابل پخش در صفحه یافت نشد.' };
+    } catch {
+      return { ok: false, message: 'امکان فعال‌سازی پنجره شناور روی این صفحه وجود ندارد.' };
+    }
+  });
+
+  ipcMain.handle('tab-tools:extract-assets', async (_e, tabId) => {
+    const wc = tabViews.get(tabId)?.view?.webContents;
+    if (!wc || wc.isDestroyed()) return null;
+    try {
+      return await wc.executeJavaScript('window.__sepanjTools?.extractAssets?.()', true);
+    } catch {
+      return null;
+    }
+  });
+
+  ipcMain.handle('tab-tools:download-asset', (_e, rawUrl) => {
+    if (!mainWindow || mainWindow.isDestroyed() || typeof rawUrl !== 'string') return { ok: false };
+    try {
+      mainWindow.webContents.downloadURL(rawUrl);
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
+  });
+
+  ipcMain.handle('tab-tools:extract-article', async (_e, tabId) => {
+    const wc = tabViews.get(tabId)?.view?.webContents;
+    if (!wc || wc.isDestroyed()) return null;
+    try {
+      return await wc.executeJavaScript('window.__sepanjTools?.extractArticle?.()', true);
+    } catch {
+      return null;
+    }
+  });
+
+  ipcMain.handle('reader:export-pdf', async (_e, payload = {}) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return { ok: false };
+    const esc = (s) =>
+      String(s || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    const safeUrl = (u) => {
+      const s = String(u || '');
+      return s.startsWith('http://') || s.startsWith('https://') || s.startsWith('data:image/')
+        ? esc(s)
+        : '';
+    };
+
+    const isSlides = payload.kind === 'slides';
+    const docTitle = String(payload.title || (isSlides ? 'اسلایدهای کلاس' : 'مقاله')).slice(0, 120);
+    const footerOpts = payload.footerOptions && typeof payload.footerOptions === 'object'
+      ? payload.footerOptions
+      : { includeBrowserCredit: true, customWatermark: '' };
+    const includeBrowserCredit = footerOpts.includeBrowserCredit !== false;
+    const browserCredit = includeBrowserCredit ? 'تهیه شده توسط مرورگر سپنج' : '';
+    const customWatermark = String(footerOpts.customWatermark || '')
+      .replace(/[\r\n]+/g, ' ')
+      .trim()
+      .slice(0, 120);
+    const hasFooter = Boolean(browserCredit || customWatermark);
+    const footerHtml = hasFooter
+      ? `<div class="pdf-footer">${
+          browserCredit ? `<span>${esc(browserCredit)}</span>` : ''
+        }${
+          customWatermark ? `<span>${esc(customWatermark)}</span>` : ''
+        }</div>`
+      : '';
+
+    let innerHtml = '';
+    let landscape = false;
+
+    if (isSlides) {
+      landscape = true;
+      const slides = Array.isArray(payload.slides) ? payload.slides : [];
+      innerHtml = slides
+        .map((sl, idx) => {
+          const src = safeUrl(sl?.dataUrl);
+          if (!src) return '';
+          return `<section class="slide-page">
+            <div class="slide-head">
+              <span>${esc(docTitle)}</span>
+              <span>اسلاید ${idx + 1} از ${slides.length}</span>
+            </div>
+            <div class="slide-img-wrap"><img src="${src}" /></div>
+            ${footerHtml}
+          </section>`;
+        })
+        .join('');
+    } else {
+      const art = payload.article || {};
+      const dir = art.dir === 'ltr' ? 'ltr' : 'rtl';
+      const blocks = Array.isArray(art.blocks) ? art.blocks : [];
+      const bodyHtml = blocks
+        .map((b) => {
+          if (!b) return '';
+          if (b.type === 'heading') {
+            const lvl = Math.min(4, Math.max(1, Number(b.level) || 2));
+            return `<h${lvl}>${esc(b.text)}</h${lvl}>`;
+          }
+          if (b.type === 'quote') return `<blockquote>${esc(b.text)}</blockquote>`;
+          if (b.type === 'code') return `<pre><code>${esc(b.text)}</code></pre>`;
+          if (b.type === 'list' && Array.isArray(b.items)) {
+            return `<ul>${b.items.map((it) => `<li>${esc(it)}</li>`).join('')}</ul>`;
+          }
+          if (b.type === 'image') {
+            const src = safeUrl(b.src);
+            return src ? `<figure><img src="${src}" alt="${esc(b.alt || '')}" /></figure>` : '';
+          }
+          return `<p>${esc(b.text)}</p>`;
+        })
+        .join('');
+
+      innerHtml = `<article dir="${dir}">
+        <h1>${esc(art.title || docTitle)}</h1>
+        <div class="meta">${esc(art.siteName || '')}${art.byline ? ' • ' + esc(art.byline) : ''}</div>
+        <hr />
+        ${bodyHtml}
+      </article>`;
+    }
+
+    const htmlDoc = `<!DOCTYPE html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><title>${esc(docTitle)}</title>
+      <style>
+        @page { ${isSlides ? 'size: A4 landscape; margin: 10mm;' : 'margin: 16mm;'} }
+        body { font-family: Tahoma, Arial, sans-serif; color: #111827; line-height: 1.85; font-size: 13.5px; margin: 0; background: #fff; }
+        article { max-width: 720px; margin: 0 auto; }
+        h1 { font-size: 22px; line-height: 1.45; margin-bottom: 6px; }
+        h2, h3, h4 { margin-top: 22px; margin-bottom: 8px; }
+        .meta { color: #6B7280; font-size: 11.5px; margin-bottom: 12px; }
+        hr { border: none; border-top: 1px solid #E5E7EB; margin: 14px 0 20px; }
+        p { margin: 0 0 13px; text-align: justify; }
+        blockquote { border-inline-start: 3px solid #6366F1; margin: 14px 0; padding: 6px 14px; background: #F8FAFC; color: #374151; }
+        pre { background: #F1F5F9; padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 11.5px; direction: ltr; text-align: left; }
+        article img { max-width: 100%; height: auto; border-radius: 8px; margin: 10px 0; }
+        ul { padding-inline-start: 22px; }
+        li { margin-bottom: 6px; }
+        .slide-page { page-break-after: always; display: flex; flex-direction: column; height: 185mm; box-sizing: border-box; }
+        .slide-page:last-child { page-break-after: auto; }
+        .slide-head { flex-shrink: 0; display: flex; justify-content: space-between; font-size: 11px; color: #4B5563; margin-bottom: 6px; border-bottom: 1px solid #E5E7EB; padding-bottom: 4px; }
+        .slide-img-wrap { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+        .slide-img-wrap img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; border-radius: 4px; border: 1px solid #E5E7EB; }
+        .pdf-footer { flex-shrink: 0; margin-top: 6px; padding-top: 5px; border-top: 1px solid #E5E7EB; display: flex; align-items: center; justify-content: ${
+          browserCredit && customWatermark ? 'space-between' : 'center'
+        }; gap: 12px; font-size: 10.5px; color: #475569; }
+      </style></head><body>${innerHtml}</body></html>`;
+
+    let printWin = null;
+    let tempHtmlPath = null;
+    try {
+      const cleanName = docTitle.replace(/[\\/:*?"<>|]/g, '_').slice(0, 60) || 'sepanj-export';
+      const saveRes = await dialog.showSaveDialog(mainWindow, {
+        title: 'ذخیره خروجی PDF',
+        defaultPath: `${cleanName}.pdf`,
+        filters: [{ name: 'PDF Document', extensions: ['pdf'] }],
+      });
+      if (saveRes.canceled || !saveRes.filePath) {
+        return { ok: false, canceled: true };
+      }
+
+      tempHtmlPath = path.join(
+        os.tmpdir(),
+        `sepanj-pdf-${Date.now()}-${Math.random().toString(36).slice(2)}.html`
+      );
+      fs.writeFileSync(tempHtmlPath, htmlDoc, 'utf8');
+
+      printWin = new BrowserWindow({
+        show: false,
+        width: landscape ? 1280 : 900,
+        height: landscape ? 800 : 1100,
+        webPreferences: {
+          sandbox: true,
+          contextIsolation: true,
+          nodeIntegration: false,
+        },
+      });
+      await printWin.loadFile(tempHtmlPath);
+      await printWin.webContents
+        .executeJavaScript(
+          `Promise.race([
+            Promise.all(Array.from(document.images || []).map((img) =>
+              img.complete
+                ? (typeof img.decode === 'function' ? img.decode().catch(() => {}) : Promise.resolve())
+                : new Promise((res) => { img.addEventListener('load', res, { once: true }); img.addEventListener('error', res, { once: true }); })
+            )),
+            new Promise((res) => setTimeout(res, 4000))
+          ])`,
+          true
+        )
+        .catch(() => {});
+      const printOpts = {
+        printBackground: true,
+        landscape,
+      };
+      if (!isSlides && hasFooter) {
+        printOpts.displayHeaderFooter = true;
+        printOpts.headerTemplate = '<span></span>';
+        printOpts.margins = { top: 0.55, bottom: 0.78, left: 0.55, right: 0.55 };
+        printOpts.footerTemplate = `<div dir="rtl" style="width:100%;padding:4px 16mm 0;border-top:0.5px solid #CBD5E1;font-family:Tahoma,Arial,sans-serif;font-size:9px;color:#64748B;display:flex;align-items:center;justify-content:${
+          browserCredit && customWatermark ? 'space-between' : 'center'
+        };gap:12px;">${
+          browserCredit ? `<span>${esc(browserCredit)}</span>` : ''
+        }${
+          customWatermark ? `<span>${esc(customWatermark)}</span>` : ''
+        }</div>`;
+      }
+      const pdfBuf = await printWin.webContents.printToPDF(printOpts);
+      fs.writeFileSync(saveRes.filePath, pdfBuf);
+      return { ok: true, filePath: saveRes.filePath };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'PDF export failed' };
+    } finally {
+      if (printWin && !printWin.isDestroyed()) {
+        printWin.destroy();
+      }
+      if (tempHtmlPath) {
+        try {
+          fs.unlinkSync(tempHtmlPath);
+        } catch {}
+      }
+    }
+  });
+
+  // Downloads
+  ipcMain.handle('downloads:pause', (_e, id) => activeDownloads.get(id)?.pause());
+  ipcMain.handle('downloads:resume', (_e, id) => activeDownloads.get(id)?.resume());
+  ipcMain.handle('downloads:cancel', (_e, id) => activeDownloads.get(id)?.cancel());
+
+  // Chrome-Style Password Manager (Encrypted via safeStorage + Live Autofill)
+  ipcMain.on('guest:credentials-captured', (_event, payload) => {
+    if (!payload || !payload.origin || !payload.password) return;
+    const origin = normalizeOriginKey(payload.origin);
+    const username = String(payload.username || '').trim() || 'حساب کاربری';
+    const password = String(payload.password || '');
+
+    const { items, neverSaveOrigins } = listDecryptedPasswords();
+    if (neverSaveOrigins.some((o) => normalizeOriginKey(o) === origin)) return;
+
+    const existing = items.find(
+      (it) =>
+        normalizeOriginKey(it.origin) === origin &&
+        String(it.username || '').trim().toLowerCase() === username.toLowerCase()
+    );
+    if (existing && existing.password === password) return;
+
+    mainWindow?.webContents.send('password:prompt-save', {
+      id: `pw-prompt-${Date.now()}`,
+      origin,
+      username,
+      password,
+      isUpdate: Boolean(existing),
+    });
+  });
+
+  ipcMain.handle('passwords:get-for-origin', (_e, originUrl) => getPasswordsForOrigin(originUrl));
+  ipcMain.handle('passwords:list', () => listDecryptedPasswords());
+  ipcMain.handle('passwords:save', (_e, payload) => upsertSavedPassword(payload || {}));
+  ipcMain.handle('passwords:delete', (_e, id) => {
+    const raw = readPasswordStoreRaw();
+    raw.items = raw.items.filter((it) => it.id !== id);
+    writePasswordStoreRaw(raw);
+    return listDecryptedPasswords();
+  });
+  ipcMain.handle('passwords:never-save', (_e, origin) => {
+    const clean = normalizeOriginKey(origin);
+    const raw = readPasswordStoreRaw();
+    if (!raw.neverSaveOrigins.includes(clean)) {
+      raw.neverSaveOrigins.push(clean);
+      writePasswordStoreRaw(raw);
+    }
+    return listDecryptedPasswords();
+  });
+  ipcMain.handle('passwords:remove-never-save', (_e, origin) => {
+    const clean = normalizeOriginKey(origin);
+    const raw = readPasswordStoreRaw();
+    raw.neverSaveOrigins = raw.neverSaveOrigins.filter((o) => normalizeOriginKey(o) !== clean);
+    writePasswordStoreRaw(raw);
+    return listDecryptedPasswords();
+  });
+  ipcMain.handle('passwords:autofill-active', (_e, { tabId, username, password }) => {
+    const targetId = tabId || layoutState.activeTabId;
+    const entry = targetId ? tabViews.get(targetId) : null;
+    if (entry?.view && !entry.sleeping && !entry.view.webContents.isDestroyed()) {
+      entry.view.webContents.send('guest:autofill-credentials', { username, password });
+      return { ok: true };
+    }
+    return { ok: false };
+  });
+
+  // Chrome Extensions (Install from Store / CRX / Unpacked, Toggle, Remove, & Open Real Popup Window)
+  ipcMain.handle('extensions:install-store', async (_e, idOrUrl) => {
+    return installWebStoreExtensionById(idOrUrl);
+  });
+
+  ipcMain.handle('extensions:install-crx', async (_e, filePath) => {
+    const crxBuffer = fs.readFileSync(filePath);
+    const meta = await installCrxBuffer(crxBuffer, getExtensionsDir());
+    return loadExtensionDirIntoSession(meta.path, meta.id, 'crx');
+  });
+
+  ipcMain.handle('extensions:install-crx-dialog', async () => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      properties: ['openFile'],
+      title: 'انتخاب فایل افزونه کروم (.crx / .zip)',
+      filters: [{ name: 'Chrome Extension', extensions: ['crx', 'zip'] }],
+    });
+    if (result.canceled || !result.filePaths[0]) return { ok: false, canceled: true };
+    const crxBuffer = fs.readFileSync(result.filePaths[0]);
+    const meta = await installCrxBuffer(crxBuffer, getExtensionsDir());
+    return loadExtensionDirIntoSession(meta.path, meta.id, 'crx');
+  });
+
+  ipcMain.handle('extensions:load-unpacked', async () => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      properties: ['openDirectory'],
+      title: 'انتخاب پوشه افزونه آنپک‌شده کروم',
+    });
+    if (result.canceled || !result.filePaths[0]) return { ok: false, canceled: true };
+    return loadExtensionDirIntoSession(
+      result.filePaths[0],
+      path.basename(result.filePaths[0]),
+      'unpacked'
+    );
+  });
+
+  ipcMain.handle('extensions:toggle', async (_e, { id, enabled }) => {
+    const record = findExtensionRecord(id);
+    if (!record) return { ok: false };
+    const wantEnabled = Boolean(enabled);
+
+    if (wantEnabled) {
+      persistentSettings.disabledExtensions = persistentSettings.disabledExtensions.filter(
+        (x) => x !== record.id
+      );
+      savePersistentSettings();
+      if (!record.runtimeId && record.path && fs.existsSync(record.path)) {
+        const loaded = await session.defaultSession.loadExtension(record.path, {
+          allowFileAccess: true,
+        });
+        record.runtimeId = loaded.id;
+      }
+      record.enabled = true;
+    } else {
+      if (!persistentSettings.disabledExtensions.includes(record.id)) {
+        persistentSettings.disabledExtensions.push(record.id);
+        savePersistentSettings();
+      }
+      if (record.runtimeId) {
+        try {
+          await session.defaultSession.removeExtension(record.runtimeId);
+        } catch {}
+        record.runtimeId = '';
+      }
+      record.enabled = false;
+    }
+
+    emitExtensionsUpdated();
+    return { ok: true, extension: record };
+  });
+
+  ipcMain.handle('extensions:remove', async (_e, id) => {
+    const record = findExtensionRecord(id);
+    if (record?.runtimeId) {
+      try {
+        await session.defaultSession.removeExtension(record.runtimeId);
+      } catch {}
+    } else {
+      try {
+        await session.defaultSession.removeExtension(id);
+      } catch {}
+    }
+
+    if (record?.path && record.path.startsWith(getExtensionsDir() + path.sep)) {
+      try {
+        fs.rmSync(record.path, { recursive: true, force: true });
+      } catch {}
+    }
+
+    if (record) extensionRegistry.delete(record.id);
+    emitExtensionsUpdated();
+    return { ok: true };
+  });
+
+  ipcMain.handle('extensions:open-popup', async (_e, id) => openExtensionPopupWindow(id));
+
+  ipcMain.handle('extensions:open-options', async (_e, id) => {
+    const record = findExtensionRecord(id);
+    if (!record || !record.runtimeId || !record.optionsPage) {
+      return openExtensionPopupWindow(id);
+    }
+    const url = `chrome-extension://${record.runtimeId}/${record.optionsPage.replace(/^\/+/, '')}`;
+    mainWindow?.webContents.send('tabs:external-open', url);
+    return { ok: true, url };
+  });
+
+  ipcMain.handle('extensions:list', () => serializeExtensionsList());
+}
+
+// ============================================================================
+// 7. LIFECYCLE: MAIN BROWSER STARTUP
+// ============================================================================
+app.whenReady().then(async () => {
+  loadPersistentSettings();
+  configureBrowserSession();
+  registerIpcHandlers();
+  await createMainWindow();
+  bootstrapExtensionsOnStartup().catch(() => {});
+});
+
+app.on('before-quit', (event) => {
+  if (!mainWindow) return;
+
+  try {
+    const tabsSnapshot = Array.from(tabViews.entries()).map(([id, entry]) => ({
+      id,
+      url: entry.url,
+      sleeping: entry.sleeping,
+      muted: entry.muted,
+    }));
+    fs.writeFileSync(getSessionFilePath(), JSON.stringify({ tabs: tabsSnapshot }, null, 2));
+  } catch (_) {}
+
+  if (!isQuitting) {
+    event.preventDefault();
+    isQuitting = true;
+
+    const finalizeTasks = browserConfig.clearDataOnExit
+      ? [
+          session.defaultSession.clearCache(),
+          session.defaultSession.clearStorageData({ storages: ['cookies', 'localstorage'] }),
+        ]
+      : [
+          session.defaultSession.cookies.flushStore(),
+          Promise.resolve().then(() => session.defaultSession.flushStorageData()),
+        ];
+
+    const safetyTimeout = new Promise((resolve) => setTimeout(resolve, 1500));
+    Promise.race([Promise.allSettled(finalizeTasks), safetyTimeout]).finally(() => {
+      app.exit(0);
+    });
+  }
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});

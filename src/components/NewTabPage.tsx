@@ -1,0 +1,408 @@
+import { useState, useEffect, useCallback, useRef } from 'react';
+import {
+  Search,
+  RefreshCw,
+  Image as ImageIcon,
+  BookOpen,
+  Globe,
+  Store,
+  Upload,
+  HelpCircle,
+} from 'lucide-react';
+import type { RubaiPoem, WallpaperOption } from '../types/browser';
+import { WALLPAPER_OPTIONS } from '../utils/browserEngine';
+
+interface NewTabPageProps {
+  wallpaperId: string;
+  customWallpaperUrl: string;
+  onSelectWallpaper: (id: string) => void;
+  onSetCustomWallpaper: (url: string) => void;
+  onNavigate: (input: string) => void;
+  safeSearch: boolean;
+  onOpenHelp?: () => void;
+  onOpenStore?: () => void;
+}
+
+const INITIAL_FALLBACK_RUBAI: RubaiPoem = {
+  id: 'khayyam-initial',
+  title: 'رباعیات حکیم عمر خیام',
+  poet: 'حکیم عمر خیام',
+  couplets: [
+    ['اسرار ازل را نه تو دانی و نه من', 'وین حرف معما نه تو خوانی و نه من'],
+    ['هست از پس پرده گفتگوی من و تو', 'چون پرده برافتد نه تو مانی و نه من'],
+  ],
+  source: 'offline',
+};
+
+const QUICK_LINKS = [
+  { label: 'گوگل', url: 'https://www.google.com', icon: Search },
+  { label: 'ویکی‌پدیا فارسی', url: 'https://fa.wikipedia.org', icon: BookOpen },
+  { label: 'گنجور خیام', url: 'https://ganjoor.net/khayyam', icon: Globe },
+];
+
+export function NewTabPage({
+  wallpaperId,
+  customWallpaperUrl,
+  onSelectWallpaper,
+  onSetCustomWallpaper,
+  onNavigate,
+  safeSearch,
+  onOpenHelp,
+  onOpenStore,
+}: NewTabPageProps) {
+  const [query, setQuery] = useState('');
+  const [rubai, setRubai] = useState<RubaiPoem>(INITIAL_FALLBACK_RUBAI);
+  const [loadingPoem, setLoadingPoem] = useState(false);
+  const [wallpaperMenuOpen, setWallpaperMenuOpen] = useState(false);
+  const [now, setNow] = useState(() => new Date());
+  const wallpaperMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const tick = window.setInterval(() => setNow(new Date()), 15000);
+    return () => window.clearInterval(tick);
+  }, []);
+
+  useEffect(() => {
+    if (!wallpaperMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (wallpaperMenuRef.current && !wallpaperMenuRef.current.contains(e.target as Node)) {
+        setWallpaperMenuOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setWallpaperMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [wallpaperMenuOpen]);
+
+  const fetchNextRubai = useCallback(async () => {
+    setLoadingPoem(true);
+    try {
+      const electronBridge = (
+        window as unknown as {
+          sepanjAPI?: { getRandomRubai?: () => Promise<RubaiPoem> };
+        }
+      ).sepanjAPI;
+
+      if (electronBridge?.getRandomRubai) {
+        const poem = await electronBridge.getRandomRubai();
+        if (poem?.couplets?.length === 2) {
+          setRubai(poem);
+          return;
+        }
+      }
+
+      const res = await fetch('/api/ganjoor/random');
+      if (res.ok) {
+        const poem = (await res.json()) as RubaiPoem;
+        if (poem?.couplets?.length === 2) {
+          setRubai(poem);
+        }
+      }
+    } catch {
+      // Keep current poem gracefully
+    } finally {
+      setLoadingPoem(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchNextRubai();
+  }, [fetchNextRubai]);
+
+  const activeWallpaper: WallpaperOption =
+    WALLPAPER_OPTIONS.find((w) => w.id === wallpaperId) || WALLPAPER_OPTIONS[0];
+  const resolvedBgUrl =
+    wallpaperId === 'custom' && customWallpaperUrl ? customWallpaperUrl : activeWallpaper.url;
+
+  const isDarkPhoto = activeWallpaper.tone === 'dark' || wallpaperId === 'custom';
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!query.trim()) return;
+    onNavigate(query.trim());
+    setQuery('');
+  };
+
+  const handleUploadWallpaper = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') return;
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 1920;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const compressed = canvas.toDataURL('image/jpeg', 0.82);
+          onSetCustomWallpaper(compressed);
+        } else {
+          onSetCustomWallpaper(reader.result as string);
+        }
+        onSelectWallpaper('custom');
+        setWallpaperMenuOpen(false);
+      };
+      img.onerror = () => {
+        onSetCustomWallpaper(reader.result as string);
+        onSelectWallpaper('custom');
+        setWallpaperMenuOpen(false);
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const timeFormatted = now.toLocaleTimeString('fa-IR', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  const dateFormatted = now.toLocaleDateString('fa-IR', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  });
+
+  return (
+    <div
+      dir="rtl"
+      className={`relative flex h-full w-full flex-col items-center justify-between sm:justify-center overflow-y-auto px-4 py-5 sm:px-6 sm:py-10 ${
+        resolvedBgUrl ? '' : activeWallpaper.previewClass || ''
+      }`}
+    >
+      {/* Background Image & Contrast Scrim */}
+      {resolvedBgUrl && (
+        <>
+          <img
+            src={resolvedBgUrl}
+            alt="تصویر پس‌زمینه صفحه اصلی"
+            referrerPolicy="no-referrer"
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover select-none"
+          />
+          <div
+            className={`pointer-events-none absolute inset-0 ${
+              isDarkPhoto
+                ? 'bg-gradient-to-b from-slate-950/45 via-slate-950/35 to-slate-950/75'
+                : 'bg-gradient-to-b from-white/55 via-white/40 to-white/75 dark:from-slate-950/70 dark:via-slate-950/60 dark:to-slate-950/85'
+            }`}
+          />
+        </>
+      )}
+
+      {/* Top-Right Wallpaper Picker Trigger */}
+      <div ref={wallpaperMenuRef} className="absolute top-3 right-3 sm:top-4 sm:right-5 z-20">
+        <button
+          type="button"
+          onClick={() => setWallpaperMenuOpen((v) => !v)}
+          aria-expanded={wallpaperMenuOpen}
+          className="flex items-center gap-1.5 sm:gap-2 rounded-xl bg-white/85 dark:bg-[#181B22]/85 backdrop-blur-md border border-slate-200/80 dark:border-slate-700/80 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-[#1F2430] hover:scale-[1.03] hover:shadow-sm transition-all duration-200 whitespace-nowrap shadow-xs"
+        >
+          <ImageIcon className="h-3.5 w-3.5" />
+          <span>پس‌زمینه</span>
+        </button>
+
+        {wallpaperMenuOpen && (
+          <div className="animate-pop-in mt-2 w-64 max-w-[88vw] rounded-2xl bg-white/95 dark:bg-[#181B22]/95 backdrop-blur-xl border border-slate-200 dark:border-slate-800 shadow-xl p-3">
+            <div className="text-xs font-medium text-slate-600 dark:text-slate-300 mb-2.5">
+              انتخاب تصویر پس‌زمینه
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {WALLPAPER_OPTIONS.map((wp) => (
+                <button
+                  key={wp.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectWallpaper(wp.id);
+                    setWallpaperMenuOpen(false);
+                  }}
+                  className={`group relative overflow-hidden rounded-xl border text-right transition-all duration-200 hover:scale-[1.03] hover:shadow-sm ${
+                    wallpaperId === wp.id
+                      ? 'border-indigo-500 ring-2 ring-indigo-500/25'
+                      : 'border-slate-200 dark:border-slate-700 hover:border-slate-400'
+                  }`}
+                >
+                  <div className={`h-14 w-full overflow-hidden ${wp.previewClass || 'bg-slate-200 dark:bg-slate-800'}`}>
+                    {wp.url && (
+                      <img
+                        src={wp.url}
+                        alt={wp.name}
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      />
+                    )}
+                  </div>
+                  <div className="px-2 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 truncate bg-white dark:bg-[#181B22]">
+                    {wp.name}
+                  </div>
+                </button>
+              ))}
+            </div>
+
+            <label className="mt-2.5 flex items-center justify-center gap-1.5 w-full rounded-xl border border-dashed border-slate-300 dark:border-slate-700 py-2 px-3 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60 hover:scale-[1.01] cursor-pointer transition-all duration-200">
+              <Upload className="h-3.5 w-3.5" />
+              <span>انتخاب تصویر دلخواه از سیستم</span>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={handleUploadWallpaper}
+                className="sr-only"
+              />
+            </label>
+          </div>
+        )}
+      </div>
+
+      {/* Center Content Stack */}
+      <div className="relative z-10 flex w-full max-w-3xl flex-col items-center gap-4 sm:gap-6 pt-7 sm:pt-0 my-auto">
+        {/* Minimal Time & Date */}
+        <div className="text-center space-y-1">
+          <div
+            className={`text-4xl sm:text-5xl font-light tracking-tight font-mono-code ${
+              isDarkPhoto ? 'text-white drop-shadow-xs' : 'text-slate-900 dark:text-slate-100'
+            }`}
+          >
+            {timeFormatted}
+          </div>
+          <div
+            className={`text-xs sm:text-sm ${
+              isDarkPhoto ? 'text-slate-200' : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            {dateFormatted}
+          </div>
+        </div>
+
+        {/* Clean Central Search Bar */}
+        <form onSubmit={handleSubmit} className="w-full max-w-2xl">
+          <div className="relative flex items-center rounded-2xl bg-white/92 dark:bg-[#181B22]/92 backdrop-blur-xl border border-slate-200/90 dark:border-slate-700/80 shadow-sm focus-within:border-indigo-500 focus-within:ring-4 focus-within:ring-indigo-500/10 transition-all">
+            <Search className="mr-3.5 sm:mr-4 h-4 w-4 shrink-0 text-slate-400" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={
+                safeSearch
+                  ? 'جستجو با فیلتر امن SafeSearch یا وارد کردن آدرس وب‌سایت...'
+                  : 'جستجو یا وارد کردن آدرس وب‌سایت...'
+              }
+              aria-label="جستجو در وب یا وارد کردن آدرس"
+              className="w-full bg-transparent py-3 sm:py-3.5 pl-3 pr-2.5 text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none"
+            />
+            <button
+              type="submit"
+              className="ml-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 hover:scale-[1.03] hover:shadow-sm px-3.5 sm:px-4 py-2 text-xs font-medium text-white transition-all duration-200 whitespace-nowrap shrink-0"
+            >
+              جستجو
+            </button>
+          </div>
+        </form>
+
+        {/* Khayyam Rubaiyat Poetry Widget (Ganjoor API via Main Process / Server) */}
+        <section
+          aria-label="رباعی حکیم عمر خیام"
+          className="w-full max-w-3xl rounded-2xl bg-white/88 dark:bg-[#181B22]/88 backdrop-blur-xl border border-slate-200/80 dark:border-slate-800/90 px-4 py-4 sm:px-6 sm:py-5 shadow-xs transition-all duration-300 hover:shadow-md"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200/70 dark:border-slate-800">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
+              <span className="font-medium text-slate-800 dark:text-slate-200">
+                {rubai.poet}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>{rubai.title}</span>
+              <span aria-hidden="true">·</span>
+              <span>{rubai.source === 'ganjoor' ? 'گنجور' : 'آرشیو آفلاین'}</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={fetchNextRubai}
+              disabled={loadingPoem}
+              className="flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50/90 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 hover:scale-[1.03] transition-all duration-200 whitespace-nowrap shrink-0 disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loadingPoem ? 'animate-spin' : ''}`} />
+              <span>رباعی بعدی</span>
+            </button>
+          </div>
+
+          <div className="mt-3.5 space-y-2.5 sm:space-y-3 font-poetry text-center">
+            {rubai.couplets.map((couplet, idx) => (
+              <div
+                key={idx}
+                className="grid grid-cols-1 @md:grid-cols-2 gap-1.5 @md:gap-6 text-[15.5px] sm:text-[17.5px] @md:text-[18.5px] leading-relaxed text-slate-900 dark:text-slate-100"
+              >
+                <p className="text-center">{couplet[0]}</p>
+                <p className="text-center">{couplet[1]}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Minimal Everyday Quick Shortcuts */}
+        <nav aria-label="میانبرهای سریع" className="flex flex-wrap items-center justify-center gap-2">
+          {QUICK_LINKS.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.url}
+                type="button"
+                onClick={() => onNavigate(item.url)}
+                className="flex items-center gap-1.5 rounded-xl bg-white/85 dark:bg-[#181B22]/85 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-[#202532] hover:border-indigo-300 dark:hover:border-indigo-700 hover:scale-[1.03] hover:-translate-y-0.5 hover:shadow-sm transition-all duration-200 whitespace-nowrap"
+              >
+                <Icon className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+          {onOpenStore && (
+            <button
+              type="button"
+              onClick={onOpenStore}
+              className="flex items-center gap-1.5 rounded-xl bg-white/85 dark:bg-[#181B22]/85 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-[#202532] hover:border-indigo-300 dark:hover:border-indigo-700 hover:scale-[1.03] hover:-translate-y-0.5 hover:shadow-sm transition-all duration-200 whitespace-nowrap"
+            >
+              <Store className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+              <span>سپنج وب استور</span>
+            </button>
+          )}
+        </nav>
+      </div>
+
+      {/* Bottom-Right Compact Searchable Help Button */}
+      {onOpenHelp && (
+        <div className="relative sm:absolute sm:bottom-4 sm:right-5 z-20 mt-3 sm:mt-0">
+          <button
+            type="button"
+            onClick={onOpenHelp}
+            aria-label="راهنمای کامل کار با مرورگر سپنج"
+            title="راهنمای کامل قابلیت‌ها و آموزش کار با مرورگر (قابل جستجو)"
+            className="flex items-center gap-1.5 rounded-xl bg-white/85 dark:bg-[#181B22]/85 backdrop-blur-md border border-slate-200/80 dark:border-slate-700/80 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-[#1F2430] hover:border-indigo-400 hover:scale-[1.04] hover:shadow-sm transition-all duration-200 whitespace-nowrap shadow-xs"
+          >
+            <HelpCircle className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+            <span>راهنما</span>
+          </button>
+        </div>
+      )}
+
+      {/* Exact Required Bottom-Left Credit */}
+      <footer
+        className={`relative sm:absolute sm:bottom-4 sm:left-5 z-10 mt-3 sm:mt-0 text-[11px] sm:text-xs font-medium select-text text-center sm:text-left ${
+          isDarkPhoto
+            ? 'text-white/90 drop-shadow-xs'
+            : 'text-slate-700 dark:text-slate-300'
+        }`}
+      >
+        سرپناهی امن در هیاهوی وب · طراحی و توسعه توسط KeyXerxes
+      </footer>
+    </div>
+  );
+}

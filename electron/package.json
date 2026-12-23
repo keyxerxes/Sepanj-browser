@@ -1,0 +1,30 @@
+{
+  "name": "sepanj-browser-desktop",
+  "version": "1.0.0",
+  "description": "مرورگر دسکتاپ امن، مدرن و مینیمال سپنج مبتنی بر Electron — سرپناهی امن در هیاهوی وب",
+  "author": "طراحی و توسعه توسط KeyXerxes",
+  "homepage": "https://github.com/keyxerxes/sepanj-browser",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/keyxerxes/sepanj-browser.git"
+  },
+  "bugs": {
+    "url": "https://github.com/keyxerxes/sepanj-browser/issues"
+  },
+  "main": "loader.js",
+  "type": "commonjs",
+  "scripts": {
+    "compile": "node compile.js",
+    "start": "electron loader.js",
+    "build:win": "npm run compile && electron-builder --win --x64 --config electron-builder.json"
+  },
+  "dependencies": {
+    "adm-zip": "^0.5.16",
+    "bytenode": "^1.5.7",
+    "electron-chrome-extensions": "^4.1.0"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  }
+}

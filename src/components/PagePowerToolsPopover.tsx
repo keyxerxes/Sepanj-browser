@@ -1,0 +1,526 @@
+import { useEffect, useRef } from 'react';
+import {
+  Aperture,
+  BookOpen,
+  FastForward,
+  FolderDown,
+  PauseCircle,
+  PictureInPicture2,
+  Sparkles,
+  Unlock,
+  Volume2,
+  Wand2,
+  WifiOff,
+  X,
+  Zap,
+} from 'lucide-react';
+import type {
+  CameraPolicy,
+  NetworkStutterMode,
+  TabPowerToolsState,
+} from '../types/browser';
+
+interface PagePowerToolsPopoverProps {
+  open: boolean;
+  tabTitle: string;
+  tools: TabPowerToolsState;
+  cameraPolicy: CameraPolicy;
+  slideSnapperStatus: 'idle' | 'watching' | 'paused';
+  slideCount: number;
+  onClose: () => void;
+  onUpdateTools: (patch: Partial<TabPowerToolsState>) => void;
+  onForcePip: () => void;
+  onOpenAssetGrabber: () => void;
+  onOpenCleanReader: () => void;
+  onOpenSlideSnapper: () => void;
+  onToggleFreezeCamera: () => void;
+}
+
+const VIDEO_SPEEDS = [1, 1.5, 2, 3, 4, 6, 8];
+const TIMER_SPEEDS = [1, 2, 5, 10];
+const VOLUME_PRESETS = [100, 175, 250, 400];
+const NETWORK_MODES: { id: NetworkStutterMode; label: string; sub: string }[] = [
+  { id: 'off', label: 'عادی', sub: 'سرعت واقعی' },
+  { id: 'slow-2g', label: 'کند (2G)', sub: 'تاخیر شدید' },
+  { id: 'unstable', label: 'قطع‌ووصلی', sub: 'نوسان پکت' },
+  { id: 'offline', label: 'آفلاین', sub: 'قطع کامل تب' },
+];
+
+export function PagePowerToolsPopover({
+  open,
+  tabTitle,
+  tools,
+  cameraPolicy,
+  slideSnapperStatus,
+  slideCount,
+  onClose,
+  onUpdateTools,
+  onForcePip,
+  onOpenAssetGrabber,
+  onOpenCleanReader,
+  onOpenSlideSnapper,
+  onToggleFreezeCamera,
+}: PagePowerToolsPopoverProps) {
+  const boxRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onOutside = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.('[data-powertools-trigger="true"]')) return;
+      if (boxRef.current && !boxRef.current.contains(target)) {
+        onClose();
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('mousedown', onOutside);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  const currentVolume = Math.max(100, Math.min(400, Number(tools.volumeBoost) || 100));
+  const isFreezeActive = cameraPolicy === 'freeze';
+
+  return (
+    <div
+      ref={boxRef}
+      dir="rtl"
+      role="dialog"
+      aria-label="ابزارهای هوشمند صفحه"
+      className="animate-pop-in fixed inset-x-3 top-14 sm:inset-x-auto sm:left-4 md:left-auto md:right-4 z-50 sm:w-[376px] max-h-[84vh] overflow-y-auto rounded-2xl bg-white dark:bg-[#181B22] border border-slate-200 dark:border-slate-700 shadow-2xl p-3.5 text-right space-y-3"
+    >
+      {/* Header */}
+      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+            <Wand2 className="h-3.5 w-3.5 text-indigo-500 shrink-0" />
+            <span>ابزارهای هوشمند این تب</span>
+          </div>
+          <p className="mt-0.5 truncate text-[10.5px] text-slate-400">
+            اعمال فوری و مجزا روی: {tabTitle}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="بستن"
+          className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      {/* 1. Per-Tab Volume Booster (100% - 400%) + Voice Clarity EQ */}
+      <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-[#13161D] p-2.5 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+            <Volume2 className="h-3.5 w-3.5 text-indigo-500" />
+            <span>تقویت صدای همین تب (تا ۴۰۰٪)</span>
+          </div>
+          <span
+            dir="ltr"
+            className={`rounded-md px-1.5 py-0.5 text-[10.5px] font-mono-code font-semibold ${
+              currentVolume > 100
+                ? 'bg-indigo-600 text-white'
+                : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            {currentVolume}%
+          </span>
+        </div>
+
+        <input
+          type="range"
+          min={100}
+          max={400}
+          step={25}
+          value={currentVolume}
+          onChange={(e) => onUpdateTools({ volumeBoost: Number(e.target.value) || 100 })}
+          aria-label="درصد تقویت صدای تب"
+          className="w-full accent-indigo-600 cursor-pointer"
+        />
+
+        <div dir="ltr" className="grid grid-cols-4 gap-1">
+          {VOLUME_PRESETS.map((vol) => (
+            <button
+              key={vol}
+              type="button"
+              onClick={() => onUpdateTools({ volumeBoost: vol })}
+              className={`rounded-lg py-1 text-[10.5px] font-mono-code font-semibold transition-colors ${
+                currentVolume === vol
+                  ? 'bg-indigo-600 text-white'
+                  : 'bg-white dark:bg-[#181B22] border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-indigo-400'
+              }`}
+            >
+              {vol}%
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onUpdateTools({ voiceClarity: !tools.voiceClarity })}
+          className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-right transition-all ${
+            tools.voiceClarity
+              ? 'border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/35'
+              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181B22] hover:border-indigo-400'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <Sparkles
+              className={`h-3.5 w-3.5 ${
+                tools.voiceClarity ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'
+              }`}
+            />
+            <div>
+              <div className="text-[11px] font-semibold text-slate-900 dark:text-slate-100">
+                شفاف‌ساز صدای استاد (Voice Clarity)
+              </div>
+              <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                حذف بم محیط، برجسته‌سازی گفتار و یکنواخت‌سازی صدا
+              </div>
+            </div>
+          </div>
+          <span
+            className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+              tools.voiceClarity
+                ? 'bg-emerald-600 text-white'
+                : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            {tools.voiceClarity ? 'فعال' : 'خاموش'}
+          </span>
+        </button>
+      </div>
+
+      {/* 2. Classroom Smart Capture & Study Tools: Slide Snapper, Clean Reader, Freeze Cam */}
+      <div className="grid grid-cols-1 gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            onOpenSlideSnapper();
+          }}
+          className={`flex w-full items-center justify-between gap-2 rounded-xl border p-2.5 text-right transition-all ${
+            slideSnapperStatus !== 'idle'
+              ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30'
+              : 'border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#14171F] hover:border-indigo-400'
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            <div
+              className={`flex h-8 w-8 items-center justify-center rounded-lg ${
+                slideSnapperStatus !== 'idle'
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400'
+              }`}
+            >
+              <Aperture className="h-4 w-4" />
+            </div>
+            <div>
+              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                شکارچی خودکار اسلاید و تخته استاد
+              </div>
+              <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                عکس‌برداری خودکار با هر تغییر اسلاید + خروجی آلبوم PDF
+              </div>
+            </div>
+          </div>
+          {(slideSnapperStatus !== 'idle' || slideCount > 0) && (
+            <span className="shrink-0 rounded-lg bg-emerald-600 px-2 py-0.5 text-[10.5px] font-semibold text-white">
+              {slideSnapperStatus === 'watching' ? `زنده (${slideCount})` : `${slideCount} اسلاید`}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            onOpenCleanReader();
+          }}
+          className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#14171F] hover:border-indigo-400 p-2.5 text-right transition-all"
+        >
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400">
+              <BookOpen className="h-4 w-4" />
+            </div>
+            <div>
+              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                مقاله‌خوان تمیز و خروجی PDF
+              </div>
+              <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                حذف تبلیغات و ستون‌های مزاحم + ساخت PDF مرتب
+              </div>
+            </div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={onToggleFreezeCamera}
+          className={`flex w-full items-center justify-between gap-2 rounded-xl border p-2.5 text-right transition-all ${
+            isFreezeActive
+              ? 'border-cyan-500 bg-cyan-50/70 dark:bg-cyan-950/30'
+              : 'border-slate-200/90 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-[#1D222D]'
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            <div
+              className={`flex h-8 w-8 items-center justify-center rounded-lg ${
+                isFreezeActive
+                  ? 'bg-cyan-600 text-white'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <PauseCircle className="h-4 w-4" />
+            </div>
+            <div>
+              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                فریز طبیعی تصویر وبکم (قفل روی ژست فعلی)
+              </div>
+              <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                قفل کردن تصویر زنده دوربین روی آخرین فریم بدون قطع اتصال
+              </div>
+            </div>
+          </div>
+          <span
+            className={`shrink-0 rounded-lg px-2 py-0.5 text-[10.5px] font-semibold ${
+              isFreezeActive
+                ? 'bg-cyan-600 text-white'
+                : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            {isFreezeActive ? 'فریز فعال' : 'خاموش'}
+          </span>
+        </button>
+      </div>
+
+      {/* 3. Unlock Copy & Right-Click */}
+      <button
+        type="button"
+        onClick={() => onUpdateTools({ unlockCopy: !tools.unlockCopy })}
+        className={`flex w-full items-center justify-between gap-2 rounded-xl border p-2.5 text-right transition-all ${
+          tools.unlockCopy
+            ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30'
+            : 'border-slate-200/90 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-[#1D222D]'
+        }`}
+      >
+        <div className="flex items-center gap-2.5">
+          <div
+            className={`flex h-8 w-8 items-center justify-center rounded-lg ${
+              tools.unlockCopy
+                ? 'bg-emerald-600 text-white'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            <Unlock className="h-4 w-4" />
+          </div>
+          <div>
+            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+              آزادسازی کپی، انتخاب متن و راست‌کلیک
+            </div>
+            <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+              شکستن قفل انتخاب و کپی در سایت‌های محدودشده
+            </div>
+          </div>
+        </div>
+        <span
+          className={`shrink-0 rounded-lg px-2 py-0.5 text-[10.5px] font-semibold ${
+            tools.unlockCopy
+              ? 'bg-emerald-600 text-white'
+              : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+          }`}
+        >
+          {tools.unlockCopy ? 'فعال' : 'خاموش'}
+        </span>
+      </button>
+
+      {/* 4. Element Zapper */}
+      <button
+        type="button"
+        onClick={() => {
+          const next = !tools.zapperActive;
+          onUpdateTools({ zapperActive: next });
+          if (next) onClose();
+        }}
+        className={`flex w-full items-center justify-between gap-2 rounded-xl border p-2.5 text-right transition-all ${
+          tools.zapperActive
+            ? 'border-rose-500 bg-rose-50/70 dark:bg-rose-950/30'
+            : 'border-slate-200/90 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-[#1D222D]'
+        }`}
+      >
+        <div className="flex items-center gap-2.5">
+          <div
+            className={`flex h-8 w-8 items-center justify-center rounded-lg ${
+              tools.zapperActive
+                ? 'bg-rose-600 text-white'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            <Wand2 className="h-4 w-4" />
+          </div>
+          <div>
+            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+              حذف‌کننده مزاحم‌های صفحه (Zapper)
+            </div>
+            <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+              حذف بنرها، پنجره عضویت اجباری و باز کردن اسکرول
+            </div>
+          </div>
+        </div>
+        <span
+          className={`shrink-0 rounded-lg px-2 py-0.5 text-[10.5px] font-semibold ${
+            tools.zapperActive
+              ? 'bg-rose-600 text-white'
+              : 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400'
+          }`}
+        >
+          {tools.zapperActive ? 'در حال انتخاب' : 'انتخاب و حذف'}
+        </span>
+      </button>
+
+      {/* 5. Video Speed Booster (up to 8x) + Force PiP */}
+      <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-[#13161D] p-2.5 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+            <FastForward className="h-3.5 w-3.5 text-indigo-500" />
+            <span>سرعت زوری ویدیو (تا 8x)</span>
+          </div>
+          <button
+            type="button"
+            onClick={onForcePip}
+            className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 px-2 py-1 text-[10.5px] font-medium text-white transition-colors"
+          >
+            <PictureInPicture2 className="h-3 w-3" />
+            <span>پنجره شناور (PiP)</span>
+          </button>
+        </div>
+        <div dir="ltr" className="grid grid-cols-7 gap-1">
+          {VIDEO_SPEEDS.map((spd) => (
+            <button
+              key={spd}
+              type="button"
+              onClick={() => onUpdateTools({ videoSpeed: spd })}
+              className={`rounded-lg py-1 text-[10.5px] font-mono-code font-semibold transition-colors ${
+                tools.videoSpeed === spd
+                  ? 'bg-indigo-600 text-white'
+                  : 'bg-white dark:bg-[#181B22] border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-indigo-400'
+              }`}
+            >
+              {spd}x
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* 6. Timer Accelerator */}
+      <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-[#13161D] p-2.5 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+            <Zap className="h-3.5 w-3.5 text-amber-500" />
+            <span>شتاب‌دهنده تایمرهای انتظار سایت</span>
+          </div>
+          {tools.timerSpeed > 1 && (
+            <span className="rounded-md bg-amber-100 dark:bg-amber-950/50 px-1.5 py-0.5 text-[10px] font-mono-code font-semibold text-amber-700 dark:text-amber-300">
+              {tools.timerSpeed}x سریع‌تر
+            </span>
+          )}
+        </div>
+        <div dir="ltr" className="grid grid-cols-4 gap-1.5">
+          {TIMER_SPEEDS.map((spd) => (
+            <button
+              key={spd}
+              type="button"
+              onClick={() => onUpdateTools({ timerSpeed: spd })}
+              className={`rounded-lg py-1 text-[11px] font-mono-code font-semibold transition-colors ${
+                tools.timerSpeed === spd
+                  ? 'bg-amber-600 text-white'
+                  : 'bg-white dark:bg-[#181B22] border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-amber-400'
+              }`}
+            >
+              {spd === 1 ? '1x عادی' : `${spd}x`}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* 7. Page Asset & Media Grabber */}
+      <button
+        type="button"
+        onClick={() => {
+          onClose();
+          onOpenAssetGrabber();
+        }}
+        className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#14171F] hover:border-indigo-400 dark:hover:border-indigo-600 p-2.5 text-right transition-all"
+      >
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400">
+            <FolderDown className="h-4 w-4" />
+          </div>
+          <div>
+            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+              استخراج عکس‌ها، PDFها، ویدیو و لینک‌ها
+            </div>
+            <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+              لیست و دانلود فایل‌های داخل صفحه (حتی قفل‌شده‌ها)
+            </div>
+          </div>
+        </div>
+      </button>
+
+      {/* 8. Fake Per-Tab Network Stutter */}
+      <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-[#13161D] p-2.5 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+            <WifiOff className="h-3.5 w-3.5 text-rose-500" />
+            <span>اینترنت کُند ساختگی (فقط همین تب)</span>
+          </div>
+          {tools.networkStutter !== 'off' && (
+            <span className="rounded-md bg-rose-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+              فعال
+            </span>
+          )}
+        </div>
+        <div className="grid grid-cols-4 gap-1">
+          {NETWORK_MODES.map((m) => {
+            const active = tools.networkStutter === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => onUpdateTools({ networkStutter: m.id })}
+                className={`rounded-lg px-1 py-1.5 text-center transition-colors ${
+                  active
+                    ? m.id === 'off'
+                      ? 'bg-slate-800 dark:bg-slate-100 text-white dark:text-slate-900'
+                      : 'bg-rose-600 text-white'
+                    : 'bg-white dark:bg-[#181B22] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-rose-400'
+                }`}
+              >
+                <div className="text-[11px] font-semibold">{m.label}</div>
+                <div
+                  className={`text-[9.5px] ${
+                    active ? 'opacity-85' : 'text-slate-400'
+                  }`}
+                >
+                  {m.sub}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+        <p className="text-[10px] leading-relaxed text-slate-400">
+          ترافیک شبکه، تماس و وضعیت آنلاین فقط برای این تب کند یا قطع می‌شود؛ بقیه تب‌ها با سرعت کامل کار می‌کنند.
+        </p>
+      </div>
+    </div>
+  );
+}

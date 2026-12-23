@@ -1,0 +1,517 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import {
+  resolveNavigationInput,
+  extractChromeStoreId,
+  normalizeDomain,
+  formatBytes,
+  formatTimerSeconds,
+  selectTabWithSplitGuard,
+  appendTabHistory,
+  validateCustomBlockedDomain,
+  parseSepanjSearchUrl,
+  DEFAULT_EXTENSIONS,
+} from './browserEngine';
+import {
+  DEFAULT_TOOLBAR_LAYOUT,
+  TOOLBAR_WIDGET_CATALOG,
+  sanitizeToolbarLayout,
+  getAvailableWidgets,
+  moveToolbarWidget,
+} from './toolbarWidgets';
+import {
+  SEPANJ_STORE_APPS,
+  filterSepanjStoreApps,
+  createExtensionFromStoreApp,
+} from './sepanjStoreCatalog';
+import {
+  BROWSER_HELP_TOPICS,
+  filterBrowserHelpTopics,
+} from './browserHelpGuide';
+import { CAMERA_POLICY_META } from './mediaProcessor';
+import {
+  computeSignatureDiffPercent,
+  normalizeSlideCropRect,
+} from './slideSnapper';
+import {
+  BROWSER_PDF_CREDIT_TEXT,
+  buildSlidesPrintableHtml,
+  detectReadingDirection,
+  escapeHtmlText,
+  isSafeArticleImageUrl,
+  resolvePdfFooterParts,
+} from './cleanReader';
+import {
+  analyzeArabicWord,
+  analyzeArabicExamText,
+  buildVerbConjugationTable,
+  normalizeArabicText,
+} from './arabicExamAnalyzer';
+import type { PrivacySettings } from '../types/browser';
+
+const defaultPrivacy: PrivacySettings = {
+  httpsOnly: true,
+  adAndTrackerBlocking: true,
+  webrtcIpProtection: true,
+  safeSearch: true,
+  clearDataOnExit: false,
+  customBlockedDomains: ['example-blocked.ir'],
+};
+
+test('blocks dangerous protocols like file:// and cmd://', () => {
+  const fileRes = resolveNavigationInput('file:///etc/passwd', defaultPrivacy);
+  assert.equal(fileRes.status, 'blocked-protocol');
+  assert.equal(fileRes.matchedRule, 'file:');
+
+  const cmdRes = resolveNavigationInput('cmd://calc.exe', defaultPrivacy);
+  assert.equal(cmdRes.status, 'blocked-protocol');
+  assert.equal(cmdRes.matchedRule, 'cmd:');
+});
+
+test('upgrades HTTP URLs to HTTPS when HTTPS-Only mode is enabled', () => {
+  const res = resolveNavigationInput('http://ganjoor.net/khayyam', defaultPrivacy);
+  assert.equal(res.status, 'ok');
+  assert.equal(res.url, 'https://ganjoor.net/khayyam');
+  assert.equal(res.upgradedHttps, true);
+});
+
+test('blocks default ad/tracker domains and user custom blocked domains', () => {
+  const adRes = resolveNavigationInput('https://sub.doubleclick.net/pixel', defaultPrivacy);
+  assert.equal(adRes.status, 'blocked-domain');
+  assert.equal(adRes.matchedRule, 'doubleclick.net');
+
+  const customRes = resolveNavigationInput('https://www.example-blocked.ir/home', defaultPrivacy);
+  assert.equal(customRes.status, 'blocked-domain');
+  assert.equal(customRes.matchedRule, 'example-blocked.ir');
+});
+
+test('routes plain keyword queries to built-in SafeSearch page and enforces SafeSearch on Google/Bing URLs', () => {
+  const searchRes = resolveNavigationInput('خیام نیشابوری', defaultPrivacy);
+  assert.equal(searchRes.status, 'ok');
+  assert.ok(searchRes.url.startsWith('sepanj://search?'));
+  assert.equal(searchRes.safeSearchApplied, true);
+  const parsed = parseSepanjSearchUrl(searchRes.url);
+  assert.equal(parsed.query, 'خیام نیشابوری');
+  assert.equal(parsed.safeSearch, true);
+
+  const googleRes = resolveNavigationInput('https://www.google.com/search?q=electron', defaultPrivacy);
+  assert.equal(googleRes.status, 'ok');
+  assert.ok(googleRes.url.includes('safe=active'));
+  assert.equal(googleRes.safeSearchApplied, true);
+});
+
+test('extracts Chrome Web Store extension IDs from URLs and raw IDs', () => {
+  const url =
+    'https://chromewebstore.google.com/detail/ublock-origin/cjpalhdlnbpafiamejdnhcphjbkeiagm';
+  assert.equal(extractChromeStoreId(url), 'cjpalhdlnbpafiamejdnhcphjbkeiagm');
+  assert.equal(extractChromeStoreId('invalid-id'), null);
+});
+
+test('does not include VeePN in default extensions', () => {
+  assert.equal(
+    DEFAULT_EXTENSIONS.some((e) => /veepn/i.test(e.name) || e.id === 'majdfhpaihoncoakbjgbdhglocklcgno'),
+    false
+  );
+});
+
+test('formats domains, bytes, and focus timer values accurately', () => {
+  assert.equal(normalizeDomain('https://www.Example.COM/path'), 'example.com');
+  assert.equal(formatBytes(1536), '1.5 KB');
+  assert.equal(formatTimerSeconds(125), '02:05');
+});
+
+test('swaps split panes cleanly when selecting the secondary split tab and never duplicates panes', () => {
+  const swapped = selectTabWithSplitGuard('tab-a', 'tab-b', 'tab-b');
+  assert.equal(swapped.activeTabId, 'tab-b');
+  assert.equal(swapped.splitTabId, 'tab-a');
+
+  const normal = selectTabWithSplitGuard('tab-a', 'tab-b', 'tab-c');
+  assert.equal(normal.activeTabId, 'tab-c');
+  assert.equal(normal.splitTabId, 'tab-b');
+});
+
+test('deduplicates consecutive identical URLs in tab history', () => {
+  const same = appendTabHistory(['sepanj://newtab', 'sepanj://article'], 1, 'sepanj://article');
+  assert.deepEqual(same.history, ['sepanj://newtab', 'sepanj://article']);
+  assert.equal(same.historyIndex, 1);
+
+  const next = appendTabHistory(['sepanj://newtab', 'sepanj://article'], 1, 'sepanj://media-lab');
+  assert.deepEqual(next.history, ['sepanj://newtab', 'sepanj://article', 'sepanj://media-lab']);
+  assert.equal(next.historyIndex, 2);
+});
+
+test('validates custom blocked domains against empty, invalid, and duplicate inputs', () => {
+  assert.equal(validateCustomBlockedDomain('', []).ok, false);
+  assert.equal(validateCustomBlockedDomain('not a domain', []).ok, false);
+  assert.equal(validateCustomBlockedDomain('example.com', ['example.com']).ok, false);
+  const valid = validateCustomBlockedDomain('https://www.Tracker.IR/ads', []);
+  assert.equal(valid.ok, true);
+  if (valid.ok) assert.equal(valid.domain, 'tracker.ir');
+});
+
+test('parses multi-label, numeric, single-char subdomain, query, and localhost URLs reliably', () => {
+  const mobileWiki = resolveNavigationInput('en.m.wikipedia.org/wiki/Omar_Khayyam', defaultPrivacy);
+  assert.equal(mobileWiki.status, 'ok');
+  assert.equal(mobileWiki.url, 'https://en.m.wikipedia.org/wiki/Omar_Khayyam');
+
+  const s3 = resolveNavigationInput('s3.amazonaws.com/bucket', defaultPrivacy);
+  assert.equal(s3.status, 'ok');
+  assert.equal(s3.url, 'https://s3.amazonaws.com/bucket');
+
+  const local = resolveNavigationInput('localhost:3000/test', defaultPrivacy);
+  assert.equal(local.status, 'ok');
+  assert.equal(local.url, 'http://localhost:3000/test');
+
+  const ddgAsset = resolveNavigationInput('https://duckduckgo.com/assets/logo.svg', defaultPrivacy);
+  assert.equal(ddgAsset.status, 'ok');
+  assert.equal(ddgAsset.url, 'https://duckduckgo.com/assets/logo.svg');
+  assert.equal(ddgAsset.safeSearchApplied, false);
+});
+
+test('routes plain queries directly to Google Search in Electron mode and allows normal sites with Chrome defaults', () => {
+  const chromeEverydayPrivacy: PrivacySettings = {
+    httpsOnly: false,
+    adAndTrackerBlocking: false,
+    webrtcIpProtection: false,
+    safeSearch: false,
+    clearDataOnExit: false,
+    customBlockedDomains: ['my-custom-block.ir'],
+  };
+
+  const googleSearch = resolveNavigationInput('آموزش پایتون', chromeEverydayPrivacy, {
+    useGoogleSearch: true,
+  });
+  assert.equal(googleSearch.status, 'ok');
+  assert.equal(
+    googleSearch.url,
+    `https://www.google.com/search?q=${encodeURIComponent('آموزش پایتون')}`
+  );
+
+  // Everyday sites (including analytics/ad domains) are not blocked when tracker blocker is off
+  const analyticsUrl = resolveNavigationInput(
+    'https://www.googletagmanager.com/gtm.js',
+    chromeEverydayPrivacy
+  );
+  assert.equal(analyticsUrl.status, 'ok');
+
+  // Explicit HTTP stays HTTP when httpsOnly is off
+  const httpSite = resolveNavigationInput('http://example.com/page', chromeEverydayPrivacy);
+  assert.equal(httpSite.status, 'ok');
+  assert.equal(httpSite.url, 'http://example.com/page');
+
+  // User custom blocked domains are still respected
+  const customBlocked = resolveNavigationInput('https://my-custom-block.ir', chromeEverydayPrivacy);
+  assert.equal(customBlocked.status, 'blocked-domain');
+});
+
+test('manages customizable toolbar and sidebar widget layout cleanly without duplicates', () => {
+  // Default top bar should stay uncluttered and compact
+  assert.ok(DEFAULT_TOOLBAR_LAYOUT.topBar.length <= 5);
+  assert.ok(DEFAULT_TOOLBAR_LAYOUT.topBar.includes('camera'));
+  assert.ok(DEFAULT_TOOLBAR_LAYOUT.topBar.includes('mic'));
+  assert.ok(DEFAULT_TOOLBAR_LAYOUT.topBar.includes('screen-record'));
+  assert.ok(DEFAULT_TOOLBAR_LAYOUT.sidebar.includes('extensions'));
+  assert.ok(TOOLBAR_WIDGET_CATALOG.some((w) => w.id === 'screen-record'));
+  assert.ok(TOOLBAR_WIDGET_CATALOG.some((w) => w.id === 'screenshot'));
+  assert.ok(TOOLBAR_WIDGET_CATALOG.some((w) => w.id === 'unlock-copy'));
+  assert.ok(TOOLBAR_WIDGET_CATALOG.some((w) => w.id === 'element-zapper'));
+  assert.ok(TOOLBAR_WIDGET_CATALOG.some((w) => w.id === 'video-booster'));
+  assert.ok(TOOLBAR_WIDGET_CATALOG.some((w) => w.id === 'timer-boost'));
+  assert.ok(TOOLBAR_WIDGET_CATALOG.some((w) => w.id === 'asset-grabber'));
+  assert.ok(TOOLBAR_WIDGET_CATALOG.some((w) => w.id === 'network-stutter'));
+  assert.ok(TOOLBAR_WIDGET_CATALOG.some((w) => w.id === 'volume-boost'));
+  assert.ok(TOOLBAR_WIDGET_CATALOG.some((w) => w.id === 'voice-clarity'));
+  assert.ok(TOOLBAR_WIDGET_CATALOG.some((w) => w.id === 'clean-reader'));
+  assert.ok(TOOLBAR_WIDGET_CATALOG.some((w) => w.id === 'slide-snapper'));
+
+  // Sanitization strips invalid IDs and deduplicates widgets across both zones
+  const sanitized = sanitizeToolbarLayout({
+    topBar: ['camera', 'camera', 'not-a-widget' as never, 'mic'],
+    sidebar: ['mic', 'bookmarks', 'bookmarks'],
+  });
+  assert.deepEqual(sanitized.topBar, ['camera', 'mic']);
+  assert.deepEqual(sanitized.sidebar, ['bookmarks']);
+
+  // Available widgets excludes placed items and keeps catalog complete
+  const available = getAvailableWidgets(sanitized);
+  assert.equal(
+    available.length + sanitized.topBar.length + sanitized.sidebar.length,
+    TOOLBAR_WIDGET_CATALOG.length
+  );
+  assert.equal(
+    available.some((id) => id === 'camera' || id === 'mic' || id === 'bookmarks'),
+    false
+  );
+
+  // Dragging a widget from available -> topBar at index 1
+  const afterAdd = moveToolbarWidget(sanitized, 'zen-mode', 'topBar', 1);
+  assert.deepEqual(afterAdd.topBar, ['camera', 'zen-mode', 'mic']);
+  assert.deepEqual(afterAdd.sidebar, ['bookmarks']);
+
+  // Dragging a widget from topBar -> sidebar at index 0
+  const afterTransfer = moveToolbarWidget(afterAdd, 'mic', 'sidebar', 0);
+  assert.deepEqual(afterTransfer.topBar, ['camera', 'zen-mode']);
+  assert.deepEqual(afterTransfer.sidebar, ['mic', 'bookmarks']);
+
+  // Removing a widget back to available tray
+  const afterRemove = moveToolbarWidget(afterTransfer, 'zen-mode', 'available');
+  assert.deepEqual(afterRemove.topBar, ['camera']);
+  assert.ok(getAvailableWidgets(afterRemove).includes('zen-mode'));
+});
+
+test('provides 30+ Sepanj Web Store apps with educational, 3D games, and searchable browser help guide', () => {
+  assert.ok(SEPANJ_STORE_APPS.length >= 30);
+
+  // Educational & 3D categories are well populated
+  const edu = filterSepanjStoreApps('', 'education');
+  const games3d = filterSepanjStoreApps('', 'games-3d');
+  assert.ok(edu.length >= 12);
+  assert.ok(games3d.length >= 5);
+
+  // Search finds Periodic Table in Persian and English
+  const periodicResults = filterSepanjStoreApps('جدول تناوبی', 'all');
+  assert.ok(periodicResults.some((a) => a.id === 'periodic-table'));
+
+  // Converting a store app into an installed ExtensionItem preserves storeAppId & source
+  const ext = createExtensionFromStoreApp(periodicResults[0]);
+  assert.equal(ext.source, 'sepanj-store');
+  assert.equal(ext.storeAppId, periodicResults[0].id);
+
+  // Searchable help guide covers camera, data saver, screen record, power tools, web store, and drag-and-drop
+  assert.ok(BROWSER_HELP_TOPICS.length >= 10);
+  assert.ok(filterBrowserHelpTopics('دوربین', 'all').length >= 1);
+  assert.ok(filterBrowserHelpTopics('مصرف اینترنت', 'all').length >= 1);
+  assert.ok(filterBrowserHelpTopics('ضبط صفحه', 'all').length >= 1);
+  assert.ok(filterBrowserHelpTopics('آزادسازی کپی', 'all').length >= 1);
+  assert.ok(filterBrowserHelpTopics('اینترنت کُند ساختگی', 'all').length >= 1);
+  assert.ok(filterBrowserHelpTopics('جدول تناوبی', 'all').length >= 1);
+  assert.ok(filterBrowserHelpTopics('Drag', 'all').length >= 1);
+});
+
+test('enforces Internet Data Saver rules accurately in Electron privacy-blocker', () => {
+  const require = createRequire(import.meta.url);
+  const { evaluateNetworkRequest } = require('../../electron/privacy-blocker.js') as {
+    evaluateNetworkRequest: (
+      rawUrl: string,
+      config: Record<string, unknown>,
+      resourceType?: string
+    ) => { action: string; reason?: string; rule?: string; savedKb?: number };
+  };
+
+  const baseConfig = {
+    httpsOnly: false,
+    adAndTrackerBlocking: false,
+    safeSearch: false,
+    customBlockedDomains: [],
+    dataSaverEnabled: false,
+    dataSaverBlockWebFonts: true,
+    dataSaverBlockImages: false,
+  };
+
+  // When Data Saver is OFF, fonts, images, and pings are allowed
+  assert.equal(
+    evaluateNetworkRequest('https://fonts.gstatic.com/s/vazirmatn.woff2', baseConfig, 'font').action,
+    'allow'
+  );
+  assert.equal(
+    evaluateNetworkRequest('https://cdn.example.com/photo.jpg', baseConfig, 'image').action,
+    'allow'
+  );
+  assert.equal(
+    evaluateNetworkRequest('https://example.com/beacon', baseConfig, 'ping').action,
+    'allow'
+  );
+
+  // When Data Saver is ON (default options: web fonts & trackers & pings blocked, images allowed)
+  const saverOn = { ...baseConfig, dataSaverEnabled: true };
+  const fontRes = evaluateNetworkRequest('https://fonts.gstatic.com/s/vazirmatn.woff2', saverOn, 'font');
+  assert.equal(fontRes.action, 'block');
+  assert.equal(fontRes.reason, 'data-saver');
+  assert.equal(fontRes.rule, 'web-font');
+  assert.ok((fontRes.savedKb ?? 0) > 0);
+
+  const pingRes = evaluateNetworkRequest('https://example.com/beacon', saverOn, 'ping');
+  assert.equal(pingRes.action, 'block');
+  assert.equal(pingRes.reason, 'data-saver');
+  assert.equal(pingRes.rule, 'telemetry-ping');
+
+  const trackerRes = evaluateNetworkRequest('https://www.google-analytics.com/collect', saverOn, 'xhr');
+  assert.equal(trackerRes.action, 'block');
+  assert.equal(trackerRes.reason, 'data-saver');
+  assert.equal(trackerRes.rule, 'google-analytics.com');
+
+  // Images stay allowed unless dataSaverBlockImages is enabled
+  assert.equal(
+    evaluateNetworkRequest('https://cdn.example.com/photo.jpg', saverOn, 'image').action,
+    'allow'
+  );
+
+  // When dataSaverBlockImages is enabled, heavy images are blocked but favicons pass through
+  const blockImgs = { ...saverOn, dataSaverBlockImages: true, dataSaverBlockWebFonts: false };
+  assert.equal(
+    evaluateNetworkRequest('https://fonts.gstatic.com/s/vazirmatn.woff2', blockImgs, 'font').action,
+    'allow'
+  );
+  const imgRes = evaluateNetworkRequest('https://cdn.example.com/photo.jpg', blockImgs, 'image');
+  assert.equal(imgRes.action, 'block');
+  assert.equal(imgRes.reason, 'data-saver');
+  assert.equal(imgRes.rule, 'heavy-image');
+
+  assert.equal(
+    evaluateNetworkRequest('https://example.com/favicon.ico', blockImgs, 'image').action,
+    'allow'
+  );
+});
+
+test('supports Webcam Freeze-Frame policy, Clean Reader helpers, and Slide-Snapper diff math', () => {
+  assert.equal(CAMERA_POLICY_META.freeze.label, 'فریز طبیعی (ثابت روی آخرین تصویر)');
+  assert.ok(filterBrowserHelpTopics('فریز طبیعی', 'all').length >= 1);
+  assert.ok(filterBrowserHelpTopics('شکارچی اسلاید', 'all').length >= 1);
+  assert.ok(filterBrowserHelpTopics('تقویت صدا', 'all').length >= 1);
+
+  assert.deepEqual(normalizeSlideCropRect(null), { x: 0, y: 0, w: 1, h: 1 });
+  assert.deepEqual(normalizeSlideCropRect({ x: -0.2, y: 0.5, w: 0.8, h: 0.8 }), {
+    x: 0,
+    y: 0.5,
+    w: 0.8,
+    h: 0.5,
+  });
+
+  const sigA = new Uint8Array([100, 100, 100, 100, 100, 100, 100, 100, 100, 100]);
+  const sigMinorNoise = new Uint8Array([105, 100, 96, 102, 100, 100, 100, 100, 100, 100]);
+  const sigNewSlide = new Uint8Array([100, 180, 100, 200, 100, 100, 100, 100, 100, 100]);
+  assert.equal(computeSignatureDiffPercent(null, sigA), 100);
+  assert.equal(computeSignatureDiffPercent(sigA, sigMinorNoise), 0);
+  assert.equal(computeSignatureDiffPercent(sigA, sigNewSlide), 20);
+
+  assert.equal(escapeHtmlText('<script>"x"</script>'), '&lt;script&gt;&quot;x&quot;&lt;/script&gt;');
+  assert.equal(isSafeArticleImageUrl('https://cdn.example.com/a.png'), true);
+  assert.equal(isSafeArticleImageUrl('javascript:alert(1)'), false);
+  assert.equal(detectReadingDirection('سلام دنیا تست مقاله فارسی'), 'rtl');
+  assert.equal(detectReadingDirection('This is an English research article with paragraphs.'), 'ltr');
+
+  assert.equal(BROWSER_PDF_CREDIT_TEXT, 'تهیه شده توسط مرورگر سپنج');
+  assert.equal(
+    resolvePdfFooterParts({ includeBrowserCredit: true, customWatermark: 'کلاس فیزیک' }).combined,
+    'تهیه شده توسط مرورگر سپنج • کلاس فیزیک'
+  );
+  assert.equal(
+    resolvePdfFooterParts({ includeBrowserCredit: false, customWatermark: 'فقط واترمارک من' }).combined,
+    'فقط واترمارک من'
+  );
+
+  const sampleSlides = [
+    {
+      id: 's1',
+      index: 1,
+      dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+      width: 1280,
+      height: 720,
+      diffPercent: 100,
+      capturedAt: 1000,
+    },
+  ];
+  const htmlWithCredit = buildSlidesPrintableHtml('فیزیک', sampleSlides, {
+    includeBrowserCredit: true,
+    customWatermark: 'استاد رضایی <script>',
+  });
+  assert.ok(htmlWithCredit && htmlWithCredit.includes('تهیه شده توسط مرورگر سپنج'));
+  assert.ok(htmlWithCredit && htmlWithCredit.includes('استاد رضایی &lt;script&gt;'));
+  assert.ok(htmlWithCredit && htmlWithCredit.includes('.img-wrap { flex: 1; min-height: 0;'));
+
+  const htmlWithoutFooter = buildSlidesPrintableHtml('فیزیک', sampleSlides, {
+    includeBrowserCredit: false,
+    customWatermark: '',
+  });
+  assert.ok(htmlWithoutFooter && !htmlWithoutFooter.includes('تهیه شده توسط مرورگر سپنج'));
+  assert.ok(htmlWithoutFooter && !htmlWithoutFooter.includes('<div class="pdf-footer">'));
+});
+
+test('analyzes single Arabic verbs across sighahs, babs, voices, and Persian keyboard forms deterministically', () => {
+  // Single Mudari verb with Persian ی/ک characters: یکتبون
+  const yaktubun = analyzeArabicWord('یکتبون');
+  assert.equal(yaktubun.category, 'verb');
+  assert.equal(yaktubun.verb?.sighahNo, 3);
+  assert.equal(yaktubun.verb?.babId, 'mujarrad');
+  assert.equal(yaktubun.verb?.tense, 'mudari');
+  assert.ok(yaktubun.translationFa.includes('می‌نویسند'));
+  assert.equal(yaktubun.verb?.conjugationTable.length, 14);
+
+  // Bab Istifal Imperative (اِستَغفِروا -> صیغه 9 امر حاضر)
+  const istaghfiru = analyzeArabicWord('اِستَغفِروا');
+  assert.equal(istaghfiru.category, 'verb');
+  assert.equal(istaghfiru.verb?.babId, 'istifal');
+  assert.equal(istaghfiru.verb?.tense, 'amr');
+  assert.equal(istaghfiru.verb?.sighahNo, 9);
+  assert.ok(istaghfiru.translationFa.includes('آمرزش بخواهید'));
+
+  // Bab Tafaul (تَعَلَّموا -> نباید به اشتباه باب تفعیل مضارع شود)
+  const taallamu = analyzeArabicWord('تَعَلَّموا');
+  assert.equal(taallamu.category, 'verb');
+  assert.equal(taallamu.verb?.babId, 'tafaul');
+  assert.ok(taallamu.translationFa.includes('آموختند') || taallamu.translationFa.includes('بآموزید'));
+
+  // Passive Madi via Harakat (ضُرِبَ -> زده شد)
+  const duriba = analyzeArabicWord('ضُرِبَ');
+  assert.equal(duriba.category, 'verb');
+  assert.equal(duriba.verb?.voice, 'passive');
+  assert.equal(duriba.verb?.tense, 'madi');
+  assert.equal(duriba.verb?.sighahNo, 1);
+  assert.ok(duriba.translationFa.includes('زده شد'));
+
+  // Irregular / Weak verb + attached pronoun + future prefix (سَيَقولونَ / قُلْ / نَصَرَكُمْ)
+  const qul = analyzeArabicWord('قُلْ');
+  assert.equal(qul.category, 'verb');
+  assert.equal(qul.verb?.tense, 'amr');
+  assert.equal(qul.verb?.sighahNo, 7);
+  assert.equal(qul.translationFa, 'بگو');
+
+  const nasarakum = analyzeArabicWord('نَصَرَكُمْ');
+  assert.equal(nasarakum.category, 'verb');
+  assert.equal(nasarakum.attachedPronoun?.suffix, 'كم');
+  assert.ok(nasarakum.translationFa.includes('شما را') && nasarakum.translationFa.includes('یاری کرد'));
+
+  // Derived noun (مَدرَسَة) & dual/plural (المُجتَهِدینَ، فائِزونَ)
+  const madrasa = analyzeArabicWord('مَدرَسَة');
+  assert.equal(madrasa.category, 'noun');
+  assert.ok(madrasa.translationFa.includes('مدرسه'));
+
+  const faizun = analyzeArabicWord('فائِزونَ');
+  assert.equal(faizun.category, 'noun');
+  assert.equal(faizun.noun?.numberLabel, 'جمع مذکر سالم');
+  assert.ok(faizun.translationFa.includes('پیروز'));
+});
+
+test('detects Arabic exam sentence rules (لم، لن، لا ناهیه، قد، إنّ) and builds 14-row conjugation tables', () => {
+  // لم + مضارع => ماضی منفی
+  const lamRes = analyzeArabicExamText('لَم يَذهَبْ');
+  assert.equal(lamRes.mode, 'sentence');
+  assert.ok(lamRes.examTranslationFa.includes('نرفت'));
+  assert.ok(lamRes.sentenceRules.some((r) => r.title.includes('لَمْ')));
+
+  // لن + مضارع => آینده منفی مؤکد
+  const lanRes = analyzeArabicExamText('لَن نَنسى');
+  assert.ok(lanRes.examTranslationFa.includes('هرگز نخواهیم فراموش کرد'));
+  assert.ok(lanRes.sentenceRules.some((r) => r.title.includes('لَنْ')));
+
+  // لا ناهیه
+  const nahyRes = analyzeArabicExamText('لا تَذهَبوا');
+  assert.equal(nahyRes.words[1].verb?.tense, 'nahy');
+  assert.ok(nahyRes.examTranslationFa.includes('نروید'));
+  assert.ok(nahyRes.sentenceRules.some((r) => r.title.includes('ناهیه')));
+
+  // إنّ + اسم + خبر
+  const innaRes = analyzeArabicExamText('إِنَّ المُجتَهِدینَ فائِزونَ');
+  assert.ok(innaRes.sentenceRules.some((r) => r.title.includes('إِنَّ')));
+  assert.ok(innaRes.examTranslationFa.includes('همانا'));
+
+  // Normalize Persian/Arabic characters consistently
+  assert.equal(normalizeArabicText('مُؤْمِنٌ / فائِزَةٌ / يَكتُبُ'), 'مومن / فايزة / يكتب');
+
+  // 14-row conjugation table completeness
+  const table = buildVerbConjugationTable('علم', 'tafil');
+  assert.equal(table.length, 14);
+  assert.equal(table[0].sighahNo, 1);
+  assert.equal(table[13].sighahNo, 14);
+});

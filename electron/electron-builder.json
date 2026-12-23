@@ -1,0 +1,50 @@
+{
+  "appId": "com.sepanj.browser",
+  "productName": "Sepanj Browser",
+  "copyright": "طراحی و توسعه توسط KeyXerxes",
+  "directories": {
+    "output": "release",
+    "buildResources": "build"
+  },
+  "files": [
+    "dist/**/*",
+    "electron/package.json",
+    "electron/main.js",
+    "electron/preload-ui.cjs",
+    "electron/preload-guest.cjs",
+    "electron/ganjoor-service.js",
+    "electron/privacy-blocker.js",
+    "electron/crx-installer.js",
+    "!electron/compile.js",
+    "!electron/*.test.*"
+  ],
+  "asar": true,
+  "extraMetadata": {
+    "main": "electron/main.js"
+  },
+  "win": {
+    "target": [
+      {
+        "target": "nsis",
+        "arch": ["x64"]
+      },
+      {
+        "target": "portable",
+        "arch": ["x64"]
+      }
+    ],
+    "artifactName": "Sepanj-Browser-Setup-${version}-${arch}.${ext}",
+    "requestedExecutionLevel": "asInvoker"
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "مرورگر سپنج"
+  },
+  "portable": {
+    "artifactName": "Sepanj-Browser-Portable-${version}-${arch}.exe"
+  }
+}
