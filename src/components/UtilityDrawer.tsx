@@ -27,6 +27,7 @@ import {
   AlertCircle,
   AlertTriangle,
   HelpCircle,
+  Wifi,
 } from 'lucide-react';
 import {
   analyzeArabicExamText,
@@ -73,6 +74,8 @@ interface UtilityDrawerProps {
   onInstallExtensionFromCrxDialog?: () => Promise<{ ok: boolean; error?: string }>;
   onLoadUnpackedExtension?: () => Promise<{ ok: boolean; error?: string }>;
   onOpenSepanjStore?: (tab?: 'store' | 'dev-guide') => void;
+  nationalInternetMode?: boolean;
+  onOpenNationalSettings?: () => void;
   onNavigate: (url: string) => void;
   onClose: () => void;
 }
@@ -102,6 +105,8 @@ export function UtilityDrawer({
   onInstallExtensionFromCrxDialog,
   onLoadUnpackedExtension,
   onOpenSepanjStore,
+  nationalInternetMode = false,
+  onOpenNationalSettings,
   onNavigate,
   onClose,
 }: UtilityDrawerProps) {
@@ -189,6 +194,7 @@ export function UtilityDrawer({
           text: query,
           targetLang: resolvedTarget,
           sourceLang: resolvedSource,
+          nationalMode: Boolean(nationalInternetMode),
         }),
       });
       if (res.ok && reqSeq === translateSeqRef.current) {
@@ -241,6 +247,15 @@ export function UtilityDrawer({
   const handleInstallStoreExt = async (e: React.FormEvent) => {
     e.preventDefault();
     setExtError('');
+    if (nationalInternetMode) {
+      setExtError(
+        tr(
+          'در شرایط نت ملی نصب از Chrome Web Store غیرفعال است؛ از سپنج وب استور آفلاین یا فایل .crx استفاده کنید.',
+          'Chrome Web Store is disabled in National Internet Mode. Use Sepanj Web Store or local .crx files.'
+        )
+      );
+      return;
+    }
     const id = extractChromeStoreId(storeInput);
     if (!id) {
       setExtError(
@@ -560,6 +575,18 @@ export function UtilityDrawer({
               </div>
             </div>
 
+            {nationalInternetMode && (
+              <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/75 dark:bg-emerald-950/25 px-3 py-2 flex items-start gap-2 text-[11px] leading-relaxed text-emerald-900 dark:text-emerald-200">
+                <Wifi className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                <div>
+                  {tr(
+                    'شرایط نت ملی فعال است: مترجم به Google / MyMemory متصل نمی‌شود و فقط از واژه‌نامه آفلاین و تحلیل‌گر آفلاین عربی استفاده می‌کند.',
+                    'National Net Mode is active: translator runs offline using the built-in dictionary & Arabic analyzer only.'
+                  )}
+                </div>
+              </div>
+            )}
+
             {targetLang === 'ar-exam' && (
               <div dir="rtl" className="space-y-2 text-right">
                 <div className="rounded-xl border border-amber-300/90 dark:border-amber-700/70 bg-amber-50/90 dark:bg-amber-950/35 px-3 py-2.5 flex items-start gap-2">
@@ -708,14 +735,16 @@ export function UtilityDrawer({
                         <button
                           type="button"
                           onClick={() => handleTranslate(translateInput, 'ar-exam', 'ar')}
-                          disabled={translating}
+                          disabled={translating || nationalInternetMode}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#171A22] px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
                         >
                           <Languages className="h-3 w-3 text-indigo-500" />
                           <span>
-                            {translating
-                              ? 'در حال دریافت...'
-                              : 'ترجمه آنلاین جمله کامل (کمکی، بدون AI)'}
+                            {nationalInternetMode
+                              ? 'ترجمه آنلاین در شرایط نت ملی متوقف است (تحلیلگر آفلاین فعال)'
+                              : translating
+                                ? 'در حال دریافت...'
+                                : 'ترجمه آنلاین جمله کامل (کمکی، بدون AI)'}
                           </span>
                         </button>
                       </div>
@@ -1285,6 +1314,25 @@ export function UtilityDrawer({
                 <ChevronDown className="h-3.5 w-3.5 text-slate-400 transition-transform duration-200 group-open:rotate-180" />
               </summary>
               <div className="space-y-2.5 px-3 pb-3 pt-1 border-t border-slate-200/70 dark:border-slate-800">
+                {nationalInternetMode && (
+                  <div className="rounded-lg border border-amber-200/90 dark:border-amber-900/50 bg-amber-50/80 dark:bg-amber-950/30 p-2 text-[11px] leading-relaxed text-amber-900 dark:text-amber-200 flex items-start justify-between gap-2">
+                    <span>
+                      {tr(
+                        'در شرایط نت ملی نصب آنلاین از فروشگاه کروم متوقف است. ۳۲ ابزار سپنج وب استور و فایل‌های .crx کاملاً آفلاین کار می‌کنند.',
+                        'Chrome Web Store downloads are paused in National Net Mode. All 32 Sepanj Web Store apps and local .crx files work offline.'
+                      )}
+                    </span>
+                    {onOpenNationalSettings && (
+                      <button
+                        type="button"
+                        onClick={onOpenNationalSettings}
+                        className="shrink-0 underline font-medium text-amber-800 dark:text-amber-300"
+                      >
+                        {tr('تنظیمات', 'Settings')}
+                      </button>
+                    )}
+                  </div>
+                )}
                 <form onSubmit={handleInstallStoreExt} className="space-y-1.5">
                   <div className="flex gap-1.5">
                     <input
@@ -1293,12 +1341,12 @@ export function UtilityDrawer({
                       onChange={(e) => setStoreInput(e.target.value)}
                       placeholder={tr('لینک یا شناسه Chrome Web Store...', 'Chrome Web Store URL or ID...')}
                       dir="ltr"
-                      disabled={extInstalling}
+                      disabled={extInstalling || nationalInternetMode}
                       className="min-w-0 flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#171A22] px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none disabled:opacity-60"
                     />
                     <button
                       type="submit"
-                      disabled={extInstalling}
+                      disabled={extInstalling || nationalInternetMode}
                       aria-label={tr('نصب افزونه از فروشگاه کروم', 'Install extension from Chrome Web Store')}
                       className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-60"
                     >

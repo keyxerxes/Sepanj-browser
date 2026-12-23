@@ -408,6 +408,8 @@ export function BrowserViewport({
           onSetCustomWallpaper={onSetCustomWallpaper}
           onNavigate={(input) => onNavigate(tab.id, input)}
           safeSearch={privacy.safeSearch}
+          nationalInternetMode={Boolean(privacy.nationalInternetMode)}
+          nationalSearchEngine={privacy.nationalSearchEngine || 'zarebin'}
           onOpenHelp={onOpenHelp}
           onOpenStore={onOpenStore}
         />
@@ -446,6 +448,7 @@ export function BrowserViewport({
         <SearchResultsPage
           query={parsed.query}
           safeSearch={privacy.safeSearch}
+          nationalInternetMode={Boolean(privacy.nationalInternetMode || parsed.national)}
           reloadNonce={reloadNonce}
           onSearch={(nextQuery) => onNavigate(tab.id, nextQuery)}
           onNavigateUrl={(targetUrl) => onNavigate(tab.id, targetUrl)}

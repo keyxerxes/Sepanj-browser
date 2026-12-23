@@ -646,18 +646,23 @@ interface SearchApiResultItem {
 interface SearchApiResponse {
   query: string;
   safeSearch: boolean;
+  nationalMode?: boolean;
   instantAnswer: { title: string; summary: string; url: string } | null;
   results: SearchApiResultItem[];
   externalEngines: {
-    duckduckgo: string;
-    google: string;
-    bing: string;
+    duckduckgo?: string;
+    google?: string;
+    bing?: string;
+    zarebin?: string;
+    parsijoo?: string;
+    gerdoo?: string;
   };
 }
 
 interface SearchResultsPageProps {
   query: string;
   safeSearch: boolean;
+  nationalInternetMode?: boolean;
   reloadNonce?: number;
   onSearch: (nextQuery: string) => void;
   onNavigateUrl: (url: string) => void;
@@ -666,6 +671,7 @@ interface SearchResultsPageProps {
 export function SearchResultsPage({
   query,
   safeSearch,
+  nationalInternetMode = false,
   reloadNonce = 0,
   onSearch,
   onNavigateUrl,
@@ -690,7 +696,8 @@ export function SearchResultsPage({
     setLoading(true);
     setError('');
 
-    fetch(`/api/search?q=${encodeURIComponent(query)}&safe=${safeSearch ? '1' : '0'}`)
+    const nationalFlag = nationalInternetMode ? '&national=1' : '';
+    fetch(`/api/search?q=${encodeURIComponent(query)}&safe=${safeSearch ? '1' : '0'}${nationalFlag}`)
       .then(async (res) => {
         if (!res.ok) throw new Error('search_failed');
         return (await res.json()) as SearchApiResponse;
@@ -701,10 +708,15 @@ export function SearchResultsPage({
       .catch(() => {
         if (!cancelled) {
           setError(
-            tr(
-              'دریافت نتایج جستجو با خطا مواجه شد. اتصال اینترنت را بررسی کنید.',
-              'Failed to load search results. Please check your internet connection.'
-            )
+            nationalInternetMode
+              ? tr(
+                  'دریافت نتایج بومی با خطا مواجه شد. می‌توانید مستقیماً آدرس zarebin.ir یا parsijoo.ir را باز کنید.',
+                  'Failed to load domestic search directory. Open zarebin.ir or parsijoo.ir directly.'
+                )
+              : tr(
+                  'دریافت نتایج جستجو با خطا مواجه شد. اتصال اینترنت را بررسی کنید.',
+                  'Failed to load search results. Please check your internet connection.'
+                )
           );
         }
       })
@@ -715,7 +727,7 @@ export function SearchResultsPage({
     return () => {
       cancelled = true;
     };
-  }, [query, safeSearch, reloadNonce, retryTick, tr]);
+  }, [query, safeSearch, nationalInternetMode, reloadNonce, retryTick, tr]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -723,6 +735,8 @@ export function SearchResultsPage({
     if (!cleaned) return;
     onSearch(cleaned);
   };
+
+  const isNationalActive = Boolean(nationalInternetMode || data?.nationalMode);
 
   return (
     <div dir={dir} className="h-full overflow-y-auto bg-[#F8F9FB] dark:bg-[#111318] p-6 sm:p-10">
@@ -736,7 +750,11 @@ export function SearchResultsPage({
                 type="text"
                 value={inputValue}
                 onChange={(e) => setInputValue(e.target.value)}
-                placeholder={tr('جستجو در وب...', 'Search the web...')}
+                placeholder={
+                  isNationalActive
+                    ? tr('جستجوی بومی در شبکه ملی اطلاعات...', 'Search domestic & offline directory...')
+                    : tr('جستجو در وب...', 'Search the web...')
+                }
                 aria-label={tr('جستجوی مجدد در وب', 'Search the web')}
                 dir="auto"
                 className="min-w-0 flex-1 bg-transparent text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
@@ -754,9 +772,14 @@ export function SearchResultsPage({
             <div className="flex items-center gap-2">
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
               <span>
-                {safeSearch
-                  ? tr('جستجوی ایمن (SafeSearch) فعال است', 'SafeSearch is enabled')
-                  : tr('فیلتر SafeSearch غیرفعال است', 'SafeSearch is off')}
+                {isNationalActive
+                  ? tr(
+                      'حالت نت ملی فعال است (بدون اتصال به جستجوگرهای خارجی)',
+                      'National Internet Mode active (no foreign search engines)'
+                    )
+                  : safeSearch
+                    ? tr('جستجوی ایمن (SafeSearch) فعال است', 'SafeSearch is enabled')
+                    : tr('فیلتر SafeSearch غیرفعال است', 'SafeSearch is off')}
               </span>
               {data && !loading && (
                 <>
@@ -768,31 +791,72 @@ export function SearchResultsPage({
 
             {data?.externalEngines && (
               <div className="flex items-center gap-3 text-[11px]">
-                <span>{tr('جستجو در موتور خارجی:', 'Search externally:')}</span>
-                <a
-                  href={data.externalEngines.duckduckgo}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-indigo-600 dark:text-indigo-400 hover:underline"
-                >
-                  DuckDuckGo
-                </a>
-                <a
-                  href={data.externalEngines.google}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-indigo-600 dark:text-indigo-400 hover:underline"
-                >
-                  Google
-                </a>
-                <a
-                  href={data.externalEngines.bing}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-indigo-600 dark:text-indigo-400 hover:underline"
-                >
-                  Bing
-                </a>
+                {isNationalActive ? (
+                  <>
+                    <span>{tr('جستجو در موتور بومی:', 'Domestic search:')}</span>
+                    {data.externalEngines.zarebin && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigateUrl(data.externalEngines.zarebin!)}
+                        className="text-indigo-600 dark:text-indigo-400 hover:underline font-medium"
+                      >
+                        {tr('ذره‌بین', 'Zarebin')}
+                      </button>
+                    )}
+                    {data.externalEngines.parsijoo && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigateUrl(data.externalEngines.parsijoo!)}
+                        className="text-indigo-600 dark:text-indigo-400 hover:underline font-medium"
+                      >
+                        {tr('پارسی‌جو', 'Parsijoo')}
+                      </button>
+                    )}
+                    {data.externalEngines.gerdoo && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigateUrl(data.externalEngines.gerdoo!)}
+                        className="text-indigo-600 dark:text-indigo-400 hover:underline font-medium"
+                      >
+                        {tr('گردو', 'Gerdoo')}
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <span>{tr('جستجو در موتور خارجی:', 'Search externally:')}</span>
+                    {data.externalEngines.duckduckgo && (
+                      <a
+                        href={data.externalEngines.duckduckgo}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-indigo-600 dark:text-indigo-400 hover:underline"
+                      >
+                        DuckDuckGo
+                      </a>
+                    )}
+                    {data.externalEngines.google && (
+                      <a
+                        href={data.externalEngines.google}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-indigo-600 dark:text-indigo-400 hover:underline"
+                      >
+                        Google
+                      </a>
+                    )}
+                    {data.externalEngines.bing && (
+                      <a
+                        href={data.externalEngines.bing}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-indigo-600 dark:text-indigo-400 hover:underline"
+                      >
+                        Bing
+                      </a>
+                    )}
+                  </>
+                )}
               </div>
             )}
           </div>

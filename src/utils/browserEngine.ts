@@ -6,6 +6,7 @@ import type {
   ExtensionItem,
   BookmarkItem,
   BrowserLanguage,
+  NationalSearchEngine,
 } from '../types/browser';
 
 export const WALLPAPER_OPTIONS: WallpaperOption[] = [
@@ -144,6 +145,80 @@ export const DEFAULT_BOOKMARKS: BookmarkItem[] = [
 ];
 
 export const DEFAULT_EXTENSIONS: ExtensionItem[] = [];
+
+export const NATIONAL_SEARCH_ENGINES: ReadonlyArray<{
+  id: NationalSearchEngine;
+  nameFa: string;
+  nameEn: string;
+  domain: string;
+  descFa: string;
+  descEn: string;
+}> = [
+  {
+    id: 'zarebin',
+    nameFa: 'ذره‌بین (پیشنهادی)',
+    nameEn: 'Zarebin (Recommended)',
+    domain: 'zarebin.ir',
+    descFa: 'جستجوگر بومی ایران با دسترسی کامل روی شبکه ملی اطلاعات',
+    descEn: 'Domestic Iranian web search engine accessible on National Internet',
+  },
+  {
+    id: 'parsijoo',
+    nameFa: 'پارسی‌جو',
+    nameEn: 'Parsijoo',
+    domain: 'parsijoo.ir',
+    descFa: 'موتور جستجوی فارسی بومی برای وب، خبر و تصویر',
+    descEn: 'Persian domestic search engine for web, news, and media',
+  },
+  {
+    id: 'gerdoo',
+    nameFa: 'گردو',
+    nameEn: 'Gerdoo',
+    domain: 'gerdoo.me',
+    descFa: 'جویشگر ایرانی سریع و سازگار با نت ملی',
+    descEn: 'Fast Iranian search engine compatible with National Internet',
+  },
+  {
+    id: 'local',
+    nameFa: 'جستجوی آفلاین سپنج',
+    nameEn: 'Sepanj Local Search',
+    domain: 'sepanj://search',
+    descFa: 'بدون هیچ اتصال خارجی — جستجوی داخلی همراه با میانبرهای بومی',
+    descEn: '100% local offline search & domestic directory with zero external requests',
+  },
+];
+
+export const NATIONAL_QUICK_LINKS: ReadonlyArray<{
+  labelFa: string;
+  labelEn: string;
+  url: string;
+  kind: 'search' | 'video' | 'map' | 'book';
+}> = [
+  { labelFa: 'ذره‌بین', labelEn: 'Zarebin', url: 'https://zarebin.ir', kind: 'search' },
+  { labelFa: 'پارسی‌جو', labelEn: 'Parsijoo', url: 'https://parsijoo.ir', kind: 'book' },
+  { labelFa: 'آپارات', labelEn: 'Aparat', url: 'https://www.aparat.com', kind: 'video' },
+  { labelFa: 'نقشه نشان', labelEn: 'Neshan Map', url: 'https://neshan.org', kind: 'map' },
+];
+
+export function buildNationalSearchUrl(
+  query: string,
+  engine: NationalSearchEngine = 'zarebin',
+  safeSearch = true
+): string {
+  const q = encodeURIComponent(query.trim());
+  const safeFlag = safeSearch ? '1' : '0';
+  switch (engine) {
+    case 'parsijoo':
+      return `https://parsijoo.ir/web?q=${q}`;
+    case 'gerdoo':
+      return `https://gerdoo.me/search?q=${q}`;
+    case 'local':
+      return `sepanj://search?q=${q}&safe=${safeFlag}&national=1`;
+    case 'zarebin':
+    default:
+      return `https://zarebin.ir/search?q=${q}`;
+  }
+}
 
 export function normalizeDomain(input: string): string {
   return input
@@ -529,6 +604,14 @@ export function resolveNavigationInput(
       targetUrl = `https://${trimmed}`;
     }
   } else {
+    if (privacy.nationalInternetMode) {
+      return {
+        status: 'ok',
+        url: buildNationalSearchUrl(trimmed, privacy.nationalSearchEngine || 'zarebin', privacy.safeSearch),
+        displayTitle: isEn ? `Search: ${trimmed}` : `جستجو: ${trimmed}`,
+        safeSearchApplied: privacy.safeSearch,
+      };
+    }
     if (options.useGoogleSearch) {
       const safeSuffix = privacy.safeSearch ? '&safe=active' : '';
       return {
@@ -552,6 +635,14 @@ export function resolveNavigationInput(
   try {
     parsed = new URL(targetUrl);
   } catch {
+    if (privacy.nationalInternetMode) {
+      return {
+        status: 'ok',
+        url: buildNationalSearchUrl(trimmed, privacy.nationalSearchEngine || 'zarebin', privacy.safeSearch),
+        displayTitle: isEn ? `Search: ${trimmed}` : `جستجو: ${trimmed}`,
+        safeSearchApplied: privacy.safeSearch,
+      };
+    }
     if (options.useGoogleSearch) {
       const safeSuffix = privacy.safeSearch ? '&safe=active' : '';
       return {
@@ -747,15 +838,20 @@ export function validateCustomBlockedDomain(
 }
 
 /**
- * Extracts query and safeSearch flag from an internal sepanj://search URL.
+ * Extracts query, safeSearch, and nationalMode flags from an internal sepanj://search URL.
  */
-export function parseSepanjSearchUrl(url: string): { query: string; safeSearch: boolean } {
+export function parseSepanjSearchUrl(url: string): {
+  query: string;
+  safeSearch: boolean;
+  national: boolean;
+} {
   const idx = url.indexOf('?');
-  if (idx === -1) return { query: '', safeSearch: true };
+  if (idx === -1) return { query: '', safeSearch: true, national: false };
   const params = new URLSearchParams(url.slice(idx + 1));
   const query = (params.get('q') || '').trim();
   const safeParam = params.get('safe');
   const safeSearch = safeParam !== '0' && safeParam !== 'false';
-  return { query, safeSearch };
+  const national = params.get('national') === '1' || params.get('national') === 'true';
+  return { query, safeSearch, national };
 }
 

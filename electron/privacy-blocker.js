@@ -34,6 +34,25 @@ const DEFAULT_BLOCKED_DOMAINS = [
   'bet365.com',
 ];
 
+const NATIONAL_EXTERNAL_BLOCKED_DOMAINS = [
+  'fonts.googleapis.com',
+  'fonts.gstatic.com',
+  'ajax.googleapis.com',
+  'apis.google.com',
+  'translate.googleapis.com',
+  'clients2.google.com',
+  'chromewebstore.google.com',
+  'api.mymemory.translated.net',
+  'api.duckduckgo.com',
+  'html.duckduckgo.com',
+  'cdnjs.cloudflare.com',
+  'cdn.jsdelivr.net',
+  'unpkg.com',
+  'api.github.com',
+  'platform.twitter.com',
+  'connect.facebook.net',
+];
+
 const DANGEROUS_PROTOCOLS = new Set([
   'cmd:',
   'powershell:',
@@ -207,6 +226,17 @@ function evaluateNetworkRequest(rawUrl, config = {}, resourceType = 'mainFrame',
     }
   }
 
+  // National Internet Mode (شرایط نت ملی): block foreign CDNs, trackers, and foreign Google/GitHub APIs
+  // immediately so domestic Iranian pages never hang for 30s waiting on unreachable external hosts.
+  if (Boolean(config.nationalInternetMode) && !isLocalOrPrivateHost(parsed.hostname)) {
+    const host = normalizeDomain(parsed.hostname);
+    for (const rule of [...NATIONAL_EXTERNAL_BLOCKED_DOMAINS, ...DEFAULT_BLOCKED_DOMAINS]) {
+      if (host === rule || host.endsWith(`.${rule}`)) {
+        return { action: 'block', reason: 'national-internet', rule };
+      }
+    }
+  }
+
   // Data Saver (بهینه‌سازی مصرف اینترنت): trim heavy background bandwidth without breaking core pages
   if (Boolean(config.dataSaverEnabled)) {
     const rt = String(resourceType || '').toLowerCase();
@@ -262,8 +292,25 @@ function evaluateNetworkRequest(rawUrl, config = {}, resourceType = 'mainFrame',
   return { action: 'allow' };
 }
 
+function getNationalSearchUrl(rawQuery, engine = 'zarebin', safeSearch = true) {
+  const q = encodeURIComponent(String(rawQuery || '').trim());
+  const safeFlag = safeSearch ? '1' : '0';
+  switch (engine) {
+    case 'parsijoo':
+      return `https://parsijoo.ir/web?q=${q}`;
+    case 'gerdoo':
+      return `https://gerdoo.me/search?q=${q}`;
+    case 'local':
+      return `sepanj://search?q=${q}&safe=${safeFlag}&national=1`;
+    case 'zarebin':
+    default:
+      return `https://zarebin.ir/search?q=${q}`;
+  }
+}
+
 module.exports = {
   DEFAULT_BLOCKED_DOMAINS,
+  NATIONAL_EXTERNAL_BLOCKED_DOMAINS,
   DANGEROUS_PROTOCOLS,
   normalizeDomain,
   isDangerousProtocol,
@@ -271,4 +318,5 @@ module.exports = {
   upgradeToHttpsIfNeeded,
   enforceSafeSearchUrl,
   evaluateNetworkRequest,
+  getNationalSearchUrl,
 };

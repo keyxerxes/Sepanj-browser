@@ -157,6 +157,8 @@ export interface WallpaperOption {
   tone: 'light' | 'dark';
 }
 
+export type NationalSearchEngine = 'zarebin' | 'parsijoo' | 'gerdoo' | 'local';
+
 export interface PrivacySettings {
   httpsOnly: boolean;
   adAndTrackerBlocking: boolean;
@@ -168,6 +170,8 @@ export interface PrivacySettings {
   dataSaverBlockImages?: boolean;
   dataSaverBlockWebFonts?: boolean;
   dataSaverBlockMediaAutoplay?: boolean;
+  nationalInternetMode?: boolean;
+  nationalSearchEngine?: NationalSearchEngine;
 }
 
 export interface PermissionPromptRequest {

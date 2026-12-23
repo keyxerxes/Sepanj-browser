@@ -8,9 +8,16 @@ import {
   Store,
   Upload,
   HelpCircle,
+  Wifi,
+  Film,
+  MapPin,
 } from 'lucide-react';
-import type { RubaiPoem, WallpaperOption } from '../types/browser';
-import { WALLPAPER_OPTIONS } from '../utils/browserEngine';
+import type { NationalSearchEngine, RubaiPoem, WallpaperOption } from '../types/browser';
+import {
+  NATIONAL_QUICK_LINKS,
+  NATIONAL_SEARCH_ENGINES,
+  WALLPAPER_OPTIONS,
+} from '../utils/browserEngine';
 import { useI18n } from '../i18n';
 import { getLocalizedWallpaperName } from '../i18n/dictionaries/catalog';
 
@@ -21,6 +28,8 @@ interface NewTabPageProps {
   onSetCustomWallpaper: (url: string) => void;
   onNavigate: (input: string) => void;
   safeSearch: boolean;
+  nationalInternetMode?: boolean;
+  nationalSearchEngine?: NationalSearchEngine;
   onOpenHelp?: () => void;
   onOpenStore?: () => void;
 }
@@ -49,6 +58,8 @@ export function NewTabPage({
   onSetCustomWallpaper,
   onNavigate,
   safeSearch,
+  nationalInternetMode = false,
+  nationalSearchEngine = 'zarebin',
   onOpenHelp,
   onOpenStore,
 }: NewTabPageProps) {
@@ -100,7 +111,9 @@ export function NewTabPage({
         }
       }
 
-      const res = await fetch('/api/ganjoor/random');
+      const res = await fetch(
+        nationalInternetMode ? '/api/ganjoor/random?national=1' : '/api/ganjoor/random'
+      );
       if (res.ok) {
         const poem = (await res.json()) as RubaiPoem;
         if (poem?.couplets?.length === 2) {
@@ -112,11 +125,14 @@ export function NewTabPage({
     } finally {
       setLoadingPoem(false);
     }
-  }, []);
+  }, [nationalInternetMode]);
 
   useEffect(() => {
     fetchNextRubai();
   }, [fetchNextRubai]);
+
+  const activeNationalEngineMeta =
+    NATIONAL_SEARCH_ENGINES.find((e) => e.id === nationalSearchEngine) || NATIONAL_SEARCH_ENGINES[0];
 
   const activeWallpaper: WallpaperOption =
     WALLPAPER_OPTIONS.find((w) => w.id === wallpaperId) || WALLPAPER_OPTIONS[0];
@@ -290,7 +306,7 @@ export function NewTabPage({
         </div>
 
         {/* Clean Central Search Bar */}
-        <form onSubmit={handleSubmit} className="w-full max-w-2xl">
+        <form onSubmit={handleSubmit} className="w-full max-w-2xl space-y-2">
           <div className="relative flex items-center rounded-2xl bg-white/92 dark:bg-[#181B22]/92 backdrop-blur-xl border border-slate-200/90 dark:border-slate-700/80 shadow-sm focus-within:border-indigo-500 focus-within:ring-4 focus-within:ring-indigo-500/10 transition-all">
             <Search className={`${isEn ? 'ml-3.5 sm:ml-4' : 'mr-3.5 sm:mr-4'} h-4 w-4 shrink-0 text-slate-400`} />
             <input
@@ -298,12 +314,17 @@ export function NewTabPage({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={
-                safeSearch
+                nationalInternetMode
                   ? tr(
-                      'جستجو با فیلتر امن SafeSearch یا وارد کردن آدرس وب‌سایت...',
-                      'Search with SafeSearch or enter a website address...'
+                      `جستجوی بومی در ${activeNationalEngineMeta.nameFa.replace(' (پیشنهادی)', '')} یا وارد کردن آدرس...`,
+                      `National Net search via ${activeNationalEngineMeta.nameEn.replace(' (Recommended)', '')} or enter URL...`
                     )
-                  : tr('جستجو یا وارد کردن آدرس وب‌سایت...', 'Search or enter a website address...')
+                  : safeSearch
+                    ? tr(
+                        'جستجو با فیلتر امن SafeSearch یا وارد کردن آدرس وب‌سایت...',
+                        'Search with SafeSearch or enter a website address...'
+                      )
+                    : tr('جستجو یا وارد کردن آدرس وب‌سایت...', 'Search or enter a website address...')
               }
               aria-label={tr('جستجو در وب یا وارد کردن آدرس', 'Search the web or enter URL')}
               className={`w-full bg-transparent py-3 sm:py-3.5 ${isEn ? 'pr-3 pl-2.5' : 'pl-3 pr-2.5'} text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none`}
@@ -315,6 +336,19 @@ export function NewTabPage({
               {tr('جستجو', 'Search')}
             </button>
           </div>
+          {nationalInternetMode && (
+            <div className="flex items-center justify-center">
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/90 dark:bg-emerald-950/55 px-2.5 py-1 text-[11px] font-medium text-emerald-800 dark:text-emerald-300 backdrop-blur-md">
+                <Wifi className="h-3 w-3 shrink-0" />
+                <span>
+                  {tr(
+                    `شرایط نت ملی فعال — موتور جستجو: ${activeNationalEngineMeta.nameFa.replace(' (پیشنهادی)', '')} (بدون وابستگی خارجی)`,
+                    `National Internet Mode Active — Engine: ${activeNationalEngineMeta.nameEn.replace(' (Recommended)', '')} (Zero external dependencies)`
+                  )}
+                </span>
+              </span>
+            </div>
+          )}
         </form>
 
         {/* Khayyam Rubaiyat Poetry Widget (Ganjoor API via Main Process / Server) */}
@@ -361,9 +395,24 @@ export function NewTabPage({
           </div>
         </section>
 
-        {/* Minimal Everyday Quick Shortcuts */}
+        {/* Minimal Everyday Quick Shortcuts (Switches cleanly to domestic Iranian sites in National Mode) */}
         <nav aria-label={tr('میانبرهای سریع', 'Quick shortcuts')} className="flex flex-wrap items-center justify-center gap-2">
-          {QUICK_LINKS.map((item) => {
+          {(nationalInternetMode
+            ? NATIONAL_QUICK_LINKS.map((item) => ({
+                labelFa: item.labelFa,
+                labelEn: item.labelEn,
+                url: item.url,
+                icon:
+                  item.kind === 'video'
+                    ? Film
+                    : item.kind === 'map'
+                      ? MapPin
+                      : item.kind === 'book'
+                        ? BookOpen
+                        : Search,
+              }))
+            : QUICK_LINKS
+          ).map((item) => {
             const Icon = item.icon;
             return (
               <button

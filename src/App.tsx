@@ -471,6 +471,8 @@ function buildInitialState(): BrowserPersistedState {
       dataSaverBlockImages: false,
       dataSaverBlockWebFonts: true,
       dataSaverBlockMediaAutoplay: true,
+      nationalInternetMode: false,
+      nationalSearchEngine: 'zarebin',
     },
     performance: { ...DEFAULT_PERFORMANCE_SETTINGS },
     bossMode: { ...DEFAULT_BOSS_MODE_SETTINGS },
@@ -575,7 +577,7 @@ export default function App() {
   const [passwordPrompt, setPasswordPrompt] = useState<PasswordPromptRequest | null>(null);
   const [updateState, setUpdateState] = useState<AppUpdateState>({
     status: 'idle',
-    currentVersion: '1.2.1',
+    currentVersion: '1.2.2',
     latestVersion: null,
     releaseNotes: '',
     isPortable: false,
@@ -3485,6 +3487,8 @@ export default function App() {
           setSepanjStoreTab(initialTab);
           setSepanjStoreOpen(true);
         }}
+        nationalInternetMode={Boolean(state.privacy.nationalInternetMode)}
+        onOpenNationalSettings={() => handleOpenSettingsTab('national')}
         onNavigate={(url) => handleNavigate(activeTab.id, url)}
         onClose={() => setActiveUtility(null)}
       />
@@ -4746,6 +4750,19 @@ export default function App() {
         isElectron={isElectron}
         updateState={updateState}
         onCheckForUpdates={() => {
+          if (state.privacy.nationalInternetMode) {
+            setUpdateState((prev) => ({
+              ...prev,
+              status: 'error',
+              manual: true,
+              errorMessage: tr(
+                'در حالت نت ملی، ارتباط با سرورهای خارجی از جمله گیت‌هاب متوقف شده است.',
+                'In National Net Mode, external update checks including GitHub are paused.'
+              ),
+              checkedAt: Date.now(),
+            }));
+            return;
+          }
           const bridge = getElectronBridge();
           if (bridge?.checkForUpdates) {
             bridge.checkForUpdates().catch(() => {});

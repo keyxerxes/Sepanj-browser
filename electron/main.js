@@ -34,7 +34,7 @@ const {
 } = require('electron');
 const { ElectronChromeExtensions } = require('electron-chrome-extensions');
 const { getRandomKhayyamRubai } = require('./ganjoor-service');
-const { evaluateNetworkRequest, isDangerousProtocol } = require('./privacy-blocker');
+const { evaluateNetworkRequest, isDangerousProtocol, getNationalSearchUrl } = require('./privacy-blocker');
 const {
   downloadCrxFromWebStore,
   installCrxBuffer,
@@ -341,6 +341,8 @@ let browserConfig = {
   dataSaverBlockImages: false,
   dataSaverBlockWebFonts: true,
   dataSaverBlockMediaAutoplay: true,
+  nationalInternetMode: false,
+  nationalSearchEngine: 'zarebin',
   forceDark: false,
   cameraMode: 'allow',
   micMode: 'allow',
@@ -572,13 +574,39 @@ function attachContextMenu(wc) {
         { type: 'separator' }
       );
     } else if (params.selectionText) {
+      const searchLabel = browserConfig.nationalInternetMode
+        ? browserConfig.nationalSearchEngine === 'parsijoo'
+          ? isEn
+            ? 'Search with Parsijoo'
+            : 'جستجو در پارسی‌جو'
+          : browserConfig.nationalSearchEngine === 'gerdoo'
+            ? isEn
+              ? 'Search with Gerdoo'
+              : 'جستجو در گردو'
+            : browserConfig.nationalSearchEngine === 'local'
+              ? isEn
+                ? 'Search Offline (Sepanj)'
+                : 'جستجوی آفلاین سپنج'
+              : isEn
+                ? 'Search with Zarebin'
+                : 'جستجو در ذره‌بین'
+        : isEn
+          ? 'Search Google'
+          : 'جستجو در گوگل';
       menuTemplate.push(
         { label: isEn ? 'Copy' : 'کپی (Copy)', role: 'copy' },
         {
-          label: isEn ? 'Search Google' : 'جستجو در گوگل',
+          label: searchLabel,
           click: () => {
-            const q = encodeURIComponent(params.selectionText.trim());
-            mainWindow?.webContents.send('tabs:external-open', `https://www.google.com/search?q=${q}`);
+            const rawSel = params.selectionText.trim();
+            const targetSearchUrl = browserConfig.nationalInternetMode
+              ? getNationalSearchUrl(
+                  rawSel,
+                  browserConfig.nationalSearchEngine || 'zarebin',
+                  Boolean(browserConfig.safeSearch)
+                )
+              : `https://www.google.com/search?q=${encodeURIComponent(rawSel)}`;
+            mainWindow?.webContents.send('tabs:external-open', targetSearchUrl);
           },
         },
         { type: 'separator' }
@@ -802,12 +830,13 @@ function configureBrowserSession() {
       return;
     }
 
-    // Fast path: when optional privacy & data-saver filters are off, block dangerous protocols and remote-to-file access
+    // Fast path: when optional privacy, data-saver & national filters are off, block dangerous protocols and remote-to-file access
     if (
       !browserConfig.adAndTrackerBlocking &&
       !browserConfig.httpsOnly &&
       !browserConfig.safeSearch &&
       !browserConfig.dataSaverEnabled &&
+      !browserConfig.nationalInternetMode &&
       (!browserConfig.customBlockedDomains || browserConfig.customBlockedDomains.length === 0)
     ) {
       if (isDangerousProtocol(details.url) || isRemoteFileAccessBlocked(details.url, details.referrer)) {
@@ -1123,6 +1152,8 @@ let persistentSettings = {
   disabledExtensions: [],
   hardwareAcceleration: true,
   language: 'fa',
+  nationalInternetMode: false,
+  nationalSearchEngine: 'zarebin',
 };
 
 function getPersistentSettingsPath() {
@@ -1140,12 +1171,21 @@ function loadPersistentSettings() {
     const raw = JSON.parse(fs.readFileSync(file, 'utf-8'));
     if (raw && typeof raw === 'object') {
       const savedLang = raw.language === 'en' ? 'en' : 'fa';
+      const validEngines = ['zarebin', 'parsijoo', 'gerdoo', 'local'];
+      const savedEngine = validEngines.includes(raw.nationalSearchEngine)
+        ? raw.nationalSearchEngine
+        : 'zarebin';
+      const savedNationalMode = raw.nationalInternetMode === true;
       persistentSettings = {
         disabledExtensions: Array.isArray(raw.disabledExtensions) ? raw.disabledExtensions : [],
         hardwareAcceleration: raw.hardwareAcceleration !== false,
         language: savedLang,
+        nationalInternetMode: savedNationalMode,
+        nationalSearchEngine: savedEngine,
       };
       browserLanguage = savedLang;
+      browserConfig.nationalInternetMode = savedNationalMode;
+      browserConfig.nationalSearchEngine = savedEngine;
     }
   } catch {}
 }
@@ -1389,6 +1429,15 @@ async function openExtensionPopupWindow(idOrRuntimeId) {
 
   // If VeePN or another Web Store extension wasn't downloaded yet (e.g. first launch offline), install now!
   if ((!record || !record.installed) && extractChromeExtensionId(idOrRuntimeId)) {
+    if (browserConfig.nationalInternetMode) {
+      return {
+        ok: false,
+        error:
+          browserLanguage === 'en'
+            ? 'Chrome Web Store is paused in National Internet Mode. Use Sepanj Web Store offline apps or .crx files.'
+            : 'در شرایط نت ملی دسترسی به Chrome Web Store متوقف است؛ از سپنج وب استور آفلاین یا فایل .crx استفاده کنید.',
+      };
+    }
     try {
       record = await installWebStoreExtensionById(idOrRuntimeId);
     } catch (err) {
@@ -1592,6 +1641,7 @@ const EN_TO_FA_FALLBACK = {
   security: 'امنیت',
   settings: 'تنظیمات',
   download: 'دانلود',
+  upload: 'آپلود',
   bookmark: 'بوکمارک',
   history: 'تاریخچه',
   focus: 'تمرکز',
@@ -1606,6 +1656,44 @@ const EN_TO_FA_FALLBACK = {
   poetry: 'شعر',
   khayyam: 'خیام',
   translate: 'ترجمه',
+  internet: 'اینترنت',
+  network: 'شبکه',
+  offline: 'آفلاین',
+  online: 'آنلاین',
+  book: 'کتاب',
+  study: 'مطالعه',
+  exam: 'امتحان',
+  class: 'کلاس',
+  slide: 'اسلاید',
+  teacher: 'استاد',
+  student: 'دانشجو',
+  science: 'علم',
+  physics: 'فیزیک',
+  math: 'ریاضی',
+  chemistry: 'شیمی',
+  biology: 'زیست‌شناسی',
+  computer: 'رایانه',
+  software: 'نرم‌افزار',
+  password: 'رمز عبور',
+  save: 'ذخیره',
+  open: 'باز کردن',
+  close: 'بستن',
+  file: 'فایل',
+  pdf: 'فایل پی‌دی‌اف',
+  video: 'ویدیو',
+  audio: 'صدا',
+  image: 'تصویر',
+  help: 'راهنما',
+  yes: 'بله',
+  no: 'خیر',
+  thank: 'ممنون',
+  thanks: 'سپاسگزارم',
+  good: 'خوب',
+  morning: 'صبح',
+  night: 'شب',
+  iran: 'ایران',
+  persian: 'فارسی',
+  national: 'ملی',
 };
 
 const FA_TO_EN_FALLBACK = {
@@ -1622,12 +1710,40 @@ const FA_TO_EN_FALLBACK = {
   'دوربین': 'Camera',
   'میکروفون': 'Microphone',
   'دانلود': 'Download',
+  'آپلود': 'Upload',
   'بوکمارک': 'Bookmark',
   'تاریخچه': 'History',
   'افزونه': 'Extension',
   'تاریک': 'Dark',
   'روشن': 'Light',
   'ترجمه': 'Translate',
+  'اینترنت': 'Internet',
+  'نت ملی': 'National Internet',
+  'شبکه': 'Network',
+  'آفلاین': 'Offline',
+  'آنلاین': 'Online',
+  'کتاب': 'Book',
+  'مطالعه': 'Study',
+  'امتحان': 'Exam',
+  'کلاس': 'Class',
+  'اسلاید': 'Slide',
+  'استاد': 'Teacher',
+  'دانشجو': 'Student',
+  'دانشگاه': 'University',
+  'ریاضی': 'Mathematics',
+  'فیزیک': 'Physics',
+  'شیمی': 'Chemistry',
+  'زیست': 'Biology',
+  'رمز عبور': 'Password',
+  'ذخیره': 'Save',
+  'باز کردن': 'Open',
+  'بستن': 'Close',
+  'فایل': 'File',
+  'ویدیو': 'Video',
+  'تصویر': 'Image',
+  'راهنما': 'Help',
+  'ایران': 'Iran',
+  'فارسی': 'Persian',
 };
 
 async function fetchWithNetTimeout(url, timeoutMs = 6500) {
@@ -1666,7 +1782,8 @@ async function translateTextViaElectronNet(rawText, targetLang, requestedSourceL
     return { translated: clean, sourceLang, targetLang: resolvedTarget, provider: 'local' };
   }
 
-  const online = typeof net.isOnline === 'function' ? net.isOnline() : true;
+  const nationalActive = Boolean(browserConfig.nationalInternetMode);
+  const online = !nationalActive && (typeof net.isOnline === 'function' ? net.isOnline() : true);
   if (online) {
     // 1. Primary: Google Translate lightweight endpoint via Electron net.fetch (CORS-free)
     try {
@@ -1719,11 +1836,12 @@ async function translateTextViaElectronNet(rawText, targetLang, requestedSourceL
     }
   }
 
-  // 3. Offline fallback dictionary
+  // 3. Offline fallback dictionary (also exclusive path when National Internet Mode is active)
+  const providerTag = nationalActive ? 'offline-national' : 'offline';
   const activeDict = resolvedTarget === 'fa' ? EN_TO_FA_FALLBACK : FA_TO_EN_FALLBACK;
   const exactHit = activeDict[clean.toLowerCase()] || activeDict[clean];
   if (exactHit) {
-    return { translated: exactHit, sourceLang, targetLang: resolvedTarget, provider: 'offline' };
+    return { translated: exactHit, sourceLang, targetLang: resolvedTarget, provider: providerTag };
   }
 
   const words = clean.split(/\s+/);
@@ -1736,18 +1854,21 @@ async function translateTextViaElectronNet(rawText, targetLang, requestedSourceL
       translated: words.map((w, idx) => mappedWords[idx] || w).join(' '),
       sourceLang,
       targetLang: resolvedTarget,
-      provider: 'offline',
+      provider: providerTag,
     };
   }
 
   return {
-    translated:
-      resolvedTarget === 'fa'
+    translated: nationalActive
+      ? resolvedTarget === 'fa'
+        ? `در حالت نت ملی، مترجم بدون اتصال به سرورهای خارجی و فقط با واژه‌نامه آفلاین داخلی کار می‌کند؛ معادل «${clean}» در واژه‌نامه آفلاین نبود.`
+        : `National Internet Mode blocks external translation servers; offline dictionary has no entry for "${clean}".`
+      : resolvedTarget === 'fa'
         ? `ترجمه آفلاین برای «${clean}» در دسترس نیست (اتصال اینترنت را بررسی کنید).`
         : `Offline translation for "${clean}" unavailable without internet access.`,
     sourceLang,
     targetLang: resolvedTarget,
-    provider: 'offline',
+    provider: providerTag,
   };
 }
 
@@ -1810,10 +1931,11 @@ function registerIpcHandlers() {
     }
   });
 
-  // Ganjoor Khayyam API via Main Process & Electron net.fetch (bypasses CORS; offline fallback only when offline/failed)
+  // Ganjoor Khayyam API via Main Process & Electron net.fetch (or built-in offline archive in National Internet Mode)
   ipcMain.handle('ganjoor:random-rubai', (event) => {
     if (!isMainUiSender(event)) return null;
     return getRandomKhayyamRubai({
+      nationalMode: Boolean(browserConfig.nationalInternetMode),
       fetchImpl: (...args) => net.fetch(...args),
       isOnline: typeof net.isOnline === 'function' ? () => net.isOnline() : undefined,
     });
@@ -2065,10 +2187,25 @@ function registerIpcHandlers() {
     return { ok: true };
   });
 
-  // Privacy, Data Saver, Spoofing & Force Dark
+  // Privacy, Data Saver, National Internet Mode, Spoofing & Force Dark
   ipcMain.handle('privacy:update', (event, config) => {
     if (!isMainUiSender(event)) return { ok: false };
     browserConfig = { ...browserConfig, ...config };
+    const nextNational = Boolean(browserConfig.nationalInternetMode);
+    const validEngines = ['zarebin', 'parsijoo', 'gerdoo', 'local'];
+    const nextEngine = validEngines.includes(browserConfig.nationalSearchEngine)
+      ? browserConfig.nationalSearchEngine
+      : 'zarebin';
+    browserConfig.nationalInternetMode = nextNational;
+    browserConfig.nationalSearchEngine = nextEngine;
+    if (
+      persistentSettings.nationalInternetMode !== nextNational ||
+      persistentSettings.nationalSearchEngine !== nextEngine
+    ) {
+      persistentSettings.nationalInternetMode = nextNational;
+      persistentSettings.nationalSearchEngine = nextEngine;
+      savePersistentSettings();
+    }
     broadcastGuestConfig();
     return { ok: true };
   });
@@ -2738,6 +2875,13 @@ function registerIpcHandlers() {
   // Chrome Extensions (Install from Store / CRX / Unpacked, Toggle, Remove, & Open Real Popup Window)
   ipcMain.handle('extensions:install-store', async (event, idOrUrl) => {
     if (!isMainUiSender(event)) return { ok: false };
+    if (browserConfig.nationalInternetMode) {
+      throw new Error(
+        browserLanguage === 'en'
+          ? 'Chrome Web Store is disabled in National Internet Mode. Use Sepanj Web Store offline apps or local .crx files.'
+          : 'در شرایط نت ملی نصب از Chrome Web Store متوقف است؛ از سپنج وب استور آفلاین یا فایل .crx استفاده کنید.'
+      );
+    }
     return installWebStoreExtensionById(idOrUrl);
   });
 
@@ -2932,6 +3076,7 @@ app.whenReady().then(async () => {
     shell,
     net,
     getMainWindow: () => mainWindow,
+    isNationalMode: () => Boolean(browserConfig.nationalInternetMode),
     beforeInstall: () => {
       isInstallingUpdate = true;
       try {
@@ -2958,7 +3103,9 @@ app.whenReady().then(async () => {
     });
   }
   bootstrapExtensionsOnStartup().catch(() => {});
-  autoUpdaterController.scheduleBackgroundCheck(7000);
+  if (!browserConfig.nationalInternetMode) {
+    autoUpdaterController.scheduleBackgroundCheck(7000);
+  }
 });
 
 app.on('open-file', (event, filePath) => {

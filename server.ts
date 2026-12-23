@@ -25,6 +25,7 @@ const EN_TO_FA_DICTIONARY: Record<string, string> = {
   security: 'امنیت',
   settings: 'تنظیمات',
   download: 'دانلود',
+  upload: 'آپلود',
   bookmark: 'بوکمارک',
   history: 'تاریخچه',
   focus: 'تمرکز',
@@ -39,6 +40,40 @@ const EN_TO_FA_DICTIONARY: Record<string, string> = {
   poetry: 'شعر',
   khayyam: 'خیام',
   translate: 'ترجمه',
+  internet: 'اینترنت',
+  network: 'شبکه',
+  offline: 'آفلاین',
+  online: 'آنلاین',
+  book: 'کتاب',
+  study: 'مطالعه',
+  exam: 'امتحان',
+  class: 'کلاس',
+  slide: 'اسلاید',
+  teacher: 'استاد',
+  student: 'دانشجو',
+  science: 'علم',
+  physics: 'فیزیک',
+  math: 'ریاضی',
+  chemistry: 'شیمی',
+  biology: 'زیست‌شناسی',
+  computer: 'رایانه',
+  software: 'نرم‌افزار',
+  password: 'رمز عبور',
+  save: 'ذخیره',
+  open: 'باز کردن',
+  close: 'بستن',
+  file: 'فایل',
+  pdf: 'فایل پی‌دی‌اف',
+  video: 'ویدیو',
+  audio: 'صدا',
+  image: 'تصویر',
+  help: 'راهنما',
+  yes: 'بله',
+  no: 'خیر',
+  good: 'خوب',
+  iran: 'ایران',
+  persian: 'فارسی',
+  national: 'ملی',
 };
 
 const FA_TO_EN_DICTIONARY: Record<string, string> = {
@@ -55,12 +90,39 @@ const FA_TO_EN_DICTIONARY: Record<string, string> = {
   'دوربین': 'Camera',
   'میکروفون': 'Microphone',
   'دانلود': 'Download',
+  'آپلود': 'Upload',
   'بوکمارک': 'Bookmark',
   'تاریخچه': 'History',
   'افزونه': 'Extension',
   'تاریک': 'Dark',
   'روشن': 'Light',
   'ترجمه': 'Translate',
+  'اینترنت': 'Internet',
+  'نت ملی': 'National Internet',
+  'شبکه': 'Network',
+  'آفلاین': 'Offline',
+  'آنلاین': 'Online',
+  'کتاب': 'Book',
+  'مطالعه': 'Study',
+  'امتحان': 'Exam',
+  'کلاس': 'Class',
+  'اسلاید': 'Slide',
+  'استاد': 'Teacher',
+  'دانشجو': 'Student',
+  'ریاضی': 'Mathematics',
+  'فیزیک': 'Physics',
+  'شیمی': 'Chemistry',
+  'زیست': 'Biology',
+  'رمز عبور': 'Password',
+  'ذخیره': 'Save',
+  'باز کردن': 'Open',
+  'بستن': 'Close',
+  'فایل': 'File',
+  'ویدیو': 'Video',
+  'تصویر': 'Image',
+  'راهنما': 'Help',
+  'ایران': 'Iran',
+  'فارسی': 'Persian',
 };
 
 function detectIsPersian(text: string): boolean {
@@ -70,7 +132,8 @@ function detectIsPersian(text: string): boolean {
 async function translateTextSafely(
   text: string,
   targetLang?: string,
-  requestedSourceLang?: string
+  requestedSourceLang?: string,
+  nationalMode = false
 ) {
   const clean = text.trim().slice(0, 500);
   const isFaOrArScript = detectIsPersian(clean);
@@ -88,10 +151,11 @@ async function translateTextSafely(
     return { translated: clean, sourceLang, targetLang: resolvedTarget, provider: 'local' };
   }
 
+  const providerTag = nationalMode ? 'offline-national' : 'local';
   const activeDict = resolvedTarget === 'fa' ? EN_TO_FA_DICTIONARY : FA_TO_EN_DICTIONARY;
   const exactHit = activeDict[clean.toLowerCase()] || activeDict[clean];
   if (exactHit) {
-    return { translated: exactHit, sourceLang, targetLang: resolvedTarget, provider: 'local' };
+    return { translated: exactHit, sourceLang, targetLang: resolvedTarget, provider: providerTag };
   }
 
   // Word-by-word local lookup fallback
@@ -102,40 +166,45 @@ async function translateTextSafely(
   });
   const matchedCount = mappedWords.filter(Boolean).length;
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3500);
-  try {
-    const pair = `${sourceLang}|${resolvedTarget}`;
-    const apiUrl = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean)}&langpair=${encodeURIComponent(pair)}`;
-    const res = await fetch(apiUrl, { signal: controller.signal });
-    if (res.ok) {
-      const data = (await res.json()) as { responseData?: { translatedText?: string } };
-      const out = data?.responseData?.translatedText?.trim();
-      if (out && out.toLowerCase() !== clean.toLowerCase()) {
-        return { translated: out, sourceLang, targetLang: resolvedTarget, provider: 'mymemory' };
+  if (!nationalMode) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    try {
+      const pair = `${sourceLang}|${resolvedTarget}`;
+      const apiUrl = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean)}&langpair=${encodeURIComponent(pair)}`;
+      const res = await fetch(apiUrl, { signal: controller.signal });
+      if (res.ok) {
+        const data = (await res.json()) as { responseData?: { translatedText?: string } };
+        const out = data?.responseData?.translatedText?.trim();
+        if (out && out.toLowerCase() !== clean.toLowerCase()) {
+          return { translated: out, sourceLang, targetLang: resolvedTarget, provider: 'mymemory' };
+        }
       }
+    } catch {
+      // Fallback gracefully below
+    } finally {
+      clearTimeout(timer);
     }
-  } catch {
-    // Fallback gracefully below
-  } finally {
-    clearTimeout(timer);
   }
 
   if (matchedCount > 0) {
     const joined = words
       .map((w, idx) => mappedWords[idx] || w)
       .join(' ');
-    return { translated: joined, sourceLang, targetLang: resolvedTarget, provider: 'local' };
+    return { translated: joined, sourceLang, targetLang: resolvedTarget, provider: providerTag };
   }
 
   return {
-    translated:
-      resolvedTarget === 'fa'
+    translated: nationalMode
+      ? resolvedTarget === 'fa'
+        ? `در حالت نت ملی، مترجم به سرورهای خارجی متصل نمی‌شود و تنها واژه‌نامه آفلاین داخلی فعال است؛ معادل «${clean}» در واژه‌نامه نبود.`
+        : `National Internet Mode disables external translation servers; offline dictionary has no entry for "${clean}".`
+      : resolvedTarget === 'fa'
         ? `ترجمه آفلاین برای «${clean}» در دسترس نیست (اتصال اینترنت را بررسی کنید).`
         : `Offline translation for "${clean}" unavailable without internet access.`,
     sourceLang,
     targetLang: resolvedTarget,
-    provider: 'fallback',
+    provider: nationalMode ? 'offline-national' : 'fallback',
   };
 }
 
@@ -403,8 +472,135 @@ async function fetchWikipediaResults(
   }
 }
 
-async function performWebSearch(query: string, safeSearch: boolean) {
+const NATIONAL_DIRECTORY_ITEMS: ReadonlyArray<
+  SearchResultItem & { keywords: string[] }
+> = [
+  {
+    title: 'جویشگر ذره‌بین — جستجوی وب فارسی و تصویر',
+    url: 'https://zarebin.ir',
+    displayUrl: 'zarebin.ir',
+    snippet: 'جستجوگر بومی ایران با دسترسی کامل روی شبکه ملی اطلاعات.',
+    source: 'web',
+    keywords: ['جستجو', 'وب', 'ذره‌بین', 'zarebin', 'search'],
+  },
+  {
+    title: 'موتور جستجوی پارسی‌جو',
+    url: 'https://parsijoo.ir',
+    displayUrl: 'parsijoo.ir',
+    snippet: 'موتور جستجوی بومی فارسی برای وب، خبر، کتاب و تصویر.',
+    source: 'web',
+    keywords: ['جستجو', 'پارسی‌جو', 'parsijoo', 'خبر', 'search'],
+  },
+  {
+    title: 'موتور جستجوی گردو',
+    url: 'https://gerdoo.me',
+    displayUrl: 'gerdoo.me',
+    snippet: 'موتور جستجوی سریع و سازگار با شرایط نت ملی.',
+    source: 'web',
+    keywords: ['گردو', 'gerdoo', 'جستجو', 'search'],
+  },
+  {
+    title: 'آپارات — سرویس اشتراک ویدیو',
+    url: 'https://www.aparat.com',
+    displayUrl: 'aparat.com',
+    snippet: 'پلتفرم داخلی تماشای فیلم، کلاس‌های آموزشی، فناوری و برنامه‌نویسی.',
+    source: 'web',
+    keywords: ['فیلم', 'ویدیو', 'آموزش', 'آپارات', 'aparat', 'video', 'کلاس'],
+  },
+  {
+    title: 'نقشه و مسیریاب نشان',
+    url: 'https://neshan.org',
+    displayUrl: 'neshan.org',
+    snippet: 'نقشه بومی ایران، جستجوی مکان‌ها و مسیریابی آنلاین روی نت ملی.',
+    source: 'web',
+    keywords: ['نقشه', 'مسیر', 'نشان', 'map', 'neshan', 'تهران'],
+  },
+  {
+    title: 'تلوبیون — پخش زنده و آرشیو برنامه‌ها',
+    url: 'https://telewebion.com',
+    displayUrl: 'telewebion.com',
+    snippet: 'پخش زنده شبکه‌های صدا و سیما و آرشیو ویدیو روی ترافیک داخلی.',
+    source: 'web',
+    keywords: ['تلویزیون', 'پخش زنده', 'فوتبال', 'تلوبیون', 'telewebion'],
+  },
+  {
+    title: 'دیجی‌کالا — فروشگاه اینترنتی داخلی',
+    url: 'https://www.digikala.com',
+    displayUrl: 'digikala.com',
+    snippet: 'بررسی مشخصات و قیمت کالاها در شبکه داخلی ایران.',
+    source: 'web',
+    keywords: ['خرید', 'قیمت', 'کالا', 'دیجی‌کالا', 'digikala', 'لپ‌تاپ', 'گوشی'],
+  },
+  {
+    title: 'ورزش سه — اخبار و نتایج ورزشی',
+    url: 'https://www.varzesh3.com',
+    displayUrl: 'varzesh3.com',
+    snippet: 'اخبار لحظه‌ای فوتبال و ورزش ایران و جهان روی نت ملی.',
+    source: 'web',
+    keywords: ['ورزش', 'فوتبال', 'نتیجه', 'ورزش سه', 'varzesh3'],
+  },
+];
+
+async function performWebSearch(query: string, safeSearch: boolean, nationalMode = false) {
   const clean = query.trim().slice(0, 200);
+
+  if (nationalMode) {
+    const encoded = encodeURIComponent(clean);
+    const lowerClean = clean.toLowerCase();
+    const tokens = lowerClean.split(/\s+/).filter(Boolean);
+    const directEngines: SearchResultItem[] = [
+      {
+        title: `جستجوی «${clean}» در ذره‌بین`,
+        url: `https://zarebin.ir/search?q=${encoded}`,
+        displayUrl: `zarebin.ir/search?q=${clean}`,
+        snippet: 'مشاهده نتایج وب، اخبار و تصاویر برای عبارت مورد نظر روی شبکه ملی اطلاعات.',
+        source: 'web',
+      },
+      {
+        title: `جستجوی «${clean}» در پارسی‌جو`,
+        url: `https://parsijoo.ir/web?q=${encoded}`,
+        displayUrl: `parsijoo.ir/web?q=${clean}`,
+        snippet: 'جستجو در وب فارسی و منابع داخلی از طریق موتور جستجوی پارسی‌جو.',
+        source: 'web',
+      },
+      {
+        title: `جستجوی «${clean}» در گردو`,
+        url: `https://gerdoo.me/search?q=${encoded}`,
+        displayUrl: `gerdoo.me/search?q=${clean}`,
+        snippet: 'جستجوی مستقیم در جویشگر بومی گردو بدون وابستگی به سرورهای خارجی.',
+        source: 'web',
+      },
+    ];
+
+    const matchedDirectory = NATIONAL_DIRECTORY_ITEMS.filter((item) => {
+      const hay = `${item.title} ${item.snippet} ${item.keywords.join(' ')}`.toLowerCase();
+      return tokens.some((tok) => hay.includes(tok));
+    }).map(({ keywords: _kw, ...rest }) => rest);
+
+    const combined =
+      matchedDirectory.length > 0
+        ? [...directEngines, ...matchedDirectory]
+        : [...directEngines, ...NATIONAL_DIRECTORY_ITEMS.slice(0, 4).map(({ keywords: _kw, ...rest }) => rest)];
+
+    return {
+      query: clean,
+      safeSearch,
+      nationalMode: true,
+      instantAnswer: {
+        title: `حالت نت ملی فعال است — جستجوی بومی «${clean}»`,
+        summary:
+          'تمام درخواست‌ها به موتورهای جستجو و APIهای خارجی (گوگل، بینگ، داک‌داک‌گو و ویکی‌پدیا) متوقف شده‌اند. می‌توانید مستقیماً روی ذره‌بین، پارسی‌جو یا گردو کلیک کنید.',
+        url: `https://zarebin.ir/search?q=${encoded}`,
+      },
+      results: combined.slice(0, 10),
+      externalEngines: {
+        zarebin: `https://zarebin.ir/search?q=${encoded}`,
+        parsijoo: `https://parsijoo.ir/web?q=${encoded}`,
+        gerdoo: `https://gerdoo.me/search?q=${encoded}`,
+      },
+    };
+  }
+
   const isFa = detectIsPersian(clean);
   const primaryWikiLang: 'fa' | 'en' = isFa ? 'fa' : 'en';
   const secondaryWikiLang: 'fa' | 'en' = isFa ? 'en' : 'fa';
@@ -441,6 +637,7 @@ async function performWebSearch(query: string, safeSearch: boolean) {
   return {
     query: clean,
     safeSearch,
+    nationalMode: false,
     instantAnswer: primaryWiki.instantAnswer || ddgInstant.instantAnswer,
     results: merged.slice(0, 12),
     externalEngines: {
@@ -558,10 +755,11 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '64kb' }));
 
-  // 1. Official Ganjoor Khayyam API Proxy (avoids CORS & enforces strict CSP)
-  app.get('/api/ganjoor/random', async (_req, res) => {
+  // 1. Official Ganjoor Khayyam API Proxy (avoids CORS & switches to offline archive in National Mode)
+  app.get('/api/ganjoor/random', async (req, res) => {
     try {
-      const rubai = await getRandomKhayyamRubai();
+      const nationalMode = req.query.national === '1' || req.query.national === 'true';
+      const rubai = await getRandomKhayyamRubai({ nationalMode });
       res.json(rubai);
     } catch {
       res.status(500).json({ error: 'Unable to fetch Khayyam rubaiyat' });
@@ -572,6 +770,7 @@ async function startServer() {
   app.get('/api/search', async (req, res) => {
     const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
     const safe = req.query.safe !== '0' && req.query.safe !== 'false';
+    const national = req.query.national === '1' || req.query.national === 'true';
     if (!q) {
       res.status(400).json({ error: 'Search query is required' });
       return;
@@ -581,7 +780,7 @@ async function startServer() {
       return;
     }
     try {
-      const payload = await performWebSearch(q, safe);
+      const payload = await performWebSearch(q, safe, national);
       res.json(payload);
     } catch {
       res.status(500).json({ error: 'Search request failed' });
@@ -593,6 +792,7 @@ async function startServer() {
     const rawText = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
     const targetLang = typeof req.body?.targetLang === 'string' ? req.body.targetLang : undefined;
     const sourceLang = typeof req.body?.sourceLang === 'string' ? req.body.sourceLang : undefined;
+    const nationalMode = req.body?.nationalMode === true;
 
     if (!rawText) {
       res.status(400).json({ error: 'Text is required' });
@@ -603,7 +803,7 @@ async function startServer() {
       return;
     }
 
-    const result = await translateTextSafely(rawText, targetLang, sourceLang);
+    const result = await translateTextSafely(rawText, targetLang, sourceLang, nationalMode);
     res.json(result);
   });
 

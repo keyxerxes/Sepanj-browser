@@ -192,10 +192,18 @@ function formatUpdaterErrorMessage(err) {
   return 'خطا در بررسی یا دانلود به‌روزرسانی. لطفاً کمی بعد دوباره تلاش کنید.';
 }
 
-function createAutoUpdaterController({ app, ipcMain, shell, net, getMainWindow, beforeInstall }) {
+function createAutoUpdaterController({
+  app,
+  ipcMain,
+  shell,
+  net,
+  getMainWindow,
+  beforeInstall,
+  isNationalMode,
+}) {
   const isPortable = isPortableBuild(process.env);
   const currentVersion =
-    typeof app.getVersion === 'function' ? app.getVersion() : '1.2.1';
+    typeof app.getVersion === 'function' ? app.getVersion() : '1.2.2';
   const isPackaged = Boolean(app.isPackaged);
 
   let autoUpdater = null;
@@ -390,6 +398,16 @@ function createAutoUpdaterController({ app, ipcMain, shell, net, getMainWindow, 
   }
 
   async function checkForUpdates({ manual = false } = {}) {
+    if (typeof isNationalMode === 'function' && isNationalMode()) {
+      if (!manual) return state;
+      return emitState({
+        status: 'error',
+        manual: true,
+        errorMessage:
+          'در حالت «شرایط نت ملی»، بررسی به‌روزرسانی از سرور گیت‌هاب متوقف است تا هیچ ارتباط خارجی برقرار نشود.',
+        checkedAt: Date.now(),
+      });
+    }
     if (inFlightCheck || inFlightDownload) {
       return state;
     }
@@ -424,6 +442,12 @@ function createAutoUpdaterController({ app, ipcMain, shell, net, getMainWindow, 
   }
 
   async function downloadUpdate() {
+    if (typeof isNationalMode === 'function' && isNationalMode()) {
+      return {
+        ok: false,
+        error: 'در حالت «شرایط نت ملی»، دانلود از گیت‌هاب متوقف شده است.',
+      };
+    }
     if (isPortable || !autoUpdater) {
       return openReleaseUrl(state.downloadUrl);
     }
@@ -474,8 +498,10 @@ function createAutoUpdaterController({ app, ipcMain, shell, net, getMainWindow, 
 
   function scheduleBackgroundCheck(delayMs = 7000) {
     if (!isPackaged || startupTimer) return;
+    if (typeof isNationalMode === 'function' && isNationalMode()) return;
     startupTimer = setTimeout(() => {
       startupTimer = null;
+      if (typeof isNationalMode === 'function' && isNationalMode()) return;
       checkForUpdates({ manual: false }).catch(() => {});
     }, delayMs);
     if (typeof startupTimer.unref === 'function') {

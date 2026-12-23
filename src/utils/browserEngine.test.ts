@@ -1114,3 +1114,137 @@ test('compresses Slide-Snapper PDF decks adaptively, prunes near-duplicates whil
   assert.ok(autoEst.estimatedPdfBytes < origEst.estimatedPdfBytes);
 });
 
+test('enforces National Internet Mode (default OFF, zero foreign search/CDN/API reliance when enabled)', async () => {
+  // 1. Search routing: default OFF preserves normal behavior; ON routes strictly to domestic/local engines
+  const defaultOff: PrivacySettings = {
+    httpsOnly: false,
+    adAndTrackerBlocking: false,
+    webrtcIpProtection: false,
+    safeSearch: true,
+    clearDataOnExit: false,
+    customBlockedDomains: [],
+  };
+
+  const normalGoogle = resolveNavigationInput('آموزش ریاضی', defaultOff, { useGoogleSearch: true });
+  assert.equal(normalGoogle.status, 'ok');
+  assert.ok(normalGoogle.url.startsWith('https://www.google.com/search?'));
+
+  const nationalZarebin = resolveNavigationInput(
+    'آموزش ریاضی',
+    { ...defaultOff, nationalInternetMode: true, nationalSearchEngine: 'zarebin' },
+    { useGoogleSearch: true }
+  );
+  assert.equal(nationalZarebin.status, 'ok');
+  assert.ok(nationalZarebin.url.startsWith('https://zarebin.ir/search?'));
+  assert.equal(nationalZarebin.url.includes('google.com'), false);
+
+  const nationalParsijoo = resolveNavigationInput('اخبار فناوری', {
+    ...defaultOff,
+    nationalInternetMode: true,
+    nationalSearchEngine: 'parsijoo',
+  });
+  assert.ok(nationalParsijoo.url.startsWith('https://parsijoo.ir/web?'));
+
+  const nationalGerdoo = resolveNavigationInput('برنامه نویسی', {
+    ...defaultOff,
+    nationalInternetMode: true,
+    nationalSearchEngine: 'gerdoo',
+  });
+  assert.ok(nationalGerdoo.url.startsWith('https://gerdoo.me/search?'));
+
+  const nationalLocal = resolveNavigationInput('الگوریتم مرتب‌سازی', {
+    ...defaultOff,
+    nationalInternetMode: true,
+    nationalSearchEngine: 'local',
+  });
+  assert.ok(nationalLocal.url.startsWith('sepanj://search?'));
+  assert.equal(parseSepanjSearchUrl(nationalLocal.url).national, true);
+  assert.equal(parseSepanjSearchUrl('sepanj://search?q=test&safe=1').national, false);
+
+  // 2. Network privacy-blocker: blocks foreign CDNs/APIs in National Mode while keeping domestic/local open
+  const require = createRequire(import.meta.url);
+  const { evaluateNetworkRequest } = require('../../electron/privacy-blocker.js') as {
+    evaluateNetworkRequest: (
+      rawUrl: string,
+      config: PrivacySettings | Record<string, unknown>,
+      resourceType?: string
+    ) => { action: string; reason?: string; rule?: string };
+  };
+
+  assert.equal(
+    evaluateNetworkRequest('https://cdn.jsdelivr.net/npm/vue@3', defaultOff, 'script').action,
+    'allow'
+  );
+
+  const nationalCfg = { ...defaultOff, nationalInternetMode: true };
+  for (const foreignUrl of [
+    'https://fonts.googleapis.com/css2?family=Vazirmatn',
+    'https://translate.googleapis.com/translate_a/single',
+    'https://api.github.com/repos/keyxerxes/sepanj-browser/releases/latest',
+    'https://clients2.google.com/service/update2/crx',
+    'https://cdn.jsdelivr.net/npm/vue@3',
+    'https://www.googletagmanager.com/gtm.js',
+  ]) {
+    const blocked = evaluateNetworkRequest(foreignUrl, nationalCfg, 'xhr');
+    assert.equal(blocked.action, 'block', `Expected ${foreignUrl} to be blocked in National Mode`);
+    assert.equal(blocked.reason, 'national-internet');
+  }
+
+  for (const domesticUrl of [
+    'https://zarebin.ir/search?q=test',
+    'https://www.aparat.com/',
+    'http://localhost:3000/api/ganjoor/random',
+  ]) {
+    assert.equal(
+      evaluateNetworkRequest(domesticUrl, nationalCfg, 'mainFrame').action,
+      'allow',
+      `Expected domestic/local URL ${domesticUrl} to be allowed in National Mode`
+    );
+  }
+
+  // 3. Offline Ganjoor fallback: 16 bundled Khayyam rubaiyat & zero fetch calls when nationalMode === true
+  const { FALLBACK_KHAYYAM_RUBAIYAT, getRandomKhayyamRubai } = require('../../electron/ganjoor-service.js') as {
+    FALLBACK_KHAYYAM_RUBAIYAT: unknown[];
+    getRandomKhayyamRubai: (opts?: Record<string, unknown>) => Promise<{ source: string; couplets: unknown[] }>;
+  };
+  assert.ok(FALLBACK_KHAYYAM_RUBAIYAT.length >= 16);
+
+  let ganjoorFetchCalled = false;
+  const offlinePoem = await getRandomKhayyamRubai({
+    nationalMode: true,
+    fetchImpl: async () => {
+      ganjoorFetchCalled = true;
+      throw new Error('Should not fetch Ganjoor in National Mode');
+    },
+  });
+  assert.equal(ganjoorFetchCalled, false);
+  assert.equal(offlinePoem.source, 'offline');
+  assert.equal(offlinePoem.couplets.length, 2);
+
+  // 4. Auto-updater: pauses GitHub checks when isNationalMode() returns true
+  const { createAutoUpdaterController } = require('../../electron/auto-updater.js') as {
+    createAutoUpdaterController: (opts: Record<string, unknown>) => {
+      checkForUpdates: (opts?: { manual?: boolean }) => Promise<{ status: string; errorMessage: string }>;
+    };
+  };
+  let updaterFetchCalled = false;
+  const updater = createAutoUpdaterController({
+    app: { getVersion: () => '1.2.2', isPackaged: false },
+    ipcMain: { handle: () => {} },
+    shell: { openExternal: async () => {} },
+    net: {
+      fetch: async () => {
+        updaterFetchCalled = true;
+        throw new Error('Should not fetch GitHub in National Mode');
+      },
+    },
+    getMainWindow: () => null,
+    isNationalMode: () => true,
+  });
+  const manualRes = await updater.checkForUpdates({ manual: true });
+  assert.equal(updaterFetchCalled, false);
+  assert.equal(manualRes.status, 'error');
+  assert.ok(manualRes.errorMessage.includes('نت ملی'));
+});
+
+

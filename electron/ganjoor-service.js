@@ -88,6 +88,86 @@ const FALLBACK_KHAYYAM_RUBAIYAT = [
     ],
     source: 'offline',
   },
+  {
+    id: 'khayyam-fallback-9',
+    title: 'رباعی شماره ۹',
+    poet: 'حکیم عمر خیام',
+    couplets: [
+      ['چون عهده نمی‌شود کسی فردا را', 'حالی خوش دار این دل پر سودا را'],
+      ['می نوش به ماهتاب ای ماه که ماه', 'بسیار بتابد و نیابد ما را'],
+    ],
+    source: 'offline',
+  },
+  {
+    id: 'khayyam-fallback-10',
+    title: 'رباعی شماره ۱۰',
+    poet: 'حکیم عمر خیام',
+    couplets: [
+      ['افسوس که سرمایه ز کف بیرون شد', 'در پای اجل بسی جگرها خون شد'],
+      ['کس نامد از آن جهان که تا پرسم از او', 'کاحوال مسافران دنیا چون شد'],
+    ],
+    source: 'offline',
+  },
+  {
+    id: 'khayyam-fallback-11',
+    title: 'رباعی شماره ۱۱',
+    poet: 'حکیم عمر خیام',
+    couplets: [
+      ['مهتاب به نور دامن شب بشکافت', 'می نوش دمی خوشتر از این نتوان یافت'],
+      ['خوش باش و میندیش که مهتاب بسی', 'اندر سر خاک یک‌به‌یک خواهد تافت'],
+    ],
+    source: 'offline',
+  },
+  {
+    id: 'khayyam-fallback-12',
+    title: 'رباعی شماره ۱۲',
+    poet: 'حکیم عمر خیام',
+    couplets: [
+      ['هر سبزه که بر کنار جویی رسته‌ست', 'گویی ز لب فرشته‌خویی رسته‌ست'],
+      ['پا بر سر سبزه تا به خواری ننهی', 'کان سبزه ز خاک لاله‌رویی رسته‌ست'],
+    ],
+    source: 'offline',
+  },
+  {
+    id: 'khayyam-fallback-13',
+    title: 'رباعی شماره ۱۳',
+    poet: 'حکیم عمر خیام',
+    couplets: [
+      ['تا کی غم آن خورم که دارم یا نه', 'وین عمر به خوشدلی گذارم یا نه'],
+      ['پر کن قدح باده که معلومم نیست', 'کاین دم که فرو برم برآرم یا نه'],
+    ],
+    source: 'offline',
+  },
+  {
+    id: 'khayyam-fallback-14',
+    title: 'رباعی شماره ۱۴',
+    poet: 'حکیم عمر خیام',
+    couplets: [
+      ['بنگر ز جهان چه طرف بربستم هیچ', 'وز حاصل عمر چیست در دستم هیچ'],
+      ['شمع طربم ولی چو بنشستم هیچ', 'من جام جمم ولی چو بشکستم هیچ'],
+    ],
+    source: 'offline',
+  },
+  {
+    id: 'khayyam-fallback-15',
+    title: 'رباعی شماره ۱۵',
+    poet: 'حکیم عمر خیام',
+    couplets: [
+      ['آن به که در این زمانه کم گیری دوست', 'با اهل زمانه صحبت از دور نکوست'],
+      ['آن کس که به جملگی ترا تکیه بر اوست', 'چون چشم خرد باز کنی دشمنت اوست'],
+    ],
+    source: 'offline',
+  },
+  {
+    id: 'khayyam-fallback-16',
+    title: 'رباعی شماره ۱۶',
+    poet: 'حکیم عمر خیام',
+    couplets: [
+      ['هنگام سپیده‌دم خروس سحری', 'دانی که چرا همی کند نوحه‌گری'],
+      ['یعنی که نمودند در آیینهٔ صبح', 'کز عمر شبی گذشت و تو بی‌خبری'],
+    ],
+    source: 'offline',
+  },
 ];
 
 let cachedPoetId = null;
@@ -183,6 +263,9 @@ function parseVersesToCouplets(poem) {
 }
 
 async function getRandomKhayyamRubai(options = {}) {
+  if (options?.nationalMode === true) {
+    return pickFallbackRubai();
+  }
   const fetchImpl = typeof options?.fetchImpl === 'function' ? options.fetchImpl : globalThis.fetch;
   if (typeof options?.isOnline === 'function' && !options.isOnline()) {
     return pickFallbackRubai();

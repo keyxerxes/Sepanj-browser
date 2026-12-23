@@ -28,6 +28,7 @@ import {
   Zap,
   MoonStar,
   Globe,
+  Wifi,
 } from 'lucide-react';
 import type {
   PrivacySettings,
@@ -42,9 +43,11 @@ import type {
   PerformanceSettings,
   PerformancePreset,
   BossModeSettings,
+  NationalSearchEngine,
 } from '../types/browser';
 import {
   SPOOF_PRESETS,
+  NATIONAL_SEARCH_ENGINES,
   formatBytes,
   validateCustomBlockedDomain,
 } from '../utils/browserEngine';
@@ -63,6 +66,7 @@ export type SettingsTab =
   | 'performance'
   | 'passwords'
   | 'appearance'
+  | 'national'
   | 'privacy'
   | 'spoof'
   | 'about';
@@ -303,6 +307,7 @@ export function SettingsModal({
     { id: 'performance', label: tr('مدیریت رم و CPU', 'RAM & CPU Control'), icon: Cpu },
     { id: 'passwords', label: tr('رمزهای عبور', 'Passwords'), icon: KeyRound },
     { id: 'appearance', label: tr('زبان، ظاهر و کلید وحشت', 'Language, Appearance & Panic Key'), icon: Sun },
+    { id: 'national', label: tr('شرایط نت ملی (بومی‌سازی)', 'National Net Mode'), icon: Wifi },
     { id: 'privacy', label: tr('حریم خصوصی (اختیاری)', 'Privacy (Optional)'), icon: Shield },
     { id: 'spoof', label: tr('هویت مرورگر (اختیاری)', 'Identity Spoof (Optional)'), icon: Laptop },
     { id: 'about', label: tr('درباره ما', 'About'), icon: Info },
@@ -825,8 +830,178 @@ export function SettingsModal({
               </div>
             )}
 
+            {activeTab === 'national' && (() => {
+              const nationalEnabled = Boolean(privacy.nationalInternetMode);
+              const selectedEngine: NationalSearchEngine = privacy.nationalSearchEngine || 'zarebin';
+              return (
+                <div className="space-y-4">
+                  {/* Master Toggle (Default OFF) */}
+                  <label className="flex items-start justify-between gap-4 rounded-2xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/20 p-4 cursor-pointer hover:bg-emerald-50/80 dark:hover:bg-emerald-950/30 transition-colors">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-slate-100">
+                        <Wifi className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <span>
+                          {tr(
+                            'فعال‌سازی شرایط نت ملی (۱۰۰٪ بومی و بدون وابستگی خارجی)',
+                            'Enable National Net Mode (100% Domestic & Zero Foreign Reliance)'
+                          )}
+                        </span>
+                      </div>
+                      <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                        {tr(
+                          'به‌صورت پیش‌فرض خاموش است و فقط با انتخاب دستی شما فعال می‌شود. با روشن شدن این حالت، مرورگر به هیچ موتور جستجو، مترجم، فونت، CDN یا سرویس خارجی متصل نمی‌شود.',
+                          'Disabled by default and activated only manually by you. When enabled, Sepanj disconnects from all foreign search engines, translators, web fonts, CDNs, and external APIs.'
+                        )}
+                      </p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={nationalEnabled}
+                      onChange={(e) =>
+                        onUpdatePrivacy({
+                          ...privacy,
+                          nationalInternetMode: e.target.checked,
+                          nationalSearchEngine: privacy.nationalSearchEngine || 'zarebin',
+                        })
+                      }
+                      className="mt-1 h-4 w-4 accent-emerald-600 rounded shrink-0"
+                    />
+                  </label>
+
+                  {/* Active Mode Summary Banner */}
+                  <div
+                    className={`rounded-xl border px-3.5 py-2.5 text-[11px] leading-relaxed ${
+                      nationalEnabled
+                        ? 'border-emerald-300/80 dark:border-emerald-800/70 bg-emerald-50/60 dark:bg-emerald-950/25 text-emerald-900 dark:text-emerald-200'
+                        : 'border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-[#13161D] text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {nationalEnabled
+                      ? tr(
+                          'حالت نت ملی اکنون فعال است: تمام جستجوها از جویشگر بومی انجام می‌شود، درخواست‌های CDN و ردیاب‌های خارجی فوراً مسدود می‌شوند تا صفحات ایرانی معطل نمانند و ابزارهای شعر، ترجمه و اپ‌استور به‌صورت کاملاً آفلاین کار می‌کنند.',
+                          'National Net Mode is ACTIVE: searches route exclusively to domestic engines, unreachable foreign CDNs/trackers fail fast without hanging Iranian sites, and poetry, translation & Sepanj Store run 100% offline.'
+                        )
+                      : tr(
+                          'اکنون در حالت عادی اینترنت جهانی هستید (پیش‌فرض). در صورت ملی شدن اینترنت یا نیاز به استقلال کامل، کلید بالا را فعال کنید.',
+                          'Standard global internet mode is active (default). Enable the switch above manually whenever you need full domestic isolation.'
+                        )}
+                  </div>
+
+                  {/* Domestic Search Engine Selection */}
+                  <div className="space-y-2">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      {tr('انتخاب موتور جستجوی بومی پیش‌فرض', 'Default Domestic Search Engine')}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {NATIONAL_SEARCH_ENGINES.map((engine) => {
+                        const isSelected = selectedEngine === engine.id;
+                        return (
+                          <button
+                            key={engine.id}
+                            type="button"
+                            onClick={() =>
+                              onUpdatePrivacy({
+                                ...privacy,
+                                nationalSearchEngine: engine.id,
+                              })
+                            }
+                            className={`flex flex-col items-start gap-1 rounded-xl border p-3 text-start transition-all ${
+                              isSelected
+                                ? 'border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/30 ring-1 ring-emerald-500/40'
+                                : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#191D26] hover:border-slate-300 dark:hover:border-slate-700'
+                            }`}
+                          >
+                            <div className="flex w-full items-center justify-between gap-2">
+                              <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                                {isEn ? engine.nameEn : engine.nameFa}
+                              </span>
+                              <span dir="ltr" className="font-mono-code text-[10px] text-emerald-700 dark:text-emerald-400">
+                                {engine.domain}
+                              </span>
+                            </div>
+                            <span className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                              {isEn ? engine.descEn : engine.descFa}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* What Becomes Domestic/Offline Checklist */}
+                  <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-[#13161D] p-3.5 space-y-2">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      {tr('تغییرات اعمال‌شده در شرایط نت ملی', 'Protections Applied in National Net Mode')}
+                    </div>
+                    <ul className="space-y-1.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                      <li className="flex items-start gap-2">
+                        <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                        <span>
+                          {tr(
+                            'جستجوی نوار آدرس، صفحه تب جدید و راست‌کلیک کاملاً به جویشگر بومی (ذره‌بین / پارسی‌جو / گردو / داخلی) منتقل می‌شود و گوگل، بینگ و داک‌داک‌گو حذف می‌شوند.',
+                            'Address bar, New Tab search, and context-menu search route strictly to domestic engines (Zarebin / Parsijoo / Gerdoo / Local), removing Google, Bing & DuckDuckGo.'
+                          )}
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-2">
+                        <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                        <span>
+                          {tr(
+                            'درخواست‌های CDN، فونت، و سرویس‌های خارجی غیرقابل دسترس (مثل Google Fonts/Analytics/JSDelivr) بلافاصله در سطح شبکه مسدود می‌شوند تا صفحات داخلی سریع باز شوند.',
+                            'Unreachable foreign CDNs, web fonts, and analytics requests (Google Fonts/Analytics/JSDelivr) are blocked immediately so domestic pages load without 30s timeouts.'
+                          )}
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-2">
+                        <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                        <span>
+                          {tr(
+                            'رباعیات خیام در تب جدید بدون اتصال به سرور خارجی از آرشیو داخلی ۱۶ رباعی خوانده می‌شود و میانبرهای تب جدید به سرویس‌های بومی (ذره‌بین، پارسی‌جو، آپارات، نشان) تغییر می‌یابند.',
+                            'New Tab Khayyam poetry uses the built-in 16-rubaiyat offline archive and quick links switch to domestic platforms (Zarebin, Parsijoo, Aparat, Neshan).'
+                          )}
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-2">
+                        <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                        <span>
+                          {tr(
+                            'مترجم با واژه‌نامه آفلاین داخلی و تحلیل‌گر کامل صرف و نحو عربی بدون Google Translate یا MyMemory کار می‌کند.',
+                            'Translator runs with the expanded built-in dictionary and full offline Arabic exam analyzer without Google Translate or MyMemory.'
+                          )}
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-2">
+                        <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                        <span>
+                          {tr(
+                            'بررسی خودکار آپدیت GitHub و دانلود آنلاین Chrome Web Store متوقف می‌شوند؛ ۳۲ ابزار داخلی Sepanj Store و نصب دستی CRX/پوشه بدون نیاز به اینترنت خارجی فعال می‌مانند.',
+                            'Background GitHub update checks and Chrome Web Store downloads are paused while 32 built-in Sepanj Store apps and local CRX/unpacked installation stay fully operational.'
+                          )}
+                        </span>
+                      </li>
+                    </ul>
+                  </div>
+                </div>
+              );
+            })()}
+
             {activeTab === 'privacy' && (
               <>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border border-emerald-200/80 dark:border-emerald-900/50 bg-emerald-50/40 dark:bg-emerald-950/20 px-3.5 py-2.5">
+                  <div className="text-[11px] leading-relaxed text-slate-700 dark:text-slate-300">
+                    {privacy.nationalInternetMode
+                      ? tr('حالت نت ملی فعال است — تمام جستجوها و ابزارها بومی شده‌اند.', 'National Net Mode is ON — all search and tools are localized.')
+                      : tr('برای قطع کامل وابستگی به گوگل و سرویس‌های خارجی، شرایط نت ملی را بررسی کنید.', 'Need zero foreign reliance? Configure National Net Mode.')}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('national')}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-[#191D26] px-2.5 py-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition-colors"
+                  >
+                    <Wifi className="h-3 w-3" />
+                    <span>{tr('تنظیمات نت ملی', 'National Net Mode')}</span>
+                  </button>
+                </div>
                 <p className="rounded-xl bg-slate-50 dark:bg-[#13161D] border border-slate-200/80 dark:border-slate-800 px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
                   {tr(
                     'برای سازگاری کامل با تمام سایت‌های روزمره (مانند گوگل کروم)، این فیلترها به‌صورت پیش‌فرض خاموش هستند و فقط در صورت نیاز می‌توانید هرکدام را روشن کنید. محافظت مخفی‌ماندن تعویض تب همیشه به‌طور خودکار فعال است.',
@@ -1594,7 +1769,7 @@ export function SettingsModal({
                       dir="ltr"
                       className="font-mono-code rounded-xl border border-indigo-200 dark:border-indigo-900/70 bg-white dark:bg-[#10131A] px-3 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300"
                     >
-                      v{updateState?.currentVersion || '1.2.1'}
+                      v{updateState?.currentVersion || '1.2.2'}
                     </span>
                     <span className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#10131A] px-2.5 py-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
                       {!isElectron
@@ -1605,6 +1780,27 @@ export function SettingsModal({
                     </span>
                   </div>
                 </div>
+
+                {privacy.nationalInternetMode && (
+                  <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/25 px-3.5 py-2.5 text-xs text-emerald-900 dark:text-emerald-200">
+                    <div className="flex items-center gap-2">
+                      <Wifi className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                      <span>
+                        {tr(
+                          'حالت نت ملی فعال است — بررسی خودکار آپدیت از GitHub متوقف شده است.',
+                          'National Net Mode is active — GitHub update checks are paused.'
+                        )}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('national')}
+                      className="shrink-0 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-[#191D26] px-2.5 py-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300"
+                    >
+                      {tr('مدیریت', 'Manage')}
+                    </button>
+                  </div>
+                )}
 
                 {/* Auto-Update Panel */}
                 <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#191D26] p-4 space-y-4">
@@ -1628,6 +1824,7 @@ export function SettingsModal({
                     <button
                       type="button"
                       disabled={
+                        Boolean(privacy.nationalInternetMode) ||
                         updateState?.status === 'checking' ||
                         updateState?.status === 'downloading'
                       }
