@@ -12,12 +12,12 @@
 
 <br />
 
-[![Version](https://img.shields.io/badge/version-1.1.0-6366F1?style=for-the-badge&logo=electron&logoColor=white)](https://github.com/keyxerxes/sepanj-browser/releases/latest)
+[![Version](https://img.shields.io/badge/version-1.2.0-6366F1?style=for-the-badge&logo=electron&logoColor=white)](https://github.com/keyxerxes/sepanj-browser/releases/latest)
 [![Platform](https://img.shields.io/badge/Windows-x64%20(NSIS%20%26%20Portable)-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/keyxerxes/sepanj-browser/releases/latest)
 [![Electron](https://img.shields.io/badge/Electron-35-47848F?style=for-the-badge&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![React](https://img.shields.io/badge/React-19-149ECA?style=for-the-badge&logo=react&logoColor=white)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Tests](https://img.shields.io/badge/tests-24%20passing-10B981?style=for-the-badge&logo=node.js&logoColor=white)](#getting-started)
+[![Tests](https://img.shields.io/badge/tests-25%20passing-10B981?style=for-the-badge&logo=node.js&logoColor=white)](#getting-started)
 [![Language](https://img.shields.io/badge/i18n-FA%20%7C%20EN%20Offline-8B5CF6?style=for-the-badge)](#english-documentation)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-slate?style=for-the-badge)](./LICENSE)
 

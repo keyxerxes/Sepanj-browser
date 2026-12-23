@@ -107,13 +107,13 @@ export const DEFAULT_BLOCKED_DOMAINS: string[] = [
 ];
 
 export const DANGEROUS_PROTOCOLS = new Set([
-  'file:',
   'cmd:',
   'powershell:',
   'javascript:',
   'vbscript:',
   'shell:',
   'ms-msdt:',
+  'search-ms:',
 ]);
 
 export const DEFAULT_BOOKMARKS: BookmarkItem[] = [
@@ -169,6 +169,216 @@ export interface ResolveNavigationOptions {
   lang?: BrowserLanguage;
 }
 
+export type RenderableMediaKind =
+  | 'pdf'
+  | 'image'
+  | 'video'
+  | 'audio'
+  | 'text'
+  | 'html'
+  | 'other';
+
+function safeDecodeURIComponent(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function stripWrappingQuotes(raw: string): string {
+  const trimmed = raw.trim();
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+function encodePosixFileSegments(posixPath: string, keepDriveColon = false): string {
+  const parts = posixPath.split('/');
+  return parts
+    .map((seg, idx) => {
+      if (!seg) return '';
+      if (keepDriveColon && idx === 1 && /^[a-zA-Z]:$/.test(seg)) {
+        return `${seg[0].toUpperCase()}:`;
+      }
+      return encodeURIComponent(safeDecodeURIComponent(seg));
+    })
+    .join('/');
+}
+
+/**
+ * Converts a local filesystem path (Windows drive, UNC, POSIX absolute path)
+ * or an unnormalized file:// URL into a canonical Chromium-ready file:/// URL.
+ */
+export function localPathToFileUrl(rawInput: string): string | null {
+  const cleaned = stripWrappingQuotes(String(rawInput || ''));
+  if (!cleaned) return null;
+
+  // 1. Existing file:// URL
+  if (/^file:/i.test(cleaned)) {
+    let rest = cleaned.slice(5);
+    // Split off ?query or #hash suffix cleanly
+    const suffixMatch = /([?#].*)$/.exec(rest);
+    const suffix = suffixMatch ? suffixMatch[1] : '';
+    if (suffix) rest = rest.slice(0, rest.length - suffix.length);
+
+    rest = rest.replace(/\\/g, '/');
+    if (rest.startsWith('///')) {
+      const inner = rest.slice(2); // keeps leading '/'
+      const isWin = /^\/[a-zA-Z]:(?:\/|$)/.test(inner);
+      return `file://${encodePosixFileSegments(inner, isWin)}${suffix}`;
+    }
+    if (rest.startsWith('//localhost/')) {
+      const inner = rest.slice('//localhost'.length);
+      const isWin = /^\/[a-zA-Z]:(?:\/|$)/.test(inner);
+      return `file://${encodePosixFileSegments(inner, isWin)}${suffix}`;
+    }
+    if (rest.startsWith('//')) {
+      const afterSlashes = rest.slice(2);
+      if (/^[a-zA-Z]:(?:\/|$)/.test(afterSlashes)) {
+        return `file://${encodePosixFileSegments(`/${afterSlashes}`, true)}${suffix}`;
+      }
+      // UNC host share: file://server/share/path
+      return `file://${encodePosixFileSegments(afterSlashes, false)}${suffix}`;
+    }
+    if (/^\/?[a-zA-Z]:(?:\/|$)/.test(rest)) {
+      const withSlash = rest.startsWith('/') ? rest : `/${rest}`;
+      return `file://${encodePosixFileSegments(withSlash, true)}${suffix}`;
+    }
+    const normalized = rest.startsWith('/') ? rest : `/${rest}`;
+    return `file://${encodePosixFileSegments(normalized, false)}${suffix}`;
+  }
+
+  // 2. Windows drive letter path (e.g. C:/Users/user/Desktop/work.pdf or C:\Users\...)
+  if (/^[a-zA-Z]:(?:[\\\/]|$)/.test(cleaned)) {
+    let normalized = cleaned.replace(/\\/g, '/');
+    if (/^[a-zA-Z]:$/.test(normalized)) {
+      normalized = `${normalized}/`;
+    }
+    return `file://${encodePosixFileSegments(`/${normalized}`, true)}`;
+  }
+
+  // 3. Windows UNC network path (e.g. \\server\share\work.pdf)
+  if (/^\\\\[^\\/\s]+[\\\/][^\\/]+/.test(cleaned)) {
+    const posixUnc = cleaned.slice(2).replace(/\\/g, '/');
+    return `file://${encodePosixFileSegments(posixUnc, false)}`;
+  }
+
+  // 4. POSIX / macOS / Linux absolute file paths (e.g. /Users/me/Desktop/work.pdf, /etc/hosts)
+  if (
+    cleaned.startsWith('/') &&
+    !cleaned.startsWith('//') &&
+    !/[<>|]/.test(cleaned) &&
+    (/^\/(?:Users|home|tmp|var|etc|usr|opt|mnt|media|Volumes|System|Applications|root|Desktop|Documents|Downloads)\//i.test(
+      cleaned
+    ) ||
+      /^\/[^\s/]+(?:\/[^\s/]+)+$/.test(cleaned) ||
+      /^\/[^/\s]+\.[a-zA-Z0-9]{1,8}$/.test(cleaned))
+  ) {
+    return `file://${encodePosixFileSegments(cleaned, false)}`;
+  }
+
+  return null;
+}
+
+export function isLocalFileUrl(url: string): boolean {
+  return String(url || '').trim().toLowerCase().startsWith('file://');
+}
+
+export function isElectronViewUrl(url: string): boolean {
+  const lower = String(url || '').trim().toLowerCase();
+  return (
+    lower.startsWith('https://') ||
+    lower.startsWith('http://') ||
+    lower.startsWith('file://') ||
+    lower.startsWith('chrome-extension://') ||
+    /^data:(image|audio|video|text\/plain|application\/pdf)[;,]/i.test(lower)
+  );
+}
+
+export function detectMediaKindFromUrl(url: string, mimeHint?: string): RenderableMediaKind {
+  const mime = String(mimeHint || '').toLowerCase();
+  if (mime.includes('pdf')) return 'pdf';
+  if (mime.startsWith('image/')) return 'image';
+  if (mime.startsWith('video/')) return 'video';
+  if (mime.startsWith('audio/')) return 'audio';
+  if (mime.includes('html')) return 'html';
+  if (
+    mime.startsWith('text/') ||
+    mime.includes('json') ||
+    mime.includes('xml') ||
+    mime.includes('javascript')
+  ) {
+    return 'text';
+  }
+
+  const lower = String(url || '').trim().toLowerCase();
+  if (lower.startsWith('data:')) {
+    if (lower.startsWith('data:application/pdf')) return 'pdf';
+    if (lower.startsWith('data:image/')) return 'image';
+    if (lower.startsWith('data:video/')) return 'video';
+    if (lower.startsWith('data:audio/')) return 'audio';
+    if (lower.startsWith('data:text/html')) return 'html';
+    if (lower.startsWith('data:text/')) return 'text';
+  }
+
+  const cleanPath = lower.split(/[?#]/)[0];
+  if (cleanPath.endsWith('.pdf')) return 'pdf';
+  if (/\.(png|jpe?g|gif|webp|avif|svg|bmp|ico|tiff?)$/.test(cleanPath)) return 'image';
+  if (/\.(mp4|webm|m4v|mov|ogv|mkv|avi)$/.test(cleanPath)) return 'video';
+  if (/\.(mp3|wav|ogg|m4a|flac|aac|opus|weba)$/.test(cleanPath)) return 'audio';
+  if (/\.(html?|xhtml|mhtml)$/.test(cleanPath)) return 'html';
+  if (/\.(txt|md|markdown|json|csv|tsv|log|xml|yaml|yml|ini|conf|css|js|ts|tsx|jsx|py|java|c|cpp|h|rs|go|sh)$/.test(cleanPath)) {
+    return 'text';
+  }
+  return 'other';
+}
+
+export function extractLocalDisplayPath(fileUrl: string): string {
+  try {
+    const parsed = new URL(fileUrl);
+    if (parsed.protocol !== 'file:') return fileUrl;
+    let decoded = safeDecodeURIComponent(parsed.pathname);
+    if (/^\/[a-zA-Z]:\//.test(decoded)) {
+      decoded = decoded.slice(1);
+    }
+    return decoded;
+  } catch {
+    return fileUrl;
+  }
+}
+
+export function extractDisplayTitleFromUrl(rawUrl: string, lang: BrowserLanguage = 'fa'): string {
+  const isEn = lang === 'en';
+  const trimmed = String(rawUrl || '').trim();
+  if (trimmed.toLowerCase().startsWith('file://')) {
+    const displayPath = extractLocalDisplayPath(trimmed);
+    const parts = displayPath.split('/').filter(Boolean);
+    const last = parts[parts.length - 1];
+    if (last) return last;
+    return isEn ? 'Local File' : 'فایل محلی';
+  }
+  if (trimmed.toLowerCase().startsWith('blob:') || trimmed.toLowerCase().startsWith('data:')) {
+    return isEn ? 'Local File' : 'فایل محلی';
+  }
+  try {
+    const parsed = new URL(trimmed);
+    const pathParts = parsed.pathname.split('/').filter(Boolean);
+    const last = pathParts[pathParts.length - 1];
+    if (last && /\.(pdf|mp4|webm|mov|mp3|wav|ogg|png|jpe?g|webp|gif|svg|txt|json)$/i.test(last)) {
+      return safeDecodeURIComponent(last);
+    }
+    return parsed.hostname.replace(/^www\./, '') || (isEn ? 'New Tab' : 'تب جدید');
+  } catch {
+    return trimmed.replace(/^https?:\/\/(www\.)?/, '').split('/')[0] || (isEn ? 'New Tab' : 'تب جدید');
+  }
+}
+
 export function resolveNavigationInput(
   rawInput: string,
   privacy: PrivacySettings,
@@ -217,6 +427,51 @@ export function resolveNavigationInput(
     };
   }
 
+  // Chrome extension pages
+  if (/^chrome-extension:\/\//i.test(trimmed)) {
+    return {
+      status: 'ok',
+      url: trimmed,
+      displayTitle: isEn ? 'Chrome Extension' : 'افزونه کروم',
+    };
+  }
+
+  // Local blob URLs & safe data URLs (PDF, image, video, audio, plain text)
+  if (/^blob:/i.test(trimmed)) {
+    return {
+      status: 'ok',
+      url: trimmed,
+      displayTitle: isEn ? 'Local File' : 'فایل محلی',
+    };
+  }
+  if (/^data:(image|audio|video|text\/plain|application\/pdf)[;,]/i.test(trimmed)) {
+    const kind = detectMediaKindFromUrl(trimmed);
+    const kindTitle = isEn
+      ? kind === 'pdf'
+        ? 'PDF Document'
+        : kind === 'image'
+          ? 'Image'
+          : kind === 'video'
+            ? 'Video'
+            : kind === 'audio'
+              ? 'Audio'
+              : 'Data Document'
+      : kind === 'pdf'
+        ? 'سند PDF'
+        : kind === 'image'
+          ? 'تصویر'
+          : kind === 'video'
+            ? 'ویدیو'
+            : kind === 'audio'
+              ? 'فایل صوتی'
+              : 'سند متنی';
+    return {
+      status: 'ok',
+      url: trimmed,
+      displayTitle: kindTitle,
+    };
+  }
+
   // Block dangerous protocols immediately
   const lower = trimmed.toLowerCase();
   for (const proto of DANGEROUS_PROTOCOLS) {
@@ -228,6 +483,16 @@ export function resolveNavigationInput(
         matchedRule: proto,
       };
     }
+  }
+
+  // Local disk file paths & file:// URLs (e.g. C:/Users/user/Desktop/work.pdf, /home/user/doc.pdf)
+  const localFileUrl = localPathToFileUrl(trimmed);
+  if (localFileUrl) {
+    return {
+      status: 'ok',
+      url: localFileUrl,
+      displayTitle: extractDisplayTitleFromUrl(localFileUrl, options.lang),
+    };
   }
 
   // Determine whether input is a URL or search query
@@ -347,7 +612,7 @@ export function resolveNavigationInput(
   return {
     status: 'ok',
     url: targetUrl,
-    displayTitle: parsed.hostname.replace(/^www\./, ''),
+    displayTitle: extractDisplayTitleFromUrl(targetUrl, options.lang),
     upgradedHttps,
     safeSearchApplied,
   };

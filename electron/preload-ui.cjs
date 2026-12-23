@@ -6,7 +6,7 @@
 
 'use strict';
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('sepanjAPI', {
   isElectron: true,
@@ -29,6 +29,17 @@ contextBridge.exposeInMainWorld('sepanjAPI', {
   sleepTab: (tabId) => ipcRenderer.invoke('tabs:sleep', tabId),
   wakeTab: (tabId) => ipcRenderer.invoke('tabs:wake', tabId),
   captureTabPreview: (tabId) => ipcRenderer.invoke('tabs:capture-preview', tabId),
+  openLocalFileDialog: () => ipcRenderer.invoke('dialog:open-local-file'),
+  getPathForFile: (file) => {
+    try {
+      if (webUtils && typeof webUtils.getPathForFile === 'function') {
+        return webUtils.getPathForFile(file) || '';
+      }
+      return (file && typeof file.path === 'string' && file.path) || '';
+    } catch {
+      return '';
+    }
+  },
 
   // Live Tab Events (URL, Title, Loading, Back/Forward, New Tab Links)
   onTabUpdated: (cb) => {

@@ -35,7 +35,6 @@ const DEFAULT_BLOCKED_DOMAINS = [
 ];
 
 const DANGEROUS_PROTOCOLS = new Set([
-  'file:',
   'cmd:',
   'powershell:',
   'javascript:',
@@ -63,7 +62,6 @@ function isDangerousProtocol(rawUrl) {
   } catch {
     const lower = String(rawUrl || '').trim().toLowerCase();
     return (
-      lower.startsWith('file://') ||
       lower.startsWith('cmd://') ||
       lower.startsWith('javascript:') ||
       lower.startsWith('vbscript:') ||
@@ -174,7 +172,7 @@ function enforceSafeSearchUrl(rawUrl, safeSearchEnabled = true) {
   return null;
 }
 
-function evaluateNetworkRequest(rawUrl, config = {}, resourceType = 'mainFrame') {
+function evaluateNetworkRequest(rawUrl, config = {}, resourceType = 'mainFrame', referrerUrl = '') {
   if (isDangerousProtocol(rawUrl)) {
     return { action: 'block', reason: 'dangerous-protocol', rule: rawUrl.split(':')[0] };
   }
@@ -183,6 +181,14 @@ function evaluateNetworkRequest(rawUrl, config = {}, resourceType = 'mainFrame')
   try {
     parsed = new URL(rawUrl);
   } catch {
+    return { action: 'allow' };
+  }
+
+  if (parsed.protocol === 'file:') {
+    const ref = String(referrerUrl || '').trim().toLowerCase();
+    if (ref.startsWith('http://') || ref.startsWith('https://')) {
+      return { action: 'block', reason: 'remote-file-access', rule: 'file:' };
+    }
     return { action: 'allow' };
   }
 

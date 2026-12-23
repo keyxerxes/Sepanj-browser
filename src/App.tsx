@@ -42,6 +42,7 @@ import {
   Wand2,
   Aperture,
   Globe,
+  FileText,
 } from 'lucide-react';
 import type {
   BrowserPersistedState,
@@ -83,6 +84,10 @@ import {
   selectTabWithSplitGuard,
   appendTabHistory,
   parseSepanjSearchUrl,
+  isElectronViewUrl,
+  isLocalFileUrl,
+  extractDisplayTitleFromUrl,
+  localPathToFileUrl,
 } from './utils/browserEngine';
 import {
   DEFAULT_TOOLBAR_LAYOUT,
@@ -167,6 +172,8 @@ interface ElectronBridgeApi {
   setTabMuted?: (tabId: string, muted: boolean) => Promise<unknown>;
   sleepTab?: (tabId: string) => Promise<unknown>;
   wakeTab?: (tabId: string) => Promise<unknown>;
+  openLocalFileDialog?: () => Promise<{ ok?: boolean; canceled?: boolean; fileUrls?: string[] }>;
+  getPathForFile?: (file: File) => string;
   setSplitView?: (primaryId: string, secondaryId: string | null, ratio?: number) => Promise<unknown>;
   updateContentBounds?: (bounds: { x: number; y: number; width: number; height: number }) => Promise<unknown>;
   setOverlayActive?: (active: boolean) => Promise<unknown>;
@@ -332,7 +339,7 @@ function getElectronBridge(): ElectronBridgeApi | undefined {
 }
 
 function isWebHttpUrl(url: string): boolean {
-  return url.startsWith('https://') || url.startsWith('http://');
+  return isElectronViewUrl(url);
 }
 
 function mapElectronPermissionToKind(
@@ -545,6 +552,8 @@ export default function App() {
   const [translateInput, setTranslateInput] = useState('');
   const [translateTrigger, setTranslateTrigger] = useState(0);
   const [reloadCounters, setReloadCounters] = useState<Record<string, number>>({});
+  const [localBlobFiles, setLocalBlobFiles] = useState<Record<string, { name: string; mime: string }>>({});
+  const filePickerInputRef = useRef<HTMLInputElement | null>(null);
   const [downloads, setDownloads] = useState<DownloadItem[]>([]);
   const [screenshotBanner, setScreenshotBanner] = useState<string | null>(null);
   const [permissionRequest, setPermissionRequest] = useState<PermissionPromptRequest | null>(null);
@@ -554,7 +563,7 @@ export default function App() {
   const [passwordPrompt, setPasswordPrompt] = useState<PasswordPromptRequest | null>(null);
   const [updateState, setUpdateState] = useState<AppUpdateState>({
     status: 'idle',
-    currentVersion: '1.1.0',
+    currentVersion: '1.2.0',
     latestVersion: null,
     releaseNotes: '',
     isPortable: false,
@@ -975,8 +984,7 @@ export default function App() {
       const langNow = languageRef.current;
       const fresh = createNewTab(
         url,
-        url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0] ||
-          localizePair('تب جدید', 'New Tab', langNow),
+        extractDisplayTitleFromUrl(url, langNow),
         false
       );
       setState((prev) => ({
@@ -1346,7 +1354,39 @@ export default function App() {
       const mod = e.ctrlKey || e.metaKey;
       if (!mod) return;
       const key = e.key.toLowerCase();
-      if (key === 't') {
+      if (key === 'o' && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        const bridge = getElectronBridge();
+        if (bridge?.isElectron && bridge.openLocalFileDialog) {
+          bridge
+            .openLocalFileDialog()
+            .then((res) => {
+              if (!res?.ok || !Array.isArray(res.fileUrls) || res.fileUrls.length === 0) return;
+              const targetId = stateRef.current.activeTabId;
+              res.fileUrls.forEach((fileUrl, idx) => {
+                if (idx === 0 && targetId) {
+                  handleNavigateRef.current(targetId, fileUrl);
+                } else {
+                  const fresh = createNewTab(
+                    fileUrl,
+                    extractDisplayTitleFromUrl(fileUrl, languageRef.current),
+                    false
+                  );
+                  setState((p) => ({
+                    ...p,
+                    tabs: [...p.tabs, fresh],
+                    activeTabId: fresh.id,
+                  }));
+                  bridge.ensureTab?.(fresh.id, fileUrl).catch(() => {});
+                  bridge.selectTab?.(fresh.id).catch(() => {});
+                }
+              });
+            })
+            .catch(() => {});
+        } else {
+          filePickerInputRef.current?.click();
+        }
+      } else if (key === 't') {
         e.preventDefault();
         handleNewTab();
       } else if (key === 'w') {
@@ -1476,6 +1516,74 @@ export default function App() {
       };
     });
   };
+
+  const handleNavigateRef = useRef(handleNavigate);
+  handleNavigateRef.current = handleNavigate;
+
+  const handleOpenLocalFiles = useCallback((files: FileList | File[], targetTabId?: string) => {
+    const list = Array.from(files || []);
+    if (list.length === 0) return;
+    const bridge = getElectronBridge();
+    const preferredTabId = targetTabId || stateRef.current.activeTabId;
+
+    list.forEach((file, idx) => {
+      const diskPath = bridge?.isElectron ? bridge.getPathForFile?.(file) || '' : '';
+      const fileUrl = diskPath ? localPathToFileUrl(diskPath) : null;
+
+      if (fileUrl) {
+        if (idx === 0 && preferredTabId) {
+          handleNavigateRef.current(preferredTabId, fileUrl);
+        } else {
+          const fresh = createNewTab(
+            fileUrl,
+            file.name || extractDisplayTitleFromUrl(fileUrl, languageRef.current),
+            false
+          );
+          setState((prev) => ({
+            ...prev,
+            tabs: [...prev.tabs, fresh],
+            activeTabId: fresh.id,
+          }));
+          bridge?.ensureTab?.(fresh.id, fileUrl).catch(() => {});
+          bridge?.selectTab?.(fresh.id).catch(() => {});
+        }
+        return;
+      }
+
+      const blobUrl = URL.createObjectURL(file);
+      const mime = file.type || '';
+      setLocalBlobFiles((prev) => ({
+        ...prev,
+        [blobUrl]: { name: file.name, mime },
+      }));
+
+      if (idx === 0 && preferredTabId) {
+        setState((prev) => {
+          const updatedTabs = prev.tabs.map((t) => {
+            if (t.id !== preferredTabId) return t;
+            const nextHist = appendTabHistory(t.history, t.historyIndex, blobUrl);
+            return {
+              ...t,
+              url: blobUrl,
+              title: file.name || t.title,
+              sleeping: false,
+              history: nextHist.history,
+              historyIndex: nextHist.historyIndex,
+              lastActiveAt: Date.now(),
+            };
+          });
+          return { ...prev, tabs: updatedTabs };
+        });
+      } else {
+        const fresh = createNewTab(blobUrl, file.name || 'Local File', false);
+        setState((prev) => ({
+          ...prev,
+          tabs: [...prev.tabs, fresh],
+          activeTabId: fresh.id,
+        }));
+      }
+    });
+  }, []);
 
   const handleGoBack = async () => {
     if (!activeTab) return;
@@ -3131,8 +3239,31 @@ export default function App() {
     >
     <div
       dir="ltr"
+      onDragOver={(e) => {
+        if (e.dataTransfer?.types?.includes('Files')) {
+          e.preventDefault();
+        }
+      }}
+      onDrop={(e) => {
+        if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+          e.preventDefault();
+          handleOpenLocalFiles(e.dataTransfer.files, activeTab?.id);
+        }
+      }}
       className="flex h-[100dvh] w-screen overflow-hidden bg-[#F5F6F8] dark:bg-[#111318] text-slate-900 dark:text-slate-100"
     >
+      <input
+        ref={filePickerInputRef}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            handleOpenLocalFiles(e.target.files, activeTab?.id);
+          }
+          e.target.value = '';
+        }}
+      />
       <WelcomeSplash visible={showWelcome} onFinish={() => setShowWelcome(false)} />
 
       {/* Left Collapsible Vertical Sidebar (Slide-over Drawer on Mobile) */}
@@ -3367,7 +3498,11 @@ export default function App() {
                 )}
                 className={`${isEn ? 'mr-1.5 sm:mr-2' : 'ml-1.5 sm:ml-2'} shrink-0 flex items-center justify-center rounded-md p-1 text-emerald-600 dark:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:scale-110 transition-all duration-200`}
               >
-                {activeTab.url.startsWith('http://') ? (
+                {isLocalFileUrl(activeTab.url) ||
+                activeTab.url.startsWith('blob:') ||
+                activeTab.url.startsWith('data:') ? (
+                  <FileText className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" />
+                ) : activeTab.url.startsWith('http://') ? (
                   <ShieldAlert className="h-3.5 w-3.5 text-amber-500" />
                 ) : (
                   <Lock className="h-3.5 w-3.5" />
@@ -3379,7 +3514,10 @@ export default function App() {
                 type="text"
                 value={omniboxValue}
                 onChange={(e) => setOmniboxValue(e.target.value)}
-                placeholder={tr('جستجو یا آدرس سایت...', 'Search or enter web address...')}
+                placeholder={tr(
+                  'جستجو، آدرس سایت یا مسیر فایل...',
+                  'Search, web URL, or file path...'
+                )}
                 aria-label={tr('نوار آدرس و جستجو', 'Address and search bar')}
                 dir="auto"
                 className="min-w-0 flex-1 bg-transparent text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
@@ -4289,6 +4427,8 @@ export default function App() {
                       setSepanjStoreOpen(true);
                     }}
                     tabTools={getTabTools(tab.id)}
+                    localFileMeta={localBlobFiles[tab.url]}
+                    onOpenLocalFiles={handleOpenLocalFiles}
                     onZapperExited={(exitedTabId) => {
                       setTabToolsById((prev) => {
                         const cur = prev[exitedTabId];
@@ -4372,6 +4512,8 @@ export default function App() {
                     setSepanjStoreOpen(true);
                   }}
                   tabTools={getTabTools(splitTab.id)}
+                  localFileMeta={localBlobFiles[splitTab.url]}
+                  onOpenLocalFiles={handleOpenLocalFiles}
                   onZapperExited={(exitedTabId) => {
                     setTabToolsById((prev) => {
                       const cur = prev[exitedTabId];

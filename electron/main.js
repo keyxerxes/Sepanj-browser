@@ -122,6 +122,28 @@ function attachBossKeyHandler(wc) {
   if (!wc || wc.isDestroyed()) return;
   wc.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown' || input.isAutoRepeat) return;
+    const isModO =
+      (input.control || input.meta) &&
+      !input.alt &&
+      !input.shift &&
+      String(input.key || '').toLowerCase() === 'o';
+    if (isModO && mainWindow && !mainWindow.isDestroyed()) {
+      event.preventDefault();
+      dialog
+        .showOpenDialog(mainWindow, {
+          title: browserLanguage === 'en' ? 'Open File in Sepanj Browser' : 'باز کردن فایل در مرورگر سپنج',
+          properties: ['openFile', 'multiSelections'],
+        })
+        .then((res) => {
+          if (!res.canceled && Array.isArray(res.filePaths)) {
+            for (const fp of res.filePaths) {
+              mainWindow?.webContents.send('tabs:external-open', pathToFileURL(fp).href);
+            }
+          }
+        })
+        .catch(() => {});
+      return;
+    }
     const isF9 = input.key === 'F9' && !input.control && !input.meta && !input.alt;
     const isAltShiftB =
       Boolean(input.alt && input.shift && !input.control && !input.meta) &&
@@ -256,7 +278,48 @@ function normalizeOriginKey(rawUrl) {
 }
 
 function isWebUrl(url) {
-  return typeof url === 'string' && (url.startsWith('http://') || url.startsWith('https://'));
+  if (typeof url !== 'string') return false;
+  const lower = url.trim().toLowerCase();
+  return (
+    lower.startsWith('http://') ||
+    lower.startsWith('https://') ||
+    lower.startsWith('file://') ||
+    lower.startsWith('chrome-extension://') ||
+    /^data:(image|audio|video|text\/plain|application\/pdf)[;,]/i.test(lower)
+  );
+}
+
+function isRemoteFileAccessBlocked(targetUrl, sourceUrl) {
+  const target = String(targetUrl || '').trim().toLowerCase();
+  if (!target.startsWith('file:')) return false;
+  const source = String(sourceUrl || '').trim().toLowerCase();
+  return source.startsWith('http://') || source.startsWith('https://');
+}
+
+const pendingLaunchFileUrls = [];
+
+function resolveLaunchArgToFileUrl(rawArg) {
+  const str = String(rawArg || '').trim();
+  if (!str || str.startsWith('-') || str === '.') return null;
+  if (/^file:\/\//i.test(str)) return str;
+  const lowerBase = path.basename(str).toLowerCase();
+  if (
+    lowerBase === 'main.js' ||
+    lowerBase === 'loader.js' ||
+    lowerBase === 'main.jsc' ||
+    lowerBase === 'app.asar' ||
+    lowerBase.endsWith('.exe') ||
+    lowerBase.endsWith('.dll')
+  ) {
+    return null;
+  }
+  try {
+    const resolved = path.resolve(str);
+    if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
+      return pathToFileURL(resolved).href;
+    }
+  } catch {}
+  return null;
 }
 
 let layoutState = {
@@ -457,12 +520,27 @@ function applySplitBounds() {
   }
 }
 
+function formatDisplayTitle(wc) {
+  const rawTitle = wc.getTitle();
+  const curUrl = wc.getURL();
+  if (curUrl && curUrl.startsWith('file://')) {
+    if (!rawTitle || rawTitle.startsWith('file://')) {
+      try {
+        const u = new URL(curUrl);
+        const seg = decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() || '');
+        if (seg) return seg;
+      } catch {}
+    }
+  }
+  return rawTitle;
+}
+
 function emitTabUpdate(tabId, wc, extra = {}) {
   if (!mainWindow || mainWindow.isDestroyed() || !wc || wc.isDestroyed()) return;
   mainWindow.webContents.send('tabs:updated', {
     tabId,
     url: wc.getURL(),
-    title: wc.getTitle(),
+    title: formatDisplayTitle(wc),
     canGoBack: wc.navigationHistory ? wc.navigationHistory.canGoBack() : wc.canGoBack(),
     canGoForward: wc.navigationHistory ? wc.navigationHistory.canGoForward() : wc.canGoForward(),
     ...extra,
@@ -565,6 +643,7 @@ function createRealTabView(tabId, initialUrl) {
       nodeIntegration: false,
       enableRemoteModule: false,
       webSecurity: true,
+      plugins: true,
       backgroundThrottling: false,
     },
   });
@@ -574,9 +653,9 @@ function createRealTabView(tabId, initialUrl) {
     wc.setUserAgent(getActiveUserAgent());
   } catch {}
 
-  // Enforce dangerous protocol guard only (file://, cmd://, powershell://)
+  // Enforce dangerous protocol guard and prevent remote http(s) sites from redirecting into file://
   wc.on('will-navigate', (event, targetUrl) => {
-    if (isDangerousProtocol(targetUrl)) {
+    if (isDangerousProtocol(targetUrl) || isRemoteFileAccessBlocked(targetUrl, wc.getURL())) {
       event.preventDefault();
     }
   });
@@ -584,11 +663,19 @@ function createRealTabView(tabId, initialUrl) {
   // Chrome-like popup & target="_blank" handling:
   // Allow real OAuth / login / payment popup windows (so Google Login works!),
   // and open normal _blank links in a managed tab.
-  wc.setWindowOpenHandler(({ url, disposition, features }) => {
-    if (isDangerousProtocol(url)) {
+  wc.setWindowOpenHandler(({ url, disposition, features, referrer }) => {
+    if (
+      isDangerousProtocol(url) ||
+      isRemoteFileAccessBlocked(url, (referrer && referrer.url) || wc.getURL())
+    ) {
       return { action: 'deny' };
     }
-    const evalResult = evaluateNetworkRequest(url, browserConfig, 'mainFrame');
+    const evalResult = evaluateNetworkRequest(
+      url,
+      browserConfig,
+      'mainFrame',
+      (referrer && referrer.url) || wc.getURL()
+    );
     if (evalResult.action === 'block') {
       return { action: 'deny' };
     }
@@ -715,7 +802,7 @@ function configureBrowserSession() {
       return;
     }
 
-    // Fast path: when optional privacy & data-saver filters are off, only block dangerous protocols
+    // Fast path: when optional privacy & data-saver filters are off, block dangerous protocols and remote-to-file access
     if (
       !browserConfig.adAndTrackerBlocking &&
       !browserConfig.httpsOnly &&
@@ -723,7 +810,7 @@ function configureBrowserSession() {
       !browserConfig.dataSaverEnabled &&
       (!browserConfig.customBlockedDomains || browserConfig.customBlockedDomains.length === 0)
     ) {
-      if (isDangerousProtocol(details.url)) {
+      if (isDangerousProtocol(details.url) || isRemoteFileAccessBlocked(details.url, details.referrer)) {
         callback({ cancel: true });
         return;
       }
@@ -731,7 +818,12 @@ function configureBrowserSession() {
       return;
     }
 
-    const decision = evaluateNetworkRequest(details.url, browserConfig, details.resourceType);
+    const decision = evaluateNetworkRequest(
+      details.url,
+      browserConfig,
+      details.resourceType,
+      details.referrer || ''
+    );
     if (decision.action === 'block') {
       if (decision.reason === 'data-saver') {
         mainWindow?.webContents.send('privacy:data-saved', {
@@ -1816,6 +1908,54 @@ function registerIpcHandlers() {
     return { ok: true };
   });
 
+  ipcMain.handle('dialog:open-local-file', async (event) => {
+    if (!isMainUiSender(event) || !mainWindow || mainWindow.isDestroyed()) {
+      return { ok: false, fileUrls: [] };
+    }
+    const isEn = browserLanguage === 'en';
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: isEn ? 'Open File in Sepanj Browser' : 'باز کردن فایل در مرورگر سپنج',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        {
+          name: isEn ? 'All Supported Files' : 'تمام فایل‌های پشتیبانی‌شده',
+          extensions: [
+            'pdf',
+            'png',
+            'jpg',
+            'jpeg',
+            'webp',
+            'gif',
+            'svg',
+            'bmp',
+            'mp4',
+            'webm',
+            'm4v',
+            'mov',
+            'mp3',
+            'wav',
+            'ogg',
+            'm4a',
+            'flac',
+            'html',
+            'htm',
+            'txt',
+            'json',
+            'xml',
+            'csv',
+            'md',
+          ],
+        },
+        { name: isEn ? 'All Files' : 'همه فایل‌ها', extensions: ['*'] },
+      ],
+    });
+    if (result.canceled || !Array.isArray(result.filePaths) || result.filePaths.length === 0) {
+      return { ok: false, canceled: true, fileUrls: [] };
+    }
+    const fileUrls = result.filePaths.map((fp) => pathToFileURL(fp).href);
+    return { ok: true, fileUrls };
+  });
+
   ipcMain.handle('tabs:reload', (event, tabId) => {
     if (!isMainUiSender(event)) return { ok: false };
     tabViews.get(tabId)?.view?.webContents.reload();
@@ -2803,8 +2943,34 @@ app.whenReady().then(async () => {
   autoUpdaterController.registerIpc();
 
   await createMainWindow();
+  for (const arg of process.argv.slice(1)) {
+    const fileUrl = resolveLaunchArgToFileUrl(arg);
+    if (fileUrl) pendingLaunchFileUrls.push(fileUrl);
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.once('did-finish-load', () => {
+      while (pendingLaunchFileUrls.length > 0) {
+        const nextFileUrl = pendingLaunchFileUrls.shift();
+        if (nextFileUrl && mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('tabs:external-open', nextFileUrl);
+        }
+      }
+    });
+  }
   bootstrapExtensionsOnStartup().catch(() => {});
   autoUpdaterController.scheduleBackgroundCheck(7000);
+});
+
+app.on('open-file', (event, filePath) => {
+  event.preventDefault();
+  const fileUrl = resolveLaunchArgToFileUrl(filePath);
+  if (!fileUrl) return;
+  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isLoading()) {
+    mainWindow.webContents.send('tabs:external-open', fileUrl);
+    mainWindow.focus();
+  } else {
+    pendingLaunchFileUrls.push(fileUrl);
+  }
 });
 
 app.on('before-quit', (event) => {

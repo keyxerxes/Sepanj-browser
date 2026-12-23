@@ -652,7 +652,35 @@ async function startServer() {
     }
   });
 
-  // 5. SSRF-Hardened Compatibility Proxy (strips X-Frame-Options and injects Sepanj camera/mic effects)
+  // 5. SSRF-Hardened Compatibility Proxy (strips X-Frame-Options, supports PDF/media streaming & Range requests)
+  const inferInlineMimeFromPath = (pathname: string): string => {
+    const clean = pathname.toLowerCase();
+    if (clean.endsWith('.pdf')) return 'application/pdf';
+    if (clean.endsWith('.png')) return 'image/png';
+    if (clean.endsWith('.jpg') || clean.endsWith('.jpeg')) return 'image/jpeg';
+    if (clean.endsWith('.gif')) return 'image/gif';
+    if (clean.endsWith('.webp')) return 'image/webp';
+    if (clean.endsWith('.avif')) return 'image/avif';
+    if (clean.endsWith('.svg')) return 'image/svg+xml';
+    if (clean.endsWith('.bmp')) return 'image/bmp';
+    if (clean.endsWith('.ico')) return 'image/x-icon';
+    if (clean.endsWith('.mp4') || clean.endsWith('.m4v')) return 'video/mp4';
+    if (clean.endsWith('.webm')) return 'video/webm';
+    if (clean.endsWith('.mov')) return 'video/quicktime';
+    if (clean.endsWith('.ogv')) return 'video/ogg';
+    if (clean.endsWith('.mp3')) return 'audio/mpeg';
+    if (clean.endsWith('.wav')) return 'audio/wav';
+    if (clean.endsWith('.ogg') || clean.endsWith('.opus')) return 'audio/ogg';
+    if (clean.endsWith('.m4a') || clean.endsWith('.aac')) return 'audio/mp4';
+    if (clean.endsWith('.flac')) return 'audio/flac';
+    if (clean.endsWith('.json')) return 'application/json; charset=utf-8';
+    if (clean.endsWith('.xml')) return 'application/xml; charset=utf-8';
+    if (clean.endsWith('.txt') || clean.endsWith('.md') || clean.endsWith('.csv') || clean.endsWith('.log')) {
+      return 'text/plain; charset=utf-8';
+    }
+    return '';
+  };
+
   app.get('/api/proxy', async (req, res) => {
     const allowedCamera = new Set([
       'allow',
@@ -689,38 +717,52 @@ async function startServer() {
     }
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
+    const headerTimer = setTimeout(() => controller.abort(), 15000);
+    let headersReceived = false;
     try {
+      const upstreamHeaders: Record<string, string> = {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36',
+        Accept:
+          'text/html,application/xhtml+xml,application/xml;q=0.9,application/pdf,image/*,video/*,audio/*,*/*;q=0.8',
+        'Accept-Language': 'fa-IR,fa;q=0.9,en-US;q=0.8,en;q=0.7',
+      };
+      const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range.trim() : '';
+      if (rangeHeader && /^bytes=\d*-\d*(,\s*\d*-\d*)*$/i.test(rangeHeader)) {
+        upstreamHeaders.Range = rangeHeader;
+      }
+
       const upstream = await fetch(validated.toString(), {
         redirect: 'follow',
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36',
-          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-          'Accept-Language': 'fa-IR,fa;q=0.9,en-US;q=0.8,en;q=0.7',
-        },
+        headers: upstreamHeaders,
         signal: controller.signal,
       });
+      clearTimeout(headerTimer);
+      headersReceived = true;
 
       const finalValid = await validatePublicHttpUrl(upstream.url || validated.toString());
       if (!finalValid) {
+        controller.abort();
         res.status(403).send('انتقال به آدرس داخلی مسدود شد.');
         return;
       }
 
-      const contentType = upstream.headers.get('content-type') || 'text/html; charset=utf-8';
-      const MAX_PROXY_BYTES = 10 * 1024 * 1024;
-      const declaredLen = Number(upstream.headers.get('content-length') || 0);
-      if (Number.isFinite(declaredLen) && declaredLen > MAX_PROXY_BYTES) {
-        res.status(413).send('حجم فایل بیشتر از حد مجاز (۱۰ مگابایت) است.');
-        return;
+      let contentType = upstream.headers.get('content-type') || '';
+      const inferred = inferInlineMimeFromPath(finalValid.pathname);
+      if (
+        (!contentType ||
+          /^application\/octet-stream\b/i.test(contentType) ||
+          /^binary\/octet-stream\b/i.test(contentType)) &&
+        inferred
+      ) {
+        contentType = inferred;
+      } else if (!contentType) {
+        contentType = 'text/html; charset=utf-8';
       }
 
-      const rawBuf = Buffer.from(await upstream.arrayBuffer());
-      if (rawBuf.length > MAX_PROXY_BYTES) {
-        res.status(413).send('حجم پاسخ بیشتر از حد مجاز (۱۰ مگابایت) است.');
-        return;
-      }
+      const lowerCt = contentType.toLowerCase();
+      const isHtml =
+        lowerCt.includes('text/html') || lowerCt.includes('application/xhtml+xml');
 
       res.removeHeader('X-Frame-Options');
       res.removeHeader('Content-Security-Policy');
@@ -728,13 +770,21 @@ async function startServer() {
         'Permissions-Policy',
         'camera=*, microphone=*, geolocation=*, display-capture=*, fullscreen=*'
       );
-      const lowerCt = contentType.toLowerCase();
-      res.setHeader(
-        'Content-Type',
-        lowerCt.includes('html') ? 'text/html; charset=utf-8' : contentType
-      );
 
-      if (lowerCt.includes('html')) {
+      if (isHtml) {
+        const MAX_HTML_BYTES = 10 * 1024 * 1024;
+        const declaredLen = Number(upstream.headers.get('content-length') || 0);
+        if (Number.isFinite(declaredLen) && declaredLen > MAX_HTML_BYTES) {
+          controller.abort();
+          res.status(413).send('حجم صفحه بیشتر از حد مجاز (۱۰ مگابایت) است.');
+          return;
+        }
+        const rawBuf = Buffer.from(await upstream.arrayBuffer());
+        if (rawBuf.length > MAX_HTML_BYTES) {
+          res.status(413).send('حجم پاسخ بیشتر از حد مجاز (۱۰ مگابایت) است.');
+          return;
+        }
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
         res.status(upstream.status).send(
           rewriteHtmlForCompatFrame(rawBuf.toString('utf-8'), finalValid.toString(), {
             cameraMode,
@@ -743,15 +793,86 @@ async function startServer() {
             forceDark,
           })
         );
-      } else {
-        res.status(upstream.status).send(rawBuf);
+        return;
+      }
+
+      // Non-HTML files (PDF, video, audio, image, text, JSON): stream inline with Range support
+      const MAX_MEDIA_BYTES = 150 * 1024 * 1024;
+      const declaredLen = Number(upstream.headers.get('content-length') || 0);
+      if (Number.isFinite(declaredLen) && declaredLen > MAX_MEDIA_BYTES) {
+        controller.abort();
+        res.status(413).send('حجم فایل بیشتر از حد مجاز (۱۵۰ مگابایت) است.');
+        return;
+      }
+
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Content-Disposition', 'inline');
+      if (lowerCt.includes('svg') || lowerCt.includes('xml')) {
+        res.setHeader('Content-Security-Policy', 'sandbox');
+      }
+      const contentRange = upstream.headers.get('content-range');
+      const acceptRanges = upstream.headers.get('accept-ranges');
+      const contentLength = upstream.headers.get('content-length');
+      if (contentRange) res.setHeader('Content-Range', contentRange);
+      if (acceptRanges) res.setHeader('Accept-Ranges', acceptRanges);
+      if (contentLength) res.setHeader('Content-Length', contentLength);
+
+      res.status(upstream.status);
+
+      if (!upstream.body) {
+        res.end();
+        return;
+      }
+
+      const reader = upstream.body.getReader();
+      let clientClosed = false;
+      res.on('close', () => {
+        clientClosed = true;
+        try {
+          controller.abort();
+        } catch {}
+        try {
+          reader.cancel().catch(() => {});
+        } catch {}
+      });
+
+      let transferred = 0;
+      while (!clientClosed) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          transferred += value.byteLength;
+          if (transferred > MAX_MEDIA_BYTES) {
+            try {
+              controller.abort();
+            } catch {}
+            res.destroy();
+            return;
+          }
+          const ok = res.write(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+          if (!ok && !clientClosed) {
+            await new Promise<void>((resolve) => {
+              res.once('drain', resolve);
+              res.once('close', resolve);
+            });
+          }
+        }
+      }
+      if (!clientClosed) {
+        res.end();
       }
     } catch {
-      res.status(502).send(
-        '<!doctype html><html lang="fa" dir="rtl"><body style="font-family:Vazirmatn,Tahoma,sans-serif;background:#111318;color:#e2e8f0;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;padding:24px;text-align:center"><div><h2 style="margin-bottom:8px">خطا در برقراری ارتباط با وب‌سایت</h2><p style="color:#94a3b8;font-size:14px">سرور وب‌سایت پاسخ نداد یا اتصال برقرار نشد. می‌توانید از گزینه «باز کردن مستقیم» یا «حالت عادی» استفاده کنید.</p></div></body></html>'
-      );
+      if (!res.headersSent) {
+        res.status(502).send(
+          '<!doctype html><html lang="fa" dir="rtl"><body style="font-family:Vazirmatn,Tahoma,sans-serif;background:#111318;color:#e2e8f0;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;padding:24px;text-align:center"><div><h2 style="margin-bottom:8px">خطا در برقراری ارتباط با وب‌سایت</h2><p style="color:#94a3b8;font-size:14px">سرور وب‌سایت پاسخ نداد یا اتصال برقرار نشد. می‌توانید از گزینه «باز کردن مستقیم» یا «حالت عادی» استفاده کنید.</p></div></body></html>'
+        );
+      } else {
+        res.end();
+      }
     } finally {
-      clearTimeout(timer);
+      if (!headersReceived) {
+        clearTimeout(headerTimer);
+      }
     }
   });
 

@@ -11,6 +11,11 @@ import {
   appendTabHistory,
   validateCustomBlockedDomain,
   parseSepanjSearchUrl,
+  localPathToFileUrl,
+  isLocalFileUrl,
+  isElectronViewUrl,
+  detectMediaKindFromUrl,
+  extractDisplayTitleFromUrl,
   DEFAULT_EXTENSIONS,
 } from './browserEngine';
 import {
@@ -84,14 +89,22 @@ const defaultPrivacy: PrivacySettings = {
   customBlockedDomains: ['example-blocked.ir'],
 };
 
-test('blocks dangerous protocols like file:// and cmd://', () => {
-  const fileRes = resolveNavigationInput('file:///etc/passwd', defaultPrivacy);
-  assert.equal(fileRes.status, 'blocked-protocol');
-  assert.equal(fileRes.matchedRule, 'file:');
-
+test('blocks dangerous protocols like cmd://, powershell://, vbscript:, and javascript:', () => {
   const cmdRes = resolveNavigationInput('cmd://calc.exe', defaultPrivacy);
   assert.equal(cmdRes.status, 'blocked-protocol');
   assert.equal(cmdRes.matchedRule, 'cmd:');
+
+  const psRes = resolveNavigationInput('powershell://Invoke-Expression', defaultPrivacy);
+  assert.equal(psRes.status, 'blocked-protocol');
+  assert.equal(psRes.matchedRule, 'powershell:');
+
+  const vbsRes = resolveNavigationInput('vbscript:msgbox(1)', defaultPrivacy);
+  assert.equal(vbsRes.status, 'blocked-protocol');
+  assert.equal(vbsRes.matchedRule, 'vbscript:');
+
+  const jsRes = resolveNavigationInput('javascript:alert(1)', defaultPrivacy);
+  assert.equal(jsRes.status, 'blocked-protocol');
+  assert.equal(jsRes.matchedRule, 'javascript:');
 });
 
 test('upgrades HTTP URLs to HTTPS when HTTPS-Only mode is enabled', () => {
@@ -920,7 +933,7 @@ test('bundles complete offline English translations for widgets, camera policies
   assert.ok(enSlidesHtml && enSlidesHtml.includes('Slide 1 of 1'));
 
   // English navigation & domain validation messages
-  const enBlocked = resolveNavigationInput('file:///etc/passwd', defaultPrivacy, { lang: 'en' });
+  const enBlocked = resolveNavigationInput('cmd://calc.exe', defaultPrivacy, { lang: 'en' });
   assert.equal(enBlocked.status, 'blocked-protocol');
   assert.equal(hasPersianScript(enBlocked.displayTitle || ''), false);
 
@@ -929,4 +942,111 @@ test('bundles complete offline English translations for widgets, camera policies
   if (!enDomainErr.ok) {
     assert.equal(hasPersianScript(enDomainErr.error), false);
   }
+});
+
+test('opens local disk paths (Windows/UNC/POSIX/file://), detects inline media/PDFs, and isolates remote file:// access', () => {
+  // Windows forward-slash, backslash, spaces, and quoted paths
+  const winForward = resolveNavigationInput('C:/Users/user/Desktop/work.pdf', defaultPrivacy);
+  assert.equal(winForward.status, 'ok');
+  assert.equal(winForward.url, 'file:///C:/Users/user/Desktop/work.pdf');
+  assert.equal(winForward.displayTitle, 'work.pdf');
+  assert.equal(isLocalFileUrl(winForward.url), true);
+  assert.equal(isElectronViewUrl(winForward.url), true);
+
+  const winBackslashSpaces = resolveNavigationInput('C:\\Users\\user\\Desktop\\my work.pdf', defaultPrivacy);
+  assert.equal(winBackslashSpaces.status, 'ok');
+  assert.equal(winBackslashSpaces.url, 'file:///C:/Users/user/Desktop/my%20work.pdf');
+  assert.equal(winBackslashSpaces.displayTitle, 'my work.pdf');
+
+  const quotedWin = resolveNavigationInput('"C:\\Users\\user\\Desktop\\work.pdf"', defaultPrivacy);
+  assert.equal(quotedWin.status, 'ok');
+  assert.equal(quotedWin.url, 'file:///C:/Users/user/Desktop/work.pdf');
+
+  // UNC network share path
+  assert.equal(localPathToFileUrl('\\\\server\\share\\notes.pdf'), 'file://server/share/notes.pdf');
+
+  // POSIX absolute paths
+  const macVideo = resolveNavigationInput('/Users/alice/Desktop/lecture.mp4', defaultPrivacy);
+  assert.equal(macVideo.status, 'ok');
+  assert.equal(macVideo.url, 'file:///Users/alice/Desktop/lecture.mp4');
+  assert.equal(macVideo.displayTitle, 'lecture.mp4');
+
+  const posixFile = resolveNavigationInput('file:///etc/passwd', defaultPrivacy);
+  assert.equal(posixFile.status, 'ok');
+  assert.equal(posixFile.url, 'file:///etc/passwd');
+
+  // Unnormalized file:// URL normalization
+  assert.equal(localPathToFileUrl('file://C:/test.png'), 'file:///C:/test.png');
+
+  // Safe data URLs pass through while remote PDF/media URLs surface clean filenames
+  const dataPdf = resolveNavigationInput('data:application/pdf;base64,JVBERi0xLjQ=', defaultPrivacy, {
+    lang: 'en',
+  });
+  assert.equal(dataPdf.status, 'ok');
+  assert.equal(dataPdf.displayTitle, 'PDF Document');
+
+  const webPdf = resolveNavigationInput('https://example.org/docs/annual%20report.pdf', defaultPrivacy);
+  assert.equal(webPdf.status, 'ok');
+  assert.equal(webPdf.displayTitle, 'annual report.pdf');
+
+  // Media kind detection & display titles
+  assert.equal(detectMediaKindFromUrl('file:///C:/Users/user/Desktop/work.pdf'), 'pdf');
+  assert.equal(detectMediaKindFromUrl('https://cdn.example.com/clip.mp4?token=1'), 'video');
+  assert.equal(detectMediaKindFromUrl('https://cdn.example.com/track.mp3'), 'audio');
+  assert.equal(detectMediaKindFromUrl('https://cdn.example.com/photo.png'), 'image');
+  assert.equal(detectMediaKindFromUrl('file:///C:/notes.txt'), 'text');
+  assert.equal(detectMediaKindFromUrl('data:application/pdf;base64,JVBERi0='), 'pdf');
+  assert.equal(extractDisplayTitleFromUrl('file:///C:/Users/user/Desktop/work.pdf'), 'work.pdf');
+  assert.equal(extractDisplayTitleFromUrl('https://example.org/files/slides.pdf'), 'slides.pdf');
+
+  // Electron privacy-blocker: allow user/local file://, block remote http/https referrers targeting file://
+  const require = createRequire(import.meta.url);
+  const { evaluateNetworkRequest } = require('../../electron/privacy-blocker.js') as {
+    evaluateNetworkRequest: (
+      rawUrl: string,
+      config: Record<string, unknown>,
+      resourceType?: string,
+      referrerUrl?: string
+    ) => { action: string; reason?: string; rule?: string };
+  };
+
+  const strictPrivacy = {
+    httpsOnly: true,
+    adAndTrackerBlocking: true,
+    safeSearch: true,
+    customBlockedDomains: [],
+    dataSaverEnabled: true,
+  };
+
+  assert.equal(
+    evaluateNetworkRequest('file:///C:/Users/user/Desktop/work.pdf', strictPrivacy, 'mainFrame', '').action,
+    'allow'
+  );
+  assert.equal(
+    evaluateNetworkRequest(
+      'file:///C:/Users/user/Desktop/chapter1.pdf',
+      strictPrivacy,
+      'subFrame',
+      'file:///C:/Users/user/Desktop/index.html'
+    ).action,
+    'allow'
+  );
+
+  const remoteHttpsToFile = evaluateNetworkRequest(
+    'file:///C:/Users/user/Desktop/work.pdf',
+    strictPrivacy,
+    'subFrame',
+    'https://untrusted.example.com/page'
+  );
+  assert.equal(remoteHttpsToFile.action, 'block');
+  assert.equal(remoteHttpsToFile.reason, 'remote-file-access');
+
+  const remoteHttpToFile = evaluateNetworkRequest(
+    'file:///etc/passwd',
+    strictPrivacy,
+    'xhr',
+    'http://untrusted.example.com/'
+  );
+  assert.equal(remoteHttpToFile.action, 'block');
+  assert.equal(remoteHttpToFile.reason, 'remote-file-access');
 });

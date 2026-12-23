@@ -1,5 +1,16 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { BedDouble, ShieldAlert, ExternalLink, RefreshCw, Globe, ShieldCheck } from 'lucide-react';
+import {
+  BedDouble,
+  ShieldAlert,
+  ExternalLink,
+  RefreshCw,
+  Globe,
+  ShieldCheck,
+  FileText,
+  FolderOpen,
+  Upload,
+  Music,
+} from 'lucide-react';
 import type {
   BrowserTab,
   CameraPolicy,
@@ -11,7 +22,13 @@ import type {
   SiteOriginPermissions,
   TabPowerToolsState,
 } from '../types/browser';
-import { resolveNavigationInput, parseSepanjSearchUrl } from '../utils/browserEngine';
+import {
+  resolveNavigationInput,
+  parseSepanjSearchUrl,
+  detectMediaKindFromUrl,
+  isLocalFileUrl,
+  extractLocalDisplayPath,
+} from '../utils/browserEngine';
 import { NewTabPage } from './NewTabPage';
 import {
   MediaLabPage,
@@ -54,6 +71,58 @@ interface BrowserViewportProps {
   onOpenStore?: () => void;
   tabTools?: TabPowerToolsState;
   onZapperExited?: (tabId: string) => void;
+  localFileMeta?: { name: string; mime: string };
+  onOpenLocalFiles?: (files: FileList | File[], targetTabId?: string) => void;
+}
+
+function TextPreviewViewer({ url, title }: { url: string; title: string }) {
+  const { tr } = useI18n();
+  const [content, setContent] = useState<string>('');
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch(url)
+      .then((r) => r.text())
+      .then((txt) => {
+        if (active) {
+          setContent(txt.slice(0, 1_500_000));
+          setFailed(false);
+        }
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [url]);
+
+  if (failed) {
+    return (
+      <div className="flex h-full w-full items-center justify-center p-8 text-xs text-slate-500 dark:text-slate-400">
+        {tr('امکان خواندن متن این فایل وجود نداشت.', 'Unable to read text content from this file.')}
+      </div>
+    );
+  }
+
+  return (
+    <div className="h-full w-full overflow-auto bg-[#FAFAFA] dark:bg-[#0F1218] p-4 sm:p-6">
+      <div className="mx-auto max-w-4xl rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161A23] shadow-sm overflow-hidden">
+        <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 px-4 py-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+          <span className="truncate font-mono-code" dir="ltr">
+            {title}
+          </span>
+        </div>
+        <pre
+          dir="auto"
+          className="p-4 sm:p-5 text-xs sm:text-[13px] leading-relaxed font-mono-code text-slate-800 dark:text-slate-200 whitespace-pre-wrap break-words"
+        >
+          {content}
+        </pre>
+      </div>
+    </div>
+  );
 }
 
 function getOriginSafe(rawUrl: string): string {
@@ -93,6 +162,8 @@ export function BrowserViewport({
   onOpenStore,
   tabTools,
   onZapperExited,
+  localFileMeta,
+  onOpenLocalFiles,
 }: BrowserViewportProps) {
   const { language, dir, tr } = useI18n();
   const isExternalHttp =
@@ -395,6 +466,151 @@ export function BrowserViewport({
               <span>{tr('در حال بارگذاری صفحه...', 'Loading page...')}</span>
             </div>
           )}
+        </div>
+      );
+    }
+
+    // Web preview: local disk file:// URLs (require drag/drop or file selection inside browser sandbox)
+    if (isLocalFileUrl(tab.url)) {
+      const displayPath = extractLocalDisplayPath(tab.url);
+      return (
+        <div
+          dir={dir}
+          className="flex h-full w-full flex-col items-center justify-center bg-[#F5F6F8] dark:bg-[#111318] p-6 sm:p-8 text-center"
+        >
+          <div className="max-w-md w-full rounded-2xl bg-white dark:bg-[#181B22] border border-slate-200 dark:border-slate-800 p-6 sm:p-7 space-y-4 shadow-sm">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400">
+              <FolderOpen className="h-6 w-6" />
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                {tr('باز کردن فایل از سیستم', 'Open Local System File')}
+              </h2>
+              <p
+                dir="ltr"
+                className="font-mono-code text-[11px] text-indigo-600 dark:text-indigo-400 bg-slate-50 dark:bg-slate-900/70 rounded-lg px-2.5 py-1.5 break-all"
+              >
+                {displayPath}
+              </p>
+              <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400 pt-1">
+                {tr(
+                  'در نسخه دسکتاپ (Electron)، آدرس‌های فایل مثل C:/.../work.pdf مستقیماً باز می‌شوند. در پیش‌نمایش وب، مرورگر میزبان به‌خاطر امنیت سیستم‌عامل اجازه دسترسی خودکار به دیسک ندارد؛ فایل را بکشید و رها کنید یا یک‌بار انتخاب کنید:',
+                  'In Desktop mode (Electron), local paths like C:/.../work.pdf open directly. In Web Preview, browser sandboxing requires dropping or picking the file once to display it:'
+                )}
+              </p>
+            </div>
+            <label className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-4 py-2.5 text-xs font-medium text-white transition-colors">
+              <Upload className="h-3.5 w-3.5" />
+              <span>{tr('انتخاب و نمایش فایل', 'Choose & View File')}</span>
+              <input
+                type="file"
+                className="hidden"
+                onChange={(e) => {
+                  if (e.target.files && e.target.files.length > 0 && onOpenLocalFiles) {
+                    onOpenLocalFiles(e.target.files, tab.id);
+                  }
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          </div>
+        </div>
+      );
+    }
+
+    // Web preview: locally opened blob: or data: files (PDF, image, video, audio, text, HTML)
+    if (tab.url.startsWith('blob:') || tab.url.startsWith('data:')) {
+      const mediaKind = detectMediaKindFromUrl(
+        localFileMeta?.name ? `${tab.url}#${localFileMeta.name}` : tab.url,
+        localFileMeta?.mime
+      );
+      const displayName = localFileMeta?.name || tab.title;
+
+      if (mediaKind === 'image') {
+        return (
+          <div className="flex h-full w-full items-center justify-center bg-[#0F1218] p-4 overflow-auto">
+            <img
+              src={tab.url}
+              alt={displayName}
+              className="max-h-full max-w-full object-contain rounded-lg shadow-2xl"
+            />
+          </div>
+        );
+      }
+
+      if (mediaKind === 'video') {
+        return (
+          <div className="flex h-full w-full items-center justify-center bg-[#0B0D12] p-4">
+            <video
+              src={tab.url}
+              controls
+              autoPlay
+              className="max-h-full max-w-full rounded-xl shadow-2xl bg-black"
+            />
+          </div>
+        );
+      }
+
+      if (mediaKind === 'audio') {
+        return (
+          <div
+            dir={dir}
+            className="flex h-full w-full items-center justify-center bg-[#F5F6F8] dark:bg-[#111318] p-6"
+          >
+            <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#181B22] p-6 space-y-4 shadow-md text-center">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400">
+                <Music className="h-6 w-6" />
+              </div>
+              <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                {displayName}
+              </div>
+              <audio src={tab.url} controls autoPlay className="w-full" />
+            </div>
+          </div>
+        );
+      }
+
+      if (mediaKind === 'text') {
+        return <TextPreviewViewer url={tab.url} title={displayName} />;
+      }
+
+      if (mediaKind === 'pdf' || mediaKind === 'html') {
+        return (
+          <iframe
+            src={tab.url}
+            title={displayName}
+            sandbox={mediaKind === 'html' ? 'allow-scripts allow-forms' : undefined}
+            className={`h-full w-full border-0 ${mediaKind === 'pdf' ? 'bg-[#525659]' : 'bg-white'}`}
+          />
+        );
+      }
+
+      return (
+        <div
+          dir={dir}
+          className="flex h-full w-full flex-col items-center justify-center bg-[#F5F6F8] dark:bg-[#111318] p-6 text-center"
+        >
+          <div className="max-w-sm w-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#181B22] p-6 space-y-3 shadow-sm">
+            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+              <FileText className="h-5 w-5" />
+            </div>
+            <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+              {displayName}
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {tr(
+                'این فرمت فایل پیش‌نمایش مستقیم درون‌مرورگری ندارد؛ می‌توانید آن را دانلود یا در سیستم باز کنید.',
+                'This file format cannot be previewed directly inline; you can download or open it locally.'
+              )}
+            </p>
+            <a
+              href={tab.url}
+              download={displayName}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-xs font-medium text-white transition-colors"
+            >
+              <span>{tr('ذخیره / باز کردن فایل', 'Download / Open File')}</span>
+            </a>
+          </div>
         </div>
       );
     }
