@@ -23,10 +23,14 @@ import type {
 import {
   createProcessedCameraStream,
   createDegradedMicrophoneStream,
-  CAMERA_POLICY_META,
-  MIC_DEGRADE_PRESETS,
   type ActiveMediaHandle,
 } from '../utils/mediaProcessor';
+import { useI18n } from '../i18n';
+import {
+  getLocalizedCameraPolicyMeta,
+  getLocalizedMicPresetLabel,
+  getLocalizedSpoofLabel,
+} from '../i18n/dictionaries/catalog';
 
 interface MediaLabPageProps {
   cameraPolicy: CameraPolicy;
@@ -41,16 +45,6 @@ interface MediaLabPageProps {
   onChangeCameraPolicy?: (policy: CameraPolicy) => void;
 }
 
-const CAMERA_EFFECT_CHIPS: Array<{ id: Exclude<CameraPolicy, 'deny'>; label: string }> = [
-  { id: 'allow', label: 'عادی (واقعی)' },
-  { id: 'loading', label: 'فقط دایره لودینگ' },
-  { id: 'low-quality', label: 'کاهش کیفیت' },
-  { id: 'pixelated', label: 'پیکسلی' },
-  { id: 'noisy', label: 'نویز و برفک' },
-  { id: 'glitch', label: 'قطع و وصل' },
-  { id: 'freeze', label: 'فریز طبیعی' },
-];
-
 export function MediaLabPage({
   cameraPolicy,
   micPolicy,
@@ -59,6 +53,7 @@ export function MediaLabPage({
   onCaptureScreenshot,
   onChangeCameraPolicy,
 }: MediaLabPageProps) {
+  const { language, dir, tr } = useI18n();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const waveCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const cameraHandleRef = useRef<ActiveMediaHandle | null>(null);
@@ -133,8 +128,8 @@ export function MediaLabPage({
       micHandleRef.current = handle;
       setMicStatus('active');
       setMicInfo(
-        `${MIC_DEGRADE_PRESETS[res.micIntensity].label}${
-          handle.usedFallbackTone ? ' (شبیه‌ساز صوتی داخلی)' : ''
+        `${getLocalizedMicPresetLabel(res.micIntensity, language)}${
+          handle.usedFallbackTone ? tr(' (شبیه‌ساز صوتی داخلی)', ' (built-in audio simulator)') : ''
         }`
       );
       return;
@@ -156,12 +151,17 @@ export function MediaLabPage({
         },
       };
       setMicStatus('active');
-      setMicInfo('صدای عادی و شفاف میکروفون');
+      setMicInfo(tr('صدای عادی و شفاف میکروفون', 'Clear unmodified microphone audio'));
     } catch {
       const handle = await createDegradedMicrophoneStream('low', false, monitorAudio);
       micHandleRef.current = handle;
       setMicStatus('active');
-      setMicInfo('میکروفون سخت‌افزاری یافت نشد — شبیه‌ساز صوتی فعال');
+      setMicInfo(
+        tr(
+          'میکروفون سخت‌افزاری یافت نشد — شبیه‌ساز صوتی فعال',
+          'No hardware microphone found — audio simulator active'
+        )
+      );
     }
   };
 
@@ -200,16 +200,29 @@ export function MediaLabPage({
     return () => window.clearInterval(timer);
   }, [micStatus, micPolicy]);
 
+  const localizedChips: Array<{ id: Exclude<CameraPolicy, 'deny'>; label: string }> = [
+    { id: 'allow', label: tr('عادی (واقعی)', 'Normal') },
+    { id: 'loading', label: tr('فقط دایره لودینگ', 'Loading Only') },
+    { id: 'low-quality', label: tr('کاهش کیفیت', 'Low-Res') },
+    { id: 'pixelated', label: tr('پیکسلی', 'Pixelated') },
+    { id: 'noisy', label: tr('نویز و برفک', 'Noisy') },
+    { id: 'glitch', label: tr('قطع و وصل', 'Glitch') },
+    { id: 'freeze', label: tr('فریز طبیعی', 'Freeze') },
+  ];
+
   return (
-    <div dir="rtl" className="h-full overflow-y-auto p-4 sm:p-10 bg-[#F8F9FB] dark:bg-[#111318]">
+    <div dir={dir} className="h-full overflow-y-auto p-4 sm:p-10 bg-[#F8F9FB] dark:bg-[#111318]">
       <div className="mx-auto max-w-4xl space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-lg sm:text-xl font-semibold text-slate-900 dark:text-slate-100">
-              آزمایشگاه کنترل هوشمند وبکم و میکروفون
+              {tr('آزمایشگاه کنترل هوشمند وبکم و میکروفون', 'Smart Webcam & Microphone Lab')}
             </h1>
             <p className="mt-1 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-              عملکرد افکت‌های زنده وبکم (دایره لودینگ، کاهش کیفیت، پیکسلی، نویز، قطع و وصل) و خش‌خش میکروفون را آزمایش کنید.
+              {tr(
+                'عملکرد افکت‌های زنده وبکم (دایره لودینگ، کاهش کیفیت، پیکسلی، نویز، قطع و وصل) و خش‌خش میکروفون را آزمایش کنید.',
+                'Test live webcam effects (loading spinner, low-res, pixelated, noisy, glitch, freeze) and microphone static.'
+              )}
             </p>
           </div>
 
@@ -219,7 +232,7 @@ export function MediaLabPage({
             className="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181B22] px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
           >
             <Monitor className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-            <span>ثبت اسکرین‌شات صفحه</span>
+            <span>{tr('ثبت اسکرین‌شات صفحه', 'Take Page Screenshot')}</span>
           </button>
         </div>
 
@@ -230,11 +243,11 @@ export function MediaLabPage({
               <div className="flex items-center gap-2">
                 <Camera className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  وبکم هوشمند (سازگار با سایت‌های تست وبکم)
+                  {tr('وبکم هوشمند (سازگار با سایت‌های تست وبکم)', 'Smart Webcam')}
                 </h2>
               </div>
               <span className="text-xs font-medium text-indigo-600 dark:text-indigo-400">
-                {CAMERA_POLICY_META[cameraPolicy]?.label || cameraPolicy}
+                {getLocalizedCameraPolicyMeta(cameraPolicy, language)?.label || cameraPolicy}
               </span>
             </div>
 
@@ -250,12 +263,15 @@ export function MediaLabPage({
               />
               {cameraStatus === 'idle' && (
                 <p className="relative z-10 text-xs text-slate-400 px-4 text-center">
-                  برای آزمایش، دکمه «تست درخواست وبکم» یا یکی از حالت‌های زیر را بزنید
+                  {tr(
+                    'برای آزمایش، دکمه «تست درخواست وبکم» یا یکی از حالت‌های زیر را بزنید',
+                    'Click "Test Webcam Request" or select any live mode below'
+                  )}
                 </p>
               )}
               {cameraStatus === 'denied' && (
                 <p className="relative z-10 text-xs text-rose-400 px-4 text-center">
-                  دسترسی وبکم توسط کاربر رد شد (NotAllowedError)
+                  {tr('دسترسی وبکم توسط کاربر رد شد (NotAllowedError)', 'Webcam access denied by user (NotAllowedError)')}
                 </p>
               )}
             </div>
@@ -263,10 +279,10 @@ export function MediaLabPage({
             {/* Live Camera Effect Selector Chips */}
             <div className="space-y-1.5">
               <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                تغییر زنده افکت تصویر دوربین (بدون قطع استریم):
+                {tr('تغییر زنده افکت تصویر دوربین (بدون قطع استریم):', 'Switch live camera effect (without disconnecting stream):')}
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                {CAMERA_EFFECT_CHIPS.map((chip) => (
+                {localizedChips.map((chip) => (
                   <button
                     key={chip.id}
                     type="button"
@@ -305,13 +321,13 @@ export function MediaLabPage({
                 className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 py-2.5 text-xs font-medium text-white transition-colors"
               >
                 <Camera className="h-4 w-4" />
-                <span>تست درخواست وبکم</span>
+                <span>{tr('تست درخواست وبکم', 'Test Webcam Request')}</span>
               </button>
               {cameraStatus === 'active' && (
                 <button
                   type="button"
                   onClick={stopCamera}
-                  aria-label="توقف وبکم"
+                  aria-label={tr('توقف وبکم', 'Stop webcam')}
                   className="flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2.5 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
                 >
                   <Square className="h-4 w-4" />
@@ -326,15 +342,15 @@ export function MediaLabPage({
               <div className="flex items-center gap-2">
                 <Mic className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  میکروفون و وویس
+                  {tr('میکروفون و وویس', 'Microphone & Voice')}
                 </h2>
               </div>
               <span className="text-xs text-slate-500">
                 {micPolicy === 'degraded'
-                  ? `افت کیفیت (${micIntensity})`
+                  ? tr(`افت کیفیت (${micIntensity})`, `Degraded (${micIntensity})`)
                   : micPolicy === 'deny'
-                    ? 'رد'
-                    : 'اجازه عادی'}
+                    ? tr('رد', 'Blocked')
+                    : tr('اجازه عادی', 'Allowed')}
               </span>
             </div>
 
@@ -345,10 +361,15 @@ export function MediaLabPage({
                   <p className="mt-2 text-[11px] text-slate-300">{micInfo}</p>
                 </>
               ) : micStatus === 'denied' ? (
-                <p className="text-xs text-rose-400">دسترسی میکروفون رد شد (NotAllowedError)</p>
+                <p className="text-xs text-rose-400">
+                  {tr('دسترسی میکروفون رد شد (NotAllowedError)', 'Microphone access denied (NotAllowedError)')}
+                </p>
               ) : (
                 <p className="text-xs text-slate-400 text-center leading-relaxed">
-                  در حالت افت کیفیت، صدا از فیلتر باندگذر تلفنی، Bitcrusher، نویز سفید، خش‌خش و افت لحظه‌ای عبور می‌کند.
+                  {tr(
+                    'در حالت افت کیفیت، صدا از فیلتر باندگذر تلفنی، Bitcrusher، نویز سفید، خش‌خش و افت لحظه‌ای عبور می‌کند.',
+                    'In degraded mode, audio passes through a telephone bandpass filter, bitcrusher, white noise, static, and brief dropouts.'
+                  )}
                 </p>
               )}
             </div>
@@ -362,7 +383,7 @@ export function MediaLabPage({
                   className="accent-indigo-600 rounded"
                 />
                 <Volume2 className="h-3.5 w-3.5" />
-                <span>پخش زنده خروجی در اسپیکر برای تست</span>
+                <span>{tr('پخش زنده خروجی در اسپیکر برای تست', 'Monitor processed audio in speakers')}</span>
               </label>
             </div>
 
@@ -373,13 +394,13 @@ export function MediaLabPage({
                 className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 py-2.5 text-xs font-medium text-white transition-colors"
               >
                 <Mic className="h-4 w-4" />
-                <span>تست درخواست میکروفون</span>
+                <span>{tr('تست درخواست میکروفون', 'Test Microphone Request')}</span>
               </button>
               {micStatus === 'active' && (
                 <button
                   type="button"
                   onClick={stopMic}
-                  aria-label="توقف میکروفون"
+                  aria-label={tr('توقف میکروفون', 'Stop microphone')}
                   className="flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2.5 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
                 >
                   <Square className="h-4 w-4" />
@@ -399,26 +420,32 @@ interface IdentityLabPageProps {
 }
 
 export function IdentityLabPage({ spoofProfile, onOpenSettings }: IdentityLabPageProps) {
+  const { language, dir, tr } = useI18n();
   const [blockedEventsCount, setBlockedEventsCount] = useState(0);
   const [lastTestMessage, setLastTestMessage] = useState('');
 
   const handleTestVisibilityShield = () => {
     setBlockedEventsCount((c) => c + 3);
     setLastTestMessage(
-      'رویدادهای visibilitychange، blur و focusout مسدود شدند — وضعیت صفحه همچنان visible و فوکوس‌شده ماند.'
+      tr(
+        'رویدادهای visibilitychange، blur و focusout مسدود شدند — وضعیت صفحه همچنان visible و فوکوس‌شده ماند.',
+        'visibilitychange, blur, and focusout events were intercepted — page remains visible and focused.'
+      )
     );
   };
 
   return (
-    <div dir="rtl" className="h-full overflow-y-auto p-6 sm:p-10 bg-[#F8F9FB] dark:bg-[#111318]">
+    <div dir={dir} className="h-full overflow-y-auto p-6 sm:p-10 bg-[#F8F9FB] dark:bg-[#111318]">
       <div className="mx-auto max-w-3xl space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
-              پایداری تب‌ها، حفظ فوکوس و مشخصات سیستم
+              {tr('پایداری تب‌ها، حفظ فوکوس و مشخصات سیستم', 'Tab Persistence, Focus Shield & Spoof Profile')}
             </h1>
             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-              وضعیت محافظ دائمی <span className="font-mono-code">preload-guest.cjs</span> و مشخصات سیستم‌عامل ارسالی به وب‌سایت‌ها
+              {tr('وضعیت محافظ دائمی', 'Status of permanent shield')}{' '}
+              <span className="font-mono-code">preload-guest.cjs</span>{' '}
+              {tr('و مشخصات سیستم‌عامل ارسالی به وب‌سایت‌ها', 'and OS profile sent to websites')}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -427,14 +454,14 @@ export function IdentityLabPage({ spoofProfile, onOpenSettings }: IdentityLabPag
               onClick={handleTestVisibilityShield}
               className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181B22] hover:bg-slate-50 dark:hover:bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
             >
-              تست جابه‌جایی تب ({blockedEventsCount})
+              {tr(`تست جابه‌جایی تب (${blockedEventsCount})`, `Test Tab Switch (${blockedEventsCount})`)}
             </button>
             <button
               type="button"
               onClick={onOpenSettings}
               className="rounded-xl bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-xs font-medium text-white transition-colors"
             >
-              تغییر مشخصات سیستم
+              {tr('تغییر مشخصات سیستم', 'Change System Profile')}
             </button>
           </div>
         </div>
@@ -470,25 +497,27 @@ export function IdentityLabPage({ spoofProfile, onOpenSettings }: IdentityLabPag
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
             <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              پروفایل فعال User-Agent و سیستم‌عامل
+              {tr('پروفایل فعال User-Agent و سیستم‌عامل', 'Active User-Agent & OS Profile')}
             </h2>
           </div>
 
           <div className="space-y-3 text-xs">
             <div className="flex items-center justify-between py-2 border-b border-slate-100 dark:border-slate-800">
-              <span className="text-slate-500 dark:text-slate-400">پروفایل انتخابی</span>
-              <span className="font-medium text-slate-900 dark:text-slate-100">{spoofProfile.label}</span>
+              <span className="text-slate-500 dark:text-slate-400">{tr('پروفایل انتخابی', 'Selected profile')}</span>
+              <span className="font-medium text-slate-900 dark:text-slate-100">
+                {getLocalizedSpoofLabel(spoofProfile, language)}
+              </span>
             </div>
             <div className="flex items-center justify-between py-2 border-b border-slate-100 dark:border-slate-800">
               <span className="text-slate-500 dark:text-slate-400 font-mono-code">navigator.platform</span>
               <span className="font-mono-code text-slate-900 dark:text-slate-100" dir="ltr">
-                {spoofProfile.platform}
+                {spoofProfile.platform || tr('پیش‌فرض واقعی', 'Native default')}
               </span>
             </div>
             <div className="flex items-center justify-between py-2 border-b border-slate-100 dark:border-slate-800">
               <span className="text-slate-500 dark:text-slate-400 font-mono-code">Sec-CH-UA-Platform</span>
               <span className="font-mono-code text-slate-900 dark:text-slate-100" dir="ltr">
-                {spoofProfile.chPlatform}
+                {spoofProfile.chPlatform || tr('پیش‌فرض واقعی', 'Native default')}
               </span>
             </div>
             <div className="pt-1">
@@ -499,7 +528,7 @@ export function IdentityLabPage({ spoofProfile, onOpenSettings }: IdentityLabPag
                 dir="ltr"
                 className="rounded-xl bg-slate-50 dark:bg-[#12151C] border border-slate-200 dark:border-slate-800 p-3 font-mono-code text-[11px] text-slate-700 dark:text-slate-300 break-all"
               >
-                {spoofProfile.userAgent}
+                {spoofProfile.userAgent || tr('پیش‌فرض واقعی مرورگر (بدون تغییر)', 'Real native browser User-Agent')}
               </div>
             </div>
           </div>
@@ -515,6 +544,7 @@ interface ArticleLabPageProps {
 }
 
 export function ArticleLabPage({ findQuery, onQuickTranslate }: ArticleLabPageProps) {
+  const { dir, tr } = useI18n();
   const [selectedSnippet, setSelectedSnippet] = useState('');
 
   const handleMouseUp = () => {
@@ -542,35 +572,47 @@ export function ArticleLabPage({ findQuery, onQuickTranslate }: ArticleLabPagePr
 
   return (
     <article
-      dir="rtl"
+      dir={dir}
       onMouseUp={handleMouseUp}
       className="h-full overflow-y-auto bg-white p-8 sm:p-14 text-slate-900"
     >
       <div className="mx-auto max-w-2xl space-y-6">
         <header className="space-y-2 border-b border-slate-200 pb-6">
-          <div className="text-xs text-slate-500">مقاله آزمایشی · خوانایی و ابزارهای مرورگر</div>
+          <div className="text-xs text-slate-500">
+            {tr('مقاله آزمایشی · خوانایی و ابزارهای مرورگر', 'Sample Article · Readability & Browser Tools')}
+          </div>
           <h1 className="text-2xl font-bold text-slate-900">
-            {highlightText('معماری مرورگرهای مدرن، امنیت ایزوله و آرامش بصری')}
+            {highlightText(
+              tr(
+                'معماری مرورگرهای مدرن، امنیت ایزوله و آرامش بصری',
+                'Modern Browser Architecture, Isolated Security & Visual Calm'
+              )
+            )}
           </h1>
         </header>
 
         {selectedSnippet && (
           <div className="flex items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-xs">
-            <span className="truncate text-indigo-900">متن انتخاب‌شده: «{selectedSnippet}»</span>
+            <span className="truncate text-indigo-900">
+              {tr(`متن انتخاب‌شده: «${selectedSnippet}»`, `Selected text: "${selectedSnippet}"`)}
+            </span>
             <button
               type="button"
               onClick={() => onQuickTranslate(selectedSnippet)}
               className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-white font-medium shrink-0"
             >
               <Languages className="h-3.5 w-3.5" />
-              <span>ترجمه سریع</span>
+              <span>{tr('ترجمه سریع', 'Quick Translate')}</span>
             </button>
           </div>
         )}
 
         <p className="text-base leading-8 text-slate-700">
           {highlightText(
-            'مرورگرهای مدرن بر پایه جداسازی کامل پردازش‌ها و سندباکس ساخته می‌شوند تا صفحات وب نتوانند به فایل‌ها یا منابع سیستم‌عامل دسترسی مستقیم داشته باشند. فعال‌سازی contextIsolation و sandbox در لایه رندرینگ مهم‌ترین سد دفاعی در برابر اسکریپت‌های مخرب است.'
+            tr(
+              'مرورگرهای مدرن بر پایه جداسازی کامل پردازش‌ها و سندباکس ساخته می‌شوند تا صفحات وب نتوانند به فایل‌ها یا منابع سیستم‌عامل دسترسی مستقیم داشته باشند. فعال‌سازی contextIsolation و sandbox در لایه رندرینگ مهم‌ترین سد دفاعی در برابر اسکریپت‌های مخرب است.',
+              'Modern browsers rely on process isolation and sandboxing so web pages cannot directly access OS files or resources. Enabling contextIsolation and sandboxing at the rendering layer is the primary defense against untrusted scripts.'
+            )
           )}
         </p>
 
@@ -582,7 +624,10 @@ export function ArticleLabPage({ findQuery, onQuickTranslate }: ArticleLabPagePr
 
         <p className="text-base leading-8 text-slate-700">
           {highlightText(
-            'در طراحی رابط کاربری مینیمال، حذف عناصر اضافی و قرار دادن تب‌ها در سایدبار عمودی باعث می‌شود تمرکز کاربر کاملاً بر محتوای اصلی باقی بماند. همچنین تقسیم صفحه به کاربر اجازه می‌دهد دو سند را هم‌زمان در کنار هم بررسی کند.'
+            tr(
+              'در طراحی رابط کاربری مینیمال، حذف عناصر اضافی و قرار دادن تب‌ها در سایدبار عمودی باعث می‌شود تمرکز کاربر کاملاً بر محتوای اصلی باقی بماند. همچنین تقسیم صفحه به کاربر اجازه می‌دهد دو سند را هم‌زمان در کنار هم بررسی کند.',
+              'In minimal UI design, removing visual clutter and placing tabs in a vertical sidebar keeps focus squarely on the content. Split view also lets you compare two documents side by side.'
+            )
           )}
         </p>
       </div>
@@ -625,6 +670,7 @@ export function SearchResultsPage({
   onSearch,
   onNavigateUrl,
 }: SearchResultsPageProps) {
+  const { isEn, dir, tr } = useI18n();
   const [inputValue, setInputValue] = useState(query);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -653,7 +699,14 @@ export function SearchResultsPage({
         if (!cancelled) setData(payload);
       })
       .catch(() => {
-        if (!cancelled) setError('دریافت نتایج جستجو با خطا مواجه شد. اتصال اینترنت را بررسی کنید.');
+        if (!cancelled) {
+          setError(
+            tr(
+              'دریافت نتایج جستجو با خطا مواجه شد. اتصال اینترنت را بررسی کنید.',
+              'Failed to load search results. Please check your internet connection.'
+            )
+          );
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -662,7 +715,7 @@ export function SearchResultsPage({
     return () => {
       cancelled = true;
     };
-  }, [query, safeSearch, reloadNonce, retryTick]);
+  }, [query, safeSearch, reloadNonce, retryTick, tr]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -672,19 +725,19 @@ export function SearchResultsPage({
   };
 
   return (
-    <div dir="rtl" className="h-full overflow-y-auto bg-[#F8F9FB] dark:bg-[#111318] p-6 sm:p-10">
+    <div dir={dir} className="h-full overflow-y-auto bg-[#F8F9FB] dark:bg-[#111318] p-6 sm:p-10">
       <div className="mx-auto max-w-3xl space-y-6">
         {/* Search Header & Bar */}
         <div className="space-y-3">
           <form onSubmit={handleSubmit} className="flex items-center gap-2">
             <div className="flex flex-1 items-center rounded-2xl bg-white dark:bg-[#181B22] border border-slate-200 dark:border-slate-800 px-3.5 py-2.5 focus-within:border-indigo-500 transition-colors shadow-2xs">
-              <Search className="ml-2.5 h-4 w-4 shrink-0 text-slate-400" />
+              <Search className={`${isEn ? 'mr-2.5' : 'ml-2.5'} h-4 w-4 shrink-0 text-slate-400`} />
               <input
                 type="text"
                 value={inputValue}
                 onChange={(e) => setInputValue(e.target.value)}
-                placeholder="جستجو در وب..."
-                aria-label="جستجوی مجدد در وب"
+                placeholder={tr('جستجو در وب...', 'Search the web...')}
+                aria-label={tr('جستجوی مجدد در وب', 'Search the web')}
                 dir="auto"
                 className="min-w-0 flex-1 bg-transparent text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
               />
@@ -693,7 +746,7 @@ export function SearchResultsPage({
               type="submit"
               className="rounded-2xl bg-indigo-600 hover:bg-indigo-700 px-5 py-2.5 text-xs font-medium text-white transition-colors whitespace-nowrap shrink-0"
             >
-              جستجو
+              {tr('جستجو', 'Search')}
             </button>
           </form>
 
@@ -702,20 +755,20 @@ export function SearchResultsPage({
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
               <span>
                 {safeSearch
-                  ? 'جستجوی ایمن (SafeSearch) فعال است'
-                  : 'فیلتر SafeSearch غیرفعال است'}
+                  ? tr('جستجوی ایمن (SafeSearch) فعال است', 'SafeSearch is enabled')
+                  : tr('فیلتر SafeSearch غیرفعال است', 'SafeSearch is off')}
               </span>
               {data && !loading && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span>{data.results.length} نتیجه</span>
+                  <span>{tr(`${data.results.length} نتیجه`, `${data.results.length} results`)}</span>
                 </>
               )}
             </div>
 
             {data?.externalEngines && (
               <div className="flex items-center gap-3 text-[11px]">
-                <span>جستجو در موتور خارجی:</span>
+                <span>{tr('جستجو در موتور خارجی:', 'Search externally:')}</span>
                 <a
                   href={data.externalEngines.duckduckgo}
                   target="_blank"
@@ -771,7 +824,7 @@ export function SearchResultsPage({
               className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 px-4 py-2 text-xs font-medium"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              <span>تلاش مجدد</span>
+              <span>{tr('تلاش مجدد', 'Retry')}</span>
             </button>
           </div>
         )}
@@ -779,17 +832,17 @@ export function SearchResultsPage({
         {/* Instant Answer Summary Card */}
         {!loading && !error && data?.instantAnswer && (
           <section
-            aria-label="خلاصه سریع"
+            aria-label={tr('خلاصه سریع', 'Quick Summary')}
             className="rounded-2xl bg-white dark:bg-[#181B22] border border-indigo-200/70 dark:border-indigo-900/50 p-5 space-y-2 shadow-2xs"
           >
             <div className="flex items-center justify-between gap-2 text-[11px] text-indigo-600 dark:text-indigo-400 font-medium">
-              <span>خلاصه سریع</span>
+              <span>{tr('خلاصه سریع', 'Quick Summary')}</span>
               <button
                 type="button"
                 onClick={() => onNavigateUrl(data.instantAnswer!.url)}
                 className="inline-flex items-center gap-1 hover:underline"
               >
-                <span>مشاهده مقاله کامل</span>
+                <span>{tr('مشاهده مقاله کامل', 'Read full article')}</span>
                 <ExternalLink className="h-3 w-3" />
               </button>
             </div>
@@ -819,7 +872,7 @@ export function SearchResultsPage({
                     href={item.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    aria-label={`باز کردن ${item.title} در پنجره جدید`}
+                    aria-label={tr(`باز کردن ${item.title} در پنجره جدید`, `Open ${item.title} in new window`)}
                     className="shrink-0 inline-flex items-center gap-1 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400"
                   >
                     <ExternalLink className="h-3 w-3" />
@@ -829,7 +882,7 @@ export function SearchResultsPage({
                 <button
                   type="button"
                   onClick={() => onNavigateUrl(item.url)}
-                  className="block text-right text-[15px] font-semibold text-indigo-700 dark:text-indigo-300 hover:underline leading-snug"
+                  className={`block ${isEn ? 'text-left' : 'text-right'} text-[15px] font-semibold text-indigo-700 dark:text-indigo-300 hover:underline leading-snug`}
                 >
                   {item.title}
                 </button>
@@ -848,10 +901,13 @@ export function SearchResultsPage({
         {!loading && !error && data && data.results.length === 0 && (
           <div className="rounded-2xl bg-white dark:bg-[#181B22] border border-slate-200 dark:border-slate-800 p-8 text-center space-y-2">
             <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              نتیجه‌ای برای «{query}» یافت نشد
+              {tr(`نتیجه‌ای برای «${query}» یافت نشد`, `No results found for "${query}"`)}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              عبارت جستجو را ساده‌تر بنویسید یا از موتورهای جستجوی بالا استفاده کنید.
+              {tr(
+                'عبارت جستجو را ساده‌تر بنویسید یا از موتورهای جستجوی بالا استفاده کنید.',
+                'Try simpler keywords or use one of the external search engines above.'
+              )}
             </p>
           </div>
         )}

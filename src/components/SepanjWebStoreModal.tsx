@@ -42,12 +42,15 @@ import {
 import type { ExtensionItem } from '../types/browser';
 import {
   SEPANJ_STORE_APPS,
-  SEPANJ_STORE_CATEGORIES,
-  filterSepanjStoreApps,
   type SepanjStoreApp,
   type SepanjStoreCategory,
 } from '../utils/sepanjStoreCatalog';
 import { ExtensionDevGuide } from './ExtensionDevGuide';
+import { useI18n } from '../i18n';
+import {
+  filterLocalizedStoreApps,
+  getLocalizedStoreCategories,
+} from '../i18n/dictionaries/catalog';
 
 interface SepanjWebStoreModalProps {
   open: boolean;
@@ -105,6 +108,7 @@ export function SepanjWebStoreModal({
   onRemoveStoreApp,
   onLaunchStoreApp,
 }: SepanjWebStoreModalProps) {
+  const { language, isEn, dir } = useI18n();
   const [tab, setTab] = useState<'store' | 'dev-guide'>(initialTab);
   const [category, setCategory] = useState<SepanjStoreCategory>('all');
   const [search, setSearch] = useState('');
@@ -132,19 +136,24 @@ export function SepanjWebStoreModal({
     [installedExtensions]
   );
 
+  const localizedCategories = useMemo(
+    () => getLocalizedStoreCategories(language),
+    [language]
+  );
+
   const filteredApps = useMemo(
-    () => filterSepanjStoreApps(search, category),
-    [search, category]
+    () => filterLocalizedStoreApps(search, category, language),
+    [search, category, language]
   );
 
   if (!open) return null;
 
   return (
     <div
-      dir="rtl"
+      dir={dir}
       role="dialog"
       aria-modal="true"
-      aria-label="سپنج وب استور و راهنمای ساخت افزونه"
+      aria-label={isEn ? 'Sepanj Web Store & Extension Guide' : 'سپنج وب استور و راهنمای ساخت افزونه'}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-2.5 sm:p-6"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -159,10 +168,12 @@ export function SepanjWebStoreModal({
             </div>
             <div>
               <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
-                سپنج وب استور
+                {isEn ? 'Sepanj Web Store' : 'سپنج وب استور'}
               </h2>
               <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                {SEPANJ_STORE_APPS.length} افزونه آفلاین درسی، سه‌بعدی، سرگرمی و ابزار · نصب‌شده: {installedIds.size}
+                {isEn
+                  ? `${SEPANJ_STORE_APPS.length} offline study, 3D, game & utility apps · Installed: ${installedIds.size}`
+                  : `${SEPANJ_STORE_APPS.length} افزونه آفلاین درسی، سه‌بعدی، سرگرمی و ابزار · نصب‌شده: ${installedIds.size}`}
               </div>
             </div>
           </div>
@@ -178,7 +189,7 @@ export function SepanjWebStoreModal({
               }`}
             >
               <Store className="h-3.5 w-3.5" />
-              <span>فروشگاه افزونه‌ها</span>
+              <span>{isEn ? 'App Store' : 'فروشگاه افزونه‌ها'}</span>
             </button>
             <button
               type="button"
@@ -190,14 +201,16 @@ export function SepanjWebStoreModal({
               }`}
             >
               <Code2 className="h-3.5 w-3.5" />
-              <span>راهنمای کدنویسی و ساخت با هوش مصنوعی</span>
+              <span>
+                {isEn ? 'Build Extensions Guide' : 'راهنمای کدنویسی و ساخت با هوش مصنوعی'}
+              </span>
             </button>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            aria-label="بستن سپنج وب استور"
+            aria-label={isEn ? 'Close Sepanj Web Store' : 'بستن سپنج وب استور'}
             className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-100 transition-colors"
           >
             <X className="h-4.5 w-4.5" />
@@ -213,18 +226,24 @@ export function SepanjWebStoreModal({
               {/* Search & Category Filter */}
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                 <div className="relative flex-1 max-w-md">
-                  <Search className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                  <Search
+                    className={`pointer-events-none absolute ${isEn ? 'left-3.5' : 'right-3.5'} top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400`}
+                  />
                   <input
                     type="text"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="جستجو در ۳۲ افزونه (مثلاً جدول تناوبی، سه‌بعدی، فیزیک، ۲۰۴۸)..."
-                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#12151C] pr-10 pl-3.5 py-2.5 text-xs text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+                    placeholder={
+                      isEn
+                        ? 'Search 32 apps (e.g., periodic table, 3D, physics, 2048)...'
+                        : 'جستجو در ۳۲ افزونه (مثلاً جدول تناوبی، سه‌بعدی، فیزیک، ۲۰۴۸)...'
+                    }
+                    className={`w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#12151C] ${isEn ? 'pl-10 pr-3.5' : 'pr-10 pl-3.5'} py-2.5 text-xs text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none`}
                   />
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {SEPANJ_STORE_CATEGORIES.map((cat) => (
+                  {localizedCategories.map((cat) => (
                     <button
                       key={cat.id}
                       type="button"
@@ -245,7 +264,7 @@ export function SepanjWebStoreModal({
               {filteredApps.length === 0 ? (
                 <div className="py-16 text-center space-y-2">
                   <p className="text-sm font-medium text-slate-600 dark:text-slate-300">
-                    افزونه‌ای با این عبارت پیدا نشد.
+                    {isEn ? 'No apps matched your search.' : 'افزونه‌ای با این عبارت پیدا نشد.'}
                   </p>
                   <button
                     type="button"
@@ -255,7 +274,7 @@ export function SepanjWebStoreModal({
                     }}
                     className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-medium text-white"
                   >
-                    نمایش همه افزونه‌ها
+                    {isEn ? 'Show all apps' : 'نمایش همه افزونه‌ها'}
                   </button>
                 </div>
               ) : (
@@ -287,7 +306,7 @@ export function SepanjWebStoreModal({
                                   <>
                                     <span aria-hidden="true">·</span>
                                     <span className="text-emerald-600 dark:text-emerald-400 font-medium">
-                                      نصب‌شده
+                                      {isEn ? 'Installed' : 'نصب‌شده'}
                                     </span>
                                   </>
                                 )}
@@ -307,18 +326,18 @@ export function SepanjWebStoreModal({
                             className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 py-2 px-3 text-xs font-medium text-white transition-colors whitespace-nowrap"
                           >
                             <Play className="h-3.5 w-3.5" />
-                            <span>اجرا</span>
+                            <span>{isEn ? 'Launch' : 'اجرا'}</span>
                           </button>
 
                           {isInstalled ? (
                             <button
                               type="button"
                               onClick={() => onRemoveStoreApp(app.id)}
-                              title="حذف از لیست افزونه‌های نصب‌شده"
+                              title={isEn ? 'Remove from installed extensions' : 'حذف از لیست افزونه‌های نصب‌شده'}
                               className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:border-rose-300 hover:text-rose-600 transition-colors whitespace-nowrap"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
-                              <span>حذف</span>
+                              <span>{isEn ? 'Remove' : 'حذف'}</span>
                             </button>
                           ) : (
                             <button
@@ -327,7 +346,7 @@ export function SepanjWebStoreModal({
                               className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 dark:border-indigo-900/70 bg-indigo-50/70 dark:bg-indigo-950/35 px-3 py-2 text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors whitespace-nowrap"
                             >
                               <Plus className="h-3.5 w-3.5" />
-                              <span>نصب</span>
+                              <span>{isEn ? 'Install' : 'نصب'}</span>
                             </button>
                           )}
                         </div>

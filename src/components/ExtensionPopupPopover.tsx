@@ -6,6 +6,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import type { ExtensionItem } from '../types/browser';
+import { useI18n } from '../i18n';
 
 interface ExtensionPopupPopoverProps {
   extension: ExtensionItem | null;
@@ -26,6 +27,7 @@ export function ExtensionPopupPopover({
   onRetryElectronPopup,
   errorMessage,
 }: ExtensionPopupPopoverProps) {
+  const { isEn, dir } = useI18n();
   const panelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -52,9 +54,9 @@ export function ExtensionPopupPopover({
     <div
       ref={panelRef}
       role="dialog"
-      aria-label={`صفحه افزونه ${extension.name}`}
-      dir="rtl"
-      className="animate-pop-in fixed top-14 left-3 sm:left-4 z-50 w-[calc(100vw-24px)] max-w-[340px] overflow-hidden rounded-2xl bg-white dark:bg-[#161922] border border-slate-200 dark:border-slate-700/90 shadow-2xl text-right"
+      aria-label={isEn ? `${extension.name} extension popup` : `صفحه افزونه ${extension.name}`}
+      dir={dir}
+      className={`animate-pop-in fixed top-14 ${isEn ? 'right-3 sm:right-4 text-left' : 'left-3 sm:left-4 text-right'} z-50 w-[calc(100vw-24px)] max-w-[340px] overflow-hidden rounded-2xl bg-white dark:bg-[#161922] border border-slate-200 dark:border-slate-700/90 shadow-2xl`}
     >
       <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-[#12151C]">
         <div className="flex items-center gap-2 min-w-0">
@@ -75,7 +77,7 @@ export function ExtensionPopupPopover({
         <button
           type="button"
           onClick={onClose}
-          aria-label="بستن صفحه افزونه"
+          aria-label={isEn ? 'Close extension popup' : 'بستن صفحه افزونه'}
           className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 hover:scale-105 transition-all duration-200"
         >
           <X className="h-4 w-4" />
@@ -92,7 +94,7 @@ export function ExtensionPopupPopover({
               className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 px-2.5 py-1 text-[11px] font-medium text-white"
             >
               <RefreshCw className="h-3 w-3" />
-              <span>تلاش مجدد برای باز کردن افزونه</span>
+              <span>{isEn ? 'Retry opening extension' : 'تلاش مجدد برای باز کردن افزونه'}</span>
             </button>
           )}
         </div>
@@ -100,7 +102,10 @@ export function ExtensionPopupPopover({
 
       <div className="p-4 space-y-3">
         <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-          {extension.description || 'افزونه کروم نصب‌شده در مرورگر سپنج.'}
+          {extension.description ||
+            (isEn
+              ? 'Chrome extension installed in Sepanj Browser.'
+              : 'افزونه کروم نصب‌شده در مرورگر سپنج.')}
         </p>
         <div className="flex flex-wrap gap-1">
           {extension.permissions.map((perm) => (
@@ -122,7 +127,13 @@ export function ExtensionPopupPopover({
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
             }`}
           >
-            {extension.enabled ? 'فعال است' : 'غیرفعال است'}
+            {extension.enabled
+              ? isEn
+                ? 'Enabled'
+                : 'فعال است'
+              : isEn
+                ? 'Disabled'
+                : 'غیرفعال است'}
           </button>
           {extension.storeUrl && (
             <button
@@ -133,7 +144,7 @@ export function ExtensionPopupPopover({
               }}
               className="inline-flex items-center gap-1 text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
             >
-              <span>فروشگاه کروم</span>
+              <span>{isEn ? 'Chrome Web Store' : 'فروشگاه کروم'}</span>
               <ExternalLink className="h-3 w-3" />
             </button>
           )}

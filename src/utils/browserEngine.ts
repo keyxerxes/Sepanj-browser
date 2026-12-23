@@ -5,6 +5,7 @@ import type {
   WallpaperOption,
   ExtensionItem,
   BookmarkItem,
+  BrowserLanguage,
 } from '../types/browser';
 
 export const WALLPAPER_OPTIONS: WallpaperOption[] = [
@@ -165,6 +166,7 @@ export interface NavigationResolution {
 
 export interface ResolveNavigationOptions {
   useGoogleSearch?: boolean;
+  lang?: BrowserLanguage;
 }
 
 export function resolveNavigationInput(
@@ -172,9 +174,10 @@ export function resolveNavigationInput(
   privacy: PrivacySettings,
   options: ResolveNavigationOptions = {}
 ): NavigationResolution {
+  const isEn = options.lang === 'en';
   const trimmed = rawInput.trim();
   if (!trimmed || trimmed === 'sepanj://newtab') {
-    return { status: 'ok', url: 'sepanj://newtab', displayTitle: 'تب جدید' };
+    return { status: 'ok', url: 'sepanj://newtab', displayTitle: isEn ? 'New Tab' : 'تب جدید' };
   }
 
   // Internal pages
@@ -184,16 +187,29 @@ export function resolveNavigationInput(
       return {
         status: 'ok',
         url: trimmed,
-        displayTitle: parsedSearch.query ? `جستجو: ${parsedSearch.query}` : 'جستجو در وب',
+        displayTitle: parsedSearch.query
+          ? isEn
+            ? `Search: ${parsedSearch.query}`
+            : `جستجو: ${parsedSearch.query}`
+          : isEn
+            ? 'Web Search'
+            : 'جستجو در وب',
         safeSearchApplied: parsedSearch.safeSearch,
       };
     }
-    const internalTitles: Record<string, string> = {
-      'sepanj://newtab': 'تب جدید',
-      'sepanj://media-lab': 'آزمایشگاه دوربین و میکروفون',
-      'sepanj://identity-lab': 'آزمایشگاه پایداری تب و هویت',
-      'sepanj://article': 'مقاله نمونه و تست ابزارها',
-    };
+    const internalTitles: Record<string, string> = isEn
+      ? {
+          'sepanj://newtab': 'New Tab',
+          'sepanj://media-lab': 'Camera & Microphone Lab',
+          'sepanj://identity-lab': 'Tab Persistence & Identity Lab',
+          'sepanj://article': 'Sample Article & Tools Test',
+        }
+      : {
+          'sepanj://newtab': 'تب جدید',
+          'sepanj://media-lab': 'آزمایشگاه دوربین و میکروفون',
+          'sepanj://identity-lab': 'آزمایشگاه پایداری تب و هویت',
+          'sepanj://article': 'مقاله نمونه و تست ابزارها',
+        };
     return {
       status: 'ok',
       url: trimmed,
@@ -208,7 +224,7 @@ export function resolveNavigationInput(
       return {
         status: 'blocked-protocol',
         url: trimmed,
-        displayTitle: 'پروتکل ناامن مسدود شد',
+        displayTitle: isEn ? 'Unsafe protocol blocked' : 'پروتکل ناامن مسدود شد',
         matchedRule: proto,
       };
     }
@@ -253,7 +269,7 @@ export function resolveNavigationInput(
       return {
         status: 'ok',
         url: `https://www.google.com/search?q=${encodeURIComponent(trimmed)}${safeSuffix}`,
-        displayTitle: `جستجو: ${trimmed}`,
+        displayTitle: isEn ? `Search: ${trimmed}` : `جستجو: ${trimmed}`,
         safeSearchApplied: privacy.safeSearch,
       };
     }
@@ -261,7 +277,7 @@ export function resolveNavigationInput(
     return {
       status: 'ok',
       url: `sepanj://search?q=${encodeURIComponent(trimmed)}&safe=${safeFlag}`,
-      displayTitle: `جستجو: ${trimmed}`,
+      displayTitle: isEn ? `Search: ${trimmed}` : `جستجو: ${trimmed}`,
       safeSearchApplied: privacy.safeSearch,
     };
   }
@@ -276,7 +292,7 @@ export function resolveNavigationInput(
       return {
         status: 'ok',
         url: `https://www.google.com/search?q=${encodeURIComponent(trimmed)}${safeSuffix}`,
-        displayTitle: `جستجو: ${trimmed}`,
+        displayTitle: isEn ? `Search: ${trimmed}` : `جستجو: ${trimmed}`,
         safeSearchApplied: privacy.safeSearch,
       };
     }
@@ -284,7 +300,7 @@ export function resolveNavigationInput(
     return {
       status: 'ok',
       url: `sepanj://search?q=${encodeURIComponent(trimmed)}&safe=${safeFlag}`,
-      displayTitle: `جستجو: ${trimmed}`,
+      displayTitle: isEn ? `Search: ${trimmed}` : `جستجو: ${trimmed}`,
       safeSearchApplied: privacy.safeSearch,
     };
   }
@@ -299,7 +315,7 @@ export function resolveNavigationInput(
     return {
       status: 'blocked-domain',
       url: targetUrl,
-      displayTitle: `مسدود شد: ${host}`,
+      displayTitle: isEn ? `Blocked: ${host}` : `مسدود شد: ${host}`,
       matchedRule: matched,
     };
   }
@@ -435,17 +451,32 @@ export function appendTabHistory(
  */
 export function validateCustomBlockedDomain(
   rawInput: string,
-  existingDomains: string[]
+  existingDomains: string[],
+  lang: BrowserLanguage = 'fa'
 ): { ok: true; domain: string } | { ok: false; error: string } {
+  const isEn = lang === 'en';
   const cleaned = normalizeDomain(rawInput);
   if (!cleaned) {
-    return { ok: false, error: 'لطفاً یک دامنه معتبر وارد کنید.' };
+    return {
+      ok: false,
+      error: isEn ? 'Please enter a valid domain.' : 'لطفاً یک دامنه معتبر وارد کنید.',
+    };
   }
   if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(cleaned)) {
-    return { ok: false, error: 'فرمت دامنه معتبر نیست (مثلاً example.com).' };
+    return {
+      ok: false,
+      error: isEn
+        ? 'Invalid domain format (e.g., example.com).'
+        : 'فرمت دامنه معتبر نیست (مثلاً example.com).',
+    };
   }
   if (existingDomains.includes(cleaned)) {
-    return { ok: false, error: 'این دامنه قبلاً به لیست سیاه اضافه شده است.' };
+    return {
+      ok: false,
+      error: isEn
+        ? 'This domain is already in the blocklist.'
+        : 'این دامنه قبلاً به لیست سیاه اضافه شده است.',
+    };
   }
   return { ok: true, domain: cleaned };
 }

@@ -1,4 +1,5 @@
 import type {
+  BrowserLanguage,
   CapturedSlideItem,
   CleanArticleBlock,
   CleanArticleData,
@@ -6,15 +7,23 @@ import type {
 } from '../types/browser';
 
 export const BROWSER_PDF_CREDIT_TEXT = 'تهیه شده توسط مرورگر سپنج';
+export const BROWSER_PDF_CREDIT_TEXT_EN = 'Prepared with Sepanj Browser';
 
-export function resolvePdfFooterParts(options?: Partial<PdfFooterOptions> | null): {
+export function resolvePdfFooterParts(
+  options?: Partial<PdfFooterOptions> | null,
+  lang: BrowserLanguage = 'fa'
+): {
   credit: string;
   watermark: string;
   combined: string;
   hasFooter: boolean;
 } {
   const includeCredit = options?.includeBrowserCredit !== false;
-  const credit = includeCredit ? BROWSER_PDF_CREDIT_TEXT : '';
+  const credit = includeCredit
+    ? lang === 'en'
+      ? BROWSER_PDF_CREDIT_TEXT_EN
+      : BROWSER_PDF_CREDIT_TEXT
+    : '';
   const watermark = String(options?.customWatermark || '')
     .replace(/[\r\n]+/g, ' ')
     .trim()
@@ -324,10 +333,12 @@ function triggerHiddenIframePrint(html: string): boolean {
 
 export function buildArticlePrintableHtml(
   article: CleanArticleData,
-  footerOptions?: Partial<PdfFooterOptions> | null
+  footerOptions?: Partial<PdfFooterOptions> | null,
+  lang: BrowserLanguage = 'fa'
 ): string {
+  const isEn = lang === 'en';
   const dir = article.dir === 'ltr' ? 'ltr' : 'rtl';
-  const footer = resolvePdfFooterParts(footerOptions);
+  const footer = resolvePdfFooterParts(footerOptions, lang);
   const bodyHtml = article.blocks
     .map((b) => {
       if (b.type === 'heading' && b.text) {
@@ -353,7 +364,11 @@ export function buildArticlePrintableHtml(
     })
     .join('\n');
 
-  const meta = [article.siteName, article.byline, `${article.readingMinutes} دقیقه مطالعه`]
+  const meta = [
+    article.siteName,
+    article.byline,
+    isEn ? `${article.readingMinutes} min read` : `${article.readingMinutes} دقیقه مطالعه`,
+  ]
     .filter(Boolean)
     .map(escapeHtmlText)
     .join(' • ');
@@ -392,20 +407,23 @@ export function buildArticlePrintableHtml(
 
 export function printCleanArticleInBrowser(
   article: CleanArticleData,
-  footerOptions?: Partial<PdfFooterOptions> | null
+  footerOptions?: Partial<PdfFooterOptions> | null,
+  lang: BrowserLanguage = 'fa'
 ): boolean {
-  return triggerHiddenIframePrint(buildArticlePrintableHtml(article, footerOptions));
+  return triggerHiddenIframePrint(buildArticlePrintableHtml(article, footerOptions, lang));
 }
 
 export function buildSlidesPrintableHtml(
   title: string,
   slides: CapturedSlideItem[],
-  footerOptions?: Partial<PdfFooterOptions> | null
+  footerOptions?: Partial<PdfFooterOptions> | null,
+  lang: BrowserLanguage = 'fa'
 ): string | null {
   const validSlides = slides.filter((s) => isSafeArticleImageUrl(s.dataUrl));
   if (validSlides.length === 0) return null;
 
-  const footer = resolvePdfFooterParts(footerOptions);
+  const isEn = lang === 'en';
+  const footer = resolvePdfFooterParts(footerOptions, lang);
   const footerHtml = footer.hasFooter
     ? `<div class="pdf-footer">${
         footer.credit ? `<span>${escapeHtmlText(footer.credit)}</span>` : ''
@@ -419,8 +437,8 @@ export function buildSlidesPrintableHtml(
       (slide, i) => `
       <section class="slide">
         <div class="head">
-          <span>${escapeHtmlText(title || 'اسلایدهای کلاس')}</span>
-          <span>اسلاید ${i + 1} از ${validSlides.length}</span>
+          <span>${escapeHtmlText(title || (isEn ? 'Class Slides' : 'اسلایدهای کلاس'))}</span>
+          <span>${isEn ? `Slide ${i + 1} of ${validSlides.length}` : `اسلاید ${i + 1} از ${validSlides.length}`}</span>
         </div>
         <div class="img-wrap">
           <img src="${escapeHtmlText(slide.dataUrl)}" alt="Slide ${i + 1}" />
@@ -431,10 +449,10 @@ export function buildSlidesPrintableHtml(
     .join('\n');
 
   return `<!DOCTYPE html>
-<html lang="fa" dir="rtl">
+<html lang="${isEn ? 'en' : 'fa'}" dir="${isEn ? 'ltr' : 'rtl'}">
 <head>
 <meta charset="utf-8" />
-<title>${escapeHtmlText(title || 'اسلایدها')}</title>
+<title>${escapeHtmlText(title || (isEn ? 'Slides' : 'اسلایدها'))}</title>
 <style>
   @page { size: A4 landscape; margin: 8mm; }
   * { box-sizing: border-box; }
@@ -456,9 +474,10 @@ export function buildSlidesPrintableHtml(
 export function printSlidesInBrowser(
   title: string,
   slides: CapturedSlideItem[],
-  footerOptions?: Partial<PdfFooterOptions> | null
+  footerOptions?: Partial<PdfFooterOptions> | null,
+  lang: BrowserLanguage = 'fa'
 ): boolean {
-  const html = buildSlidesPrintableHtml(title, slides, footerOptions);
+  const html = buildSlidesPrintableHtml(title, slides, footerOptions, lang);
   if (!html) return false;
   return triggerHiddenIframePrint(html);
 }

@@ -1,10 +1,12 @@
 import { useState, useEffect, useRef } from 'react';
 import { RotateCcw, Play, Pause } from 'lucide-react';
+import { useI18n } from '../../i18n';
 
 // ============================================================================
 // 1. 3D NEON TUNNEL RUNNER
 // ============================================================================
 export function TunnelRunner3DApp() {
+  const { isEn, dir } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [running, setRunning] = useState(true);
   const [gameOver, setGameOver] = useState(false);
@@ -183,11 +185,11 @@ export function TunnelRunner3DApp() {
   }, [running]);
 
   return (
-    <div dir="rtl" className="space-y-3">
+    <div dir={dir} className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-4 font-mono-code">
-          <span>امتیاز: <strong className="text-indigo-600 dark:text-indigo-400">{score}</strong></span>
-          <span>رکورد: <strong className="text-emerald-600 dark:text-emerald-400">{best}</strong></span>
+          <span>{isEn ? 'Score:' : 'امتیاز:'} <strong className="text-indigo-600 dark:text-indigo-400">{score}</strong></span>
+          <span>{isEn ? 'Best:' : 'رکورد:'} <strong className="text-emerald-600 dark:text-emerald-400">{best}</strong></span>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -196,7 +198,7 @@ export function TunnelRunner3DApp() {
             className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1"
           >
             {running ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-            <span>{running ? 'توقف' : 'ادامه'}</span>
+            <span>{running ? (isEn ? 'Pause' : 'توقف') : (isEn ? 'Resume' : 'ادامه')}</span>
           </button>
           <button
             type="button"
@@ -204,7 +206,7 @@ export function TunnelRunner3DApp() {
             className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 text-white px-3 py-1"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            <span>شروع مجدد</span>
+            <span>{isEn ? 'Restart' : 'شروع مجدد'}</span>
           </button>
         </div>
       </div>
@@ -213,10 +215,10 @@ export function TunnelRunner3DApp() {
         <canvas ref={canvasRef} width={720} height={360} className="w-full rounded-2xl border border-slate-800" />
         {gameOver && (
           <div className="absolute inset-0 flex flex-col items-center justify-center rounded-2xl bg-slate-950/75 text-white gap-3">
-            <div className="text-xl font-bold">برخورد با مانع!</div>
-            <div className="text-sm font-mono-code">امتیاز نهایی: {score}</div>
+            <div className="text-xl font-bold">{isEn ? 'Collision!' : 'برخورد با مانع!'}</div>
+            <div className="text-sm font-mono-code">{isEn ? `Final score: ${score}` : `امتیاز نهایی: ${score}`}</div>
             <button type="button" onClick={reset} className="rounded-xl bg-indigo-600 hover:bg-indigo-700 px-5 py-2 text-xs font-semibold">
-              بازی دوباره (Space)
+              {isEn ? 'Play Again (Space)' : 'بازی دوباره (Space)'}
             </button>
           </div>
         )}
@@ -228,14 +230,14 @@ export function TunnelRunner3DApp() {
           onClick={() => { stateRef.current.lane = Math.min(1, stateRef.current.lane + 1); }}
           className="rounded-xl border border-slate-200 dark:border-slate-700 px-5 py-2 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
         >
-          حرکت به راست (→)
+          {isEn ? 'Move Right (→)' : 'حرکت به راست (→)'}
         </button>
         <button
           type="button"
           onClick={() => { stateRef.current.lane = Math.max(-1, stateRef.current.lane - 1); }}
           className="rounded-xl border border-slate-200 dark:border-slate-700 px-5 py-2 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
         >
-          حرکت به چپ (←)
+          {isEn ? 'Move Left (←)' : 'حرکت به چپ (←)'}
         </button>
       </div>
     </div>
@@ -246,17 +248,18 @@ export function TunnelRunner3DApp() {
 // 2. 3D INTERACTIVE SOLAR SYSTEM EXPLORER
 // ============================================================================
 const PLANETS = [
-  { name: 'عطارد (Mercury)', dist: 44, size: 4, speed: 0.038, color: '#94A3B8', fact: 'نزدیک‌ترین سیاره به خورشید؛ یک سال آن فقط ۸۸ روز زمینی است.' },
-  { name: 'زهره (Venus)', dist: 64, size: 6.5, speed: 0.026, color: '#FBBF24', fact: 'داغ‌ترین سیاره منظومه شمسی به‌دلیل اثر گلخانه‌ای شدید.' },
-  { name: 'زمین (Earth)', dist: 88, size: 7, speed: 0.02, color: '#38BDF8', fact: 'تنها سیاره شناخته‌شده دارای حیات و آب مایع فراوان.' },
-  { name: 'مریخ (Mars)', dist: 112, size: 5.5, speed: 0.015, color: '#EF4444', fact: 'سیاره سرخ با بلندترین آتشفشان منظومه شمسی (المپوس مونس).' },
-  { name: 'مشتری (Jupiter)', dist: 148, size: 13, speed: 0.009, color: '#F59E0B', fact: 'بزرگ‌ترین سیاره منظومه شمسی با بیش از ۹۰ قمر شناخته شده.' },
-  { name: 'زحل (Saturn)', dist: 185, size: 11, speed: 0.0068, color: '#FDE68A', fact: 'مشهور به حلقه‌های یخی و سنگی باشکوه در اطراف استوا.' },
-  { name: 'اورانوس (Uranus)', dist: 218, size: 8.5, speed: 0.0046, color: '#22D3EE', fact: 'محور چرخش آن حدود ۹۸ درجه کج است و به پهلو می‌چرخد.' },
-  { name: 'نپتون (Neptune)', dist: 248, size: 8.5, speed: 0.0036, color: '#3B82F6', fact: 'بادخیزترین سیاره منظومه شمسی با سرعت باد تا ۲۱۰۰ کیلومتر بر ساعت.' },
+  { name: 'عطارد (Mercury)', enName: 'Mercury', dist: 44, size: 4, speed: 0.038, color: '#94A3B8', fact: 'نزدیک‌ترین سیاره به خورشید؛ یک سال آن فقط ۸۸ روز زمینی است.', enFact: 'Closest planet to the Sun; one year lasts just 88 Earth days.' },
+  { name: 'زهره (Venus)', enName: 'Venus', dist: 64, size: 6.5, speed: 0.026, color: '#FBBF24', fact: 'داغ‌ترین سیاره منظومه شمسی به‌دلیل اثر گلخانه‌ای شدید.', enFact: 'Hottest planet in the Solar System due to its extreme greenhouse effect.' },
+  { name: 'زمین (Earth)', enName: 'Earth', dist: 88, size: 7, speed: 0.02, color: '#38BDF8', fact: 'تنها سیاره شناخته‌شده دارای حیات و آب مایع فراوان.', enFact: 'The only known planet supporting life and abundant liquid water.' },
+  { name: 'مریخ (Mars)', enName: 'Mars', dist: 112, size: 5.5, speed: 0.015, color: '#EF4444', fact: 'سیاره سرخ با بلندترین آتشفشان منظومه شمسی (المپوس مونس).', enFact: 'The Red Planet, home to Olympus Mons, the tallest volcano in the Solar System.' },
+  { name: 'مشتری (Jupiter)', enName: 'Jupiter', dist: 148, size: 13, speed: 0.009, color: '#F59E0B', fact: 'بزرگ‌ترین سیاره منظومه شمسی با بیش از ۹۰ قمر شناخته شده.', enFact: 'Largest planet in the Solar System with over 90 known moons.' },
+  { name: 'زحل (Saturn)', enName: 'Saturn', dist: 185, size: 11, speed: 0.0068, color: '#FDE68A', fact: 'مشهور به حلقه‌های یخی و سنگی باشکوه در اطراف استوا.', enFact: 'Famous for its sweeping rings of ice and rock around its equator.' },
+  { name: 'اورانوس (Uranus)', enName: 'Uranus', dist: 218, size: 8.5, speed: 0.0046, color: '#22D3EE', fact: 'محور چرخش آن حدود ۹۸ درجه کج است و به پهلو می‌چرخد.', enFact: 'Its axis is tilted about 98 degrees, so it orbits on its side.' },
+  { name: 'نپتون (Neptune)', enName: 'Neptune', dist: 248, size: 8.5, speed: 0.0036, color: '#3B82F6', fact: 'بادخیزترین سیاره منظومه شمسی با سرعت باد تا ۲۱۰۰ کیلومتر بر ساعت.', enFact: 'Windiest planet in the Solar System with gusts reaching 2,100 km/h.' },
 ];
 
 export function SolarSystem3DApp() {
+  const { isEn, dir } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [speedMult, setSpeedMult] = useState(1);
   const [selectedPlanet, setSelectedPlanet] = useState(PLANETS[2]);
@@ -302,19 +305,19 @@ export function SolarSystem3DApp() {
       // Collect Sun + Planets for depth sorting
       const bodies: { name: string; sx: number; sy: number; r: number; color: string; depth: number; isSaturn?: boolean; isSun?: boolean }[] = [];
       const sunPt = project(0, 0, 0);
-      bodies.push({ name: 'خورشید', sx: sunPt.sx, sy: sunPt.sy, r: 22 * sunPt.scale, color: '#FACC15', depth: sunPt.depth, isSun: true });
+      bodies.push({ name: isEn ? 'Sun' : 'خورشید', sx: sunPt.sx, sy: sunPt.sy, r: 22 * sunPt.scale, color: '#FACC15', depth: sunPt.depth, isSun: true });
 
       PLANETS.forEach((p, idx) => {
         const ang = t * p.speed + idx * 1.1;
         const pt = project(Math.cos(ang) * p.dist, 0, Math.sin(ang) * p.dist);
         bodies.push({
-          name: p.name.split(' ')[0],
+          name: isEn ? p.enName : p.name.split(' ')[0],
           sx: pt.sx,
           sy: pt.sy,
           r: p.size * pt.scale,
           color: p.color,
           depth: pt.depth,
-          isSaturn: p.name.includes('زحل'),
+          isSaturn: p.enName === 'Saturn',
         });
       });
 
@@ -354,14 +357,14 @@ export function SolarSystem3DApp() {
 
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [speedMult]);
+  }, [speedMult, isEn]);
 
   return (
-    <div dir="rtl" className="space-y-3">
+    <div dir={dir} className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span className="text-slate-500">با کشیدن موس روی فضا، زاویه دوربین سه‌بعدی را بچرخانید.</span>
+        <span className="text-slate-500">{isEn ? 'Drag across space to rotate the 3D camera.' : 'با کشیدن موس روی فضا، زاویه دوربین سه‌بعدی را بچرخانید.'}</span>
         <div className="flex items-center gap-2">
-          <span>سرعت گردش: {speedMult.toFixed(1)}×</span>
+          <span>{isEn ? `Orbit speed: ${speedMult.toFixed(1)}×` : `سرعت گردش: ${speedMult.toFixed(1)}×`}</span>
           <input type="range" min={0} max={3} step={0.1} value={speedMult} onChange={(e) => setSpeedMult(Number(e.target.value))} className="w-28 accent-indigo-600" />
         </div>
       </div>
@@ -390,23 +393,23 @@ export function SolarSystem3DApp() {
       <div className="flex flex-wrap gap-1.5">
         {PLANETS.map((p) => (
           <button
-            key={p.name}
+            key={p.enName}
             type="button"
             onClick={() => setSelectedPlanet(p)}
             className={`rounded-lg px-2.5 py-1 text-xs border transition-colors ${
-              selectedPlanet.name === p.name
+              selectedPlanet.enName === p.enName
                 ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 font-semibold'
                 : 'border-slate-200 dark:border-slate-700'
             }`}
           >
-            {p.name.split(' ')[0]}
+            {isEn ? p.enName : p.name.split(' ')[0]}
           </button>
         ))}
       </div>
 
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12151C] p-3 text-xs">
-        <div className="font-bold text-slate-900 dark:text-slate-100">{selectedPlanet.name}</div>
-        <p className="mt-1 text-slate-600 dark:text-slate-300">{selectedPlanet.fact}</p>
+        <div className="font-bold text-slate-900 dark:text-slate-100">{isEn ? selectedPlanet.enName : selectedPlanet.name}</div>
+        <p className="mt-1 text-slate-600 dark:text-slate-300">{isEn ? selectedPlanet.enFact : selectedPlanet.fact}</p>
       </div>
     </div>
   );
@@ -416,6 +419,7 @@ export function SolarSystem3DApp() {
 // 3. 3D STARFIGHTER ASTEROID SHOOTER
 // ============================================================================
 export function Starfighter3DApp() {
+  const { isEn, dir } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [score, setScore] = useState(0);
   const [hp, setHp] = useState(3);
@@ -558,14 +562,14 @@ export function Starfighter3DApp() {
   }, []);
 
   return (
-    <div dir="rtl" className="space-y-3">
+    <div dir={dir} className="space-y-3">
       <div className="flex items-center justify-between text-xs">
         <div className="flex gap-4 font-mono-code">
-          <span>امتیاز: <strong className="text-indigo-600 dark:text-indigo-400">{score}</strong></span>
-          <span>سپر سفینه: <strong className="text-rose-500">{'♥'.repeat(hp) || 'خالی'}</strong></span>
+          <span>{isEn ? 'Score:' : 'امتیاز:'} <strong className="text-indigo-600 dark:text-indigo-400">{score}</strong></span>
+          <span>{isEn ? 'Shield:' : 'سپر سفینه:'} <strong className="text-rose-500">{'♥'.repeat(hp) || (isEn ? 'Empty' : 'خالی')}</strong></span>
         </div>
         <button type="button" onClick={reset} className="rounded-lg bg-indigo-600 px-3 py-1 text-white">
-          شروع مجدد
+          {isEn ? 'Restart' : 'شروع مجدد'}
         </button>
       </div>
       <div className="relative">
@@ -583,15 +587,17 @@ export function Starfighter3DApp() {
         />
         {hp <= 0 && (
           <div className="absolute inset-0 flex flex-col items-center justify-center rounded-2xl bg-slate-950/75 text-white gap-3">
-            <div className="text-lg font-bold">سپر سفینه از کار افتاد!</div>
-            <div className="text-sm font-mono-code">امتیاز: {score}</div>
+            <div className="text-lg font-bold">{isEn ? 'Shield depleted!' : 'سپر سفینه از کار افتاد!'}</div>
+            <div className="text-sm font-mono-code">{isEn ? `Score: ${score}` : `امتیاز: ${score}`}</div>
             <button type="button" onClick={reset} className="rounded-xl bg-indigo-600 px-5 py-2 text-xs font-semibold">
-              مأموریت جدید
+              {isEn ? 'New Mission' : 'مأموریت جدید'}
             </button>
           </div>
         )}
       </div>
-      <p className="text-center text-xs text-slate-500">با موس نشانه‌گیری کنید و با کلیک یا کلید Space شلیک کنید.</p>
+      <p className="text-center text-xs text-slate-500">
+        {isEn ? 'Aim with your mouse and click or press Space to fire.' : 'با موس نشانه‌گیری کنید و با کلیک یا کلید Space شلیک کنید.'}
+      </p>
     </div>
   );
 }
@@ -600,27 +606,31 @@ export function Starfighter3DApp() {
 // 4. 3D POLYHEDRA & GEOMETRY LAB (Euler's Formula V - E + F = 2)
 // ============================================================================
 type SolidKey = 'cube' | 'tetra' | 'octa' | 'pyramid';
-const SOLIDS: Record<SolidKey, { name: string; v: [number, number, number][]; edges: [number, number][]; V: number; E: number; F: number }> = {
+const SOLIDS: Record<SolidKey, { name: string; enName: string; v: [number, number, number][]; edges: [number, number][]; V: number; E: number; F: number }> = {
   cube: {
     name: 'مکعب (شش‌وجهی)',
+    enName: 'Cube (Hexahedron)',
     v: [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]],
     edges: [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]],
     V: 8, E: 12, F: 6,
   },
   tetra: {
     name: 'چهاروجهی منتظم',
+    enName: 'Tetrahedron',
     v: [[1,1,1],[-1,-1,1],[-1,1,-1],[1,-1,-1]],
     edges: [[0,1],[0,2],[0,3],[1,2],[1,3],[2,3]],
     V: 4, E: 6, F: 4,
   },
   octa: {
     name: 'هشت‌وجهی منتظم',
+    enName: 'Octahedron',
     v: [[1.3,0,0],[-1.3,0,0],[0,1.3,0],[0,-1.3,0],[0,0,1.3],[0,0,-1.3]],
     edges: [[0,2],[0,3],[0,4],[0,5],[1,2],[1,3],[1,4],[1,5],[2,4],[4,3],[3,5],[5,2]],
     V: 6, E: 12, F: 8,
   },
   pyramid: {
     name: 'هرم مربع‌القاعده',
+    enName: 'Square Pyramid',
     v: [[-1.1,1,-1.1],[1.1,1,-1.1],[1.1,1,1.1],[-1.1,1,1.1],[0,-1.2,0]],
     edges: [[0,1],[1,2],[2,3],[3,0],[0,4],[1,4],[2,4],[3,4]],
     V: 5, E: 8, F: 5,
@@ -628,6 +638,7 @@ const SOLIDS: Record<SolidKey, { name: string; v: [number, number, number][]; ed
 };
 
 export function Polyhedra3DApp() {
+  const { isEn, dir } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [solidKey, setSolidKey] = useState<SolidKey>('cube');
   const [autoSpin, setAutoSpin] = useState(true);
@@ -682,7 +693,7 @@ export function Polyhedra3DApp() {
   }, [solid, autoSpin]);
 
   return (
-    <div dir="rtl" className="space-y-3">
+    <div dir={dir} className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5">
           {(Object.keys(SOLIDS) as SolidKey[]).map((k) => (
@@ -694,7 +705,7 @@ export function Polyhedra3DApp() {
                 solidKey === k ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
               }`}
             >
-              {SOLIDS[k].name}
+              {isEn ? SOLIDS[k].enName : SOLIDS[k].name}
             </button>
           ))}
         </div>
@@ -703,7 +714,7 @@ export function Polyhedra3DApp() {
           onClick={() => setAutoSpin((v) => !v)}
           className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1 text-xs"
         >
-          {autoSpin ? 'توقف چرخش خودکار' : 'چرخش خودکار'}
+          {autoSpin ? (isEn ? 'Pause Auto-Spin' : 'توقف چرخش خودکار') : (isEn ? 'Auto-Spin' : 'چرخش خودکار')}
         </button>
       </div>
 
@@ -729,9 +740,9 @@ export function Polyhedra3DApp() {
       />
 
       <div className="grid grid-cols-4 gap-2 text-center text-xs font-mono-code">
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5">رئوس (V): <strong>{solid.V}</strong></div>
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5">یال‌ها (E): <strong>{solid.E}</strong></div>
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5">وجوه (F): <strong>{solid.F}</strong></div>
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5">{isEn ? 'Vertices (V):' : 'رئوس (V):'} <strong>{solid.V}</strong></div>
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5">{isEn ? 'Edges (E):' : 'یال‌ها (E):'} <strong>{solid.E}</strong></div>
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5">{isEn ? 'Faces (F):' : 'وجوه (F):'} <strong>{solid.F}</strong></div>
         <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 p-2.5">
           V - E + F = <strong>{solid.V - solid.E + solid.F}</strong>
         </div>
@@ -744,6 +755,7 @@ export function Polyhedra3DApp() {
 // 5. 3D ISOMETRIC STACK TOWER
 // ============================================================================
 export function StackTower3DApp() {
+  const { isEn, dir } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [score, setScore] = useState(0);
   const [over, setOver] = useState(false);
@@ -867,14 +879,20 @@ export function StackTower3DApp() {
   }, []);
 
   return (
-    <div dir="rtl" className="space-y-3 text-center">
+    <div dir={dir} className="space-y-3 text-center">
       <div className="flex items-center justify-between text-xs">
-        <span className="font-mono-code">ارتفاع برج: <strong className="text-indigo-600 dark:text-indigo-400 text-base">{score}</strong> طبقه</span>
-        <button type="button" onClick={reset} className="rounded-lg bg-indigo-600 px-3 py-1 text-white">شروع مجدد</button>
+        <span className="font-mono-code">
+          {isEn ? 'Tower height:' : 'ارتفاع برج:'}{' '}
+          <strong className="text-indigo-600 dark:text-indigo-400 text-base">{score}</strong>{' '}
+          {isEn ? 'levels' : 'طبقه'}
+        </span>
+        <button type="button" onClick={reset} className="rounded-lg bg-indigo-600 px-3 py-1 text-white">{isEn ? 'Restart' : 'شروع مجدد'}</button>
       </div>
       <canvas ref={canvasRef} width={660} height={340} onClick={drop} className="w-full rounded-2xl border border-slate-800 cursor-pointer" />
       <p className="text-xs text-slate-500">
-        {over ? 'برج فرو ریخت! برای شروع مجدد کلیک کنید یا Space بزنید.' : 'برای رها کردن بلوک روی صفحه کلیک کنید یا کلید Space بزنید.'}
+        {over
+          ? isEn ? 'Tower collapsed! Click or press Space to restart.' : 'برج فرو ریخت! برای شروع مجدد کلیک کنید یا Space بزنید.'
+          : isEn ? 'Click or press Space to drop the moving block.' : 'برای رها کردن بلوک روی صفحه کلیک کنید یا کلید Space بزنید.'}
       </p>
     </div>
   );

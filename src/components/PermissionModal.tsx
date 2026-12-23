@@ -25,6 +25,7 @@ import type {
   PermissionPromptDecision,
   SitePermissionKind,
 } from '../types/browser';
+import { useI18n } from '../i18n';
 
 interface PermissionModalProps {
   request: PermissionPromptRequest | null;
@@ -91,6 +92,62 @@ const GENERIC_PERMISSION_META: Record<
   },
 };
 
+const GENERIC_PERMISSION_META_EN: Record<
+  Exclude<SitePermissionKind, 'camera' | 'microphone' | 'media'>,
+  { title: string; description: string; icon: typeof MapPin }
+> = {
+  geolocation: {
+    title: 'Location Access Request',
+    description: 'This website wants to know your approximate or precise location.',
+    icon: MapPin,
+  },
+  notifications: {
+    title: 'Notifications Request',
+    description: 'This website wants to show desktop notifications.',
+    icon: Bell,
+  },
+  'clipboard-read': {
+    title: 'Clipboard Read Request',
+    description: 'This website wants to read text or images from your clipboard.',
+    icon: Clipboard,
+  },
+  'clipboard-write': {
+    title: 'Clipboard Write Request',
+    description: 'This website wants to copy content to your clipboard.',
+    icon: Clipboard,
+  },
+  'display-capture': {
+    title: 'Screen Share Request',
+    description: 'This website wants to capture or share your window or screen.',
+    icon: MonitorUp,
+  },
+  midi: {
+    title: 'MIDI Device Request',
+    description: 'This website wants to access connected MIDI audio devices.',
+    icon: Music,
+  },
+  pointerLock: {
+    title: 'Pointer Lock Request',
+    description: 'This website wants to lock the mouse pointer inside the window.',
+    icon: MousePointer,
+  },
+  openExternal: {
+    title: 'External App Request',
+    description: 'This website wants to launch an application installed on your device.',
+    icon: ExternalLink,
+  },
+  fullscreen: {
+    title: 'Fullscreen Request',
+    description: 'This website wants to enter fullscreen mode.',
+    icon: Maximize2,
+  },
+  other: {
+    title: 'Browser Permission Request',
+    description: 'This website is requesting a system permission from the browser.',
+    icon: ShieldQuestion,
+  },
+};
+
 export function PermissionModal({
   request,
   defaultCameraPolicy,
@@ -99,6 +156,7 @@ export function PermissionModal({
   onRespond,
   onDismiss,
 }: PermissionModalProps) {
+  const { isEn, dir, tr } = useI18n();
   const [intensity, setIntensity] = useState<MicDegradeIntensity>(defaultIntensity);
   const [combinedCamera, setCombinedCamera] = useState<CameraPolicy>(
     defaultCameraPolicy === 'deny' ? 'allow' : defaultCameraPolicy
@@ -130,11 +188,12 @@ export function PermissionModal({
   const isMic = request.kind === 'microphone';
   const isCombinedMedia = request.kind === 'media';
 
+  const genericMap = isEn ? GENERIC_PERMISSION_META_EN : GENERIC_PERMISSION_META;
   const genericMeta =
     request.kind !== 'camera' &&
     request.kind !== 'microphone' &&
     request.kind !== 'media'
-      ? GENERIC_PERMISSION_META[request.kind] || GENERIC_PERMISSION_META.other
+      ? genericMap[request.kind] || genericMap.other
       : null;
 
   const HeaderIcon = isCamera
@@ -146,20 +205,29 @@ export function PermissionModal({
     : genericMeta?.icon || ShieldQuestion;
 
   const headerTitle = isCamera
-    ? 'درخواست دسترسی به وبکم'
+    ? tr('درخواست دسترسی به وبکم', 'Webcam Access Request')
     : isMic
-    ? 'درخواست دسترسی به میکروفون'
+    ? tr('درخواست دسترسی به میکروفون', 'Microphone Access Request')
     : isCombinedMedia
-    ? 'درخواست دسترسی به دوربین و میکروفون'
-    : genericMeta?.title || 'درخواست دسترسی مرورگر';
+    ? tr('درخواست دسترسی به دوربین و میکروفون', 'Camera & Microphone Request')
+    : genericMeta?.title || tr('درخواست دسترسی مرورگر', 'Browser Permission Request');
 
   const headerDesc = isCamera
-    ? 'این وب‌سایت می‌خواهد از دوربین شما استفاده کند. نحوه پاسخ مرورگر را انتخاب کنید:'
+    ? tr(
+        'این وب‌سایت می‌خواهد از دوربین شما استفاده کند. نحوه پاسخ مرورگر را انتخاب کنید:',
+        'This website wants to use your camera. Choose how the browser should respond:'
+      )
     : isMic
-    ? 'این وب‌سایت می‌خواهد به میکروفون شما دسترسی داشته باشد. حالت ارسال صدا را انتخاب کنید:'
+    ? tr(
+        'این وب‌سایت می‌خواهد به میکروفون شما دسترسی داشته باشد. حالت ارسال صدا را انتخاب کنید:',
+        'This website wants to access your microphone. Choose the audio mode:'
+      )
     : isCombinedMedia
-    ? 'این وب‌سایت هم‌زمان درخواست دسترسی به دوربین و میکروفون دارد. وضعیت هرکدام را مشخص کنید:'
-    : genericMeta?.description || 'آیا مایلید این دسترسی را به این وب‌سایت بدهید؟';
+    ? tr(
+        'این وب‌سایت هم‌زمان درخواست دسترسی به دوربین و میکروفون دارد. وضعیت هرکدام را مشخص کنید:',
+        'This website wants to access both your camera and microphone. Configure each below:'
+      )
+    : genericMeta?.description || tr('آیا مایلید این دسترسی را به این وب‌سایت بدهید؟', 'Allow this website to use this permission?');
 
   return (
     <div
@@ -172,8 +240,8 @@ export function PermissionModal({
       className="animate-fade-in fixed inset-0 z-50 flex items-center sm:items-start justify-center bg-black/25 dark:bg-black/50 backdrop-blur-[2px] p-3 sm:pt-14 sm:px-4 overflow-y-auto"
     >
       <div
-        dir="rtl"
-        className="animate-pop-in w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-white dark:bg-[#181B22] border border-slate-200 dark:border-slate-700/90 shadow-2xl p-4 sm:p-5 text-right"
+        dir={dir}
+        className={`animate-pop-in w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-white dark:bg-[#181B22] border border-slate-200 dark:border-slate-700/90 shadow-2xl p-4 sm:p-5 ${isEn ? 'text-left' : 'text-right'}`}
       >
         {/* Header */}
         <div className="flex items-start justify-between gap-3">
@@ -197,7 +265,7 @@ export function PermissionModal({
           <button
             type="button"
             onClick={onDismiss}
-            aria-label="بستن پنجره درخواست دسترسی"
+            aria-label={tr('بستن پنجره درخواست دسترسی', 'Close permission prompt')}
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 hover:scale-105 transition-all duration-200 shrink-0"
           >
             <X className="h-4 w-4" />
@@ -207,7 +275,7 @@ export function PermissionModal({
         <p className="mt-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
           {headerDesc}
           {request.rawPermission && request.kind === 'other' && (
-            <span className="mr-1 font-mono-code text-[11px] text-slate-500" dir="ltr">
+            <span className={`${isEn ? 'ml-1' : 'mr-1'} font-mono-code text-[11px] text-slate-500`} dir="ltr">
               ({request.rawPermission})
             </span>
           )}
@@ -223,8 +291,8 @@ export function PermissionModal({
               }
               className="flex items-center justify-between w-full px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 hover:scale-[1.015] hover:shadow-sm text-white text-xs font-medium transition-all duration-200"
             >
-              <span>اجازه عادی (Allow)</span>
-              <span className="text-[11px] text-indigo-100">تصویر واقعی دوربین</span>
+              <span>{tr('اجازه عادی (Allow)', 'Allow')}</span>
+              <span className="text-[11px] text-indigo-100">{tr('تصویر واقعی دوربین', 'Real camera feed')}</span>
             </button>
 
             <button
@@ -236,21 +304,21 @@ export function PermissionModal({
             >
               <span className="flex items-center gap-2">
                 <Loader2 className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400 animate-spin" />
-                فقط دایره لودینگ
+                {tr('فقط دایره لودینگ', 'Loading Spinner Only')}
               </span>
               <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                دایره چرخان بدون هیچ متنی
+                {tr('دایره چرخان بدون هیچ متنی', 'Clean spinner, no text')}
               </span>
             </button>
 
             <div className="grid grid-cols-2 gap-1.5">
               {(
                 [
-                  { id: 'low-quality', label: 'کاهش کیفیت', sub: 'تار و فشرده' },
-                  { id: 'pixelated', label: 'پیکسلی', sub: 'شطرنجی' },
-                  { id: 'noisy', label: 'نویز و برفک', sub: 'برفک زنده' },
-                  { id: 'glitch', label: 'قطع و وصل', sub: 'فریز و پرش فریم' },
-                  { id: 'freeze', label: 'فریز طبیعی', sub: 'قفل روی آخرین فریم' },
+                  { id: 'low-quality', label: tr('کاهش کیفیت', 'Low Quality'), sub: tr('تار و فشرده', 'Blurry & compressed') },
+                  { id: 'pixelated', label: tr('پیکسلی', 'Pixelated'), sub: tr('شطرنجی', 'Blocky mosaic') },
+                  { id: 'noisy', label: tr('نویز و برفک', 'Noisy / Static'), sub: tr('برفک زنده', 'Live snow grain') },
+                  { id: 'glitch', label: tr('قطع و وصل', 'Glitch'), sub: tr('فریز و پرش فریم', 'Stutter & jitter') },
+                  { id: 'freeze', label: tr('فریز طبیعی', 'Natural Freeze'), sub: tr('قفل روی آخرین فریم', 'Hold last frame') },
                 ] as const
               ).map((opt) => (
                 <button
@@ -259,7 +327,7 @@ export function PermissionModal({
                   onClick={() =>
                     onRespond({ allowed: true, cameraPolicy: opt.id, remember })
                   }
-                  className="flex flex-col items-start px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800/90 hover:bg-slate-200/80 dark:hover:bg-slate-800 text-right transition-colors"
+                  className={`flex flex-col items-start px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800/90 hover:bg-slate-200/80 dark:hover:bg-slate-800 ${isEn ? 'text-left' : 'text-right'} transition-colors`}
                 >
                   <span className="text-xs font-medium text-slate-900 dark:text-slate-100">
                     {opt.label}
@@ -280,9 +348,9 @@ export function PermissionModal({
             >
               <span className="flex items-center gap-2">
                 <ShieldAlert className="h-3.5 w-3.5" />
-                رد کردن (Block)
+                {tr('رد کردن (Block)', 'Block')}
               </span>
-              <span className="text-[11px] opacity-80">مسدودسازی کامل دوربین</span>
+              <span className="text-[11px] opacity-80">{tr('مسدودسازی کامل دوربین', 'Completely block camera')}</span>
             </button>
           </div>
         )}
@@ -291,14 +359,14 @@ export function PermissionModal({
           <div className="mt-4 flex flex-col gap-2.5">
             <div className="rounded-xl bg-slate-50 dark:bg-[#13161D] border border-slate-200/80 dark:border-slate-800 p-2.5">
               <div className="text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-2">
-                شدت افت کیفیت و خش‌خش صدا
+                {tr('شدت افت کیفیت و خش‌خش صدا', 'Static & Degrade Intensity')}
               </div>
               <div className="grid grid-cols-3 gap-1.5">
                 {(
                   [
-                    { id: 'low', label: 'کم' },
-                    { id: 'medium', label: 'متوسط' },
-                    { id: 'high', label: 'زیاد' },
+                    { id: 'low', label: tr('کم', 'Low') },
+                    { id: 'medium', label: tr('متوسط', 'Medium') },
+                    { id: 'high', label: tr('زیاد', 'High') },
                   ] as const
                 ).map((opt) => (
                   <button
@@ -330,8 +398,8 @@ export function PermissionModal({
                 }
                 className="flex items-center justify-between w-full px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium transition-colors"
               >
-                <span>اجازه عادی (Allow)</span>
-                <span className="text-[11px] text-indigo-100">صدای شفاف و بدون تغییر</span>
+                <span>{tr('اجازه عادی (Allow)', 'Allow')}</span>
+                <span className="text-[11px] text-indigo-100">{tr('صدای شفاف و بدون تغییر', 'Clear unmodified audio')}</span>
               </button>
 
               <button
@@ -348,10 +416,10 @@ export function PermissionModal({
               >
                 <span className="flex items-center gap-2">
                   <Radio className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
-                  حالت افت کیفیت و خش‌خش
+                  {tr('حالت افت کیفیت و خش‌خش', 'Degraded / Static Mode')}
                 </span>
                 <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  فیلتر تلفنی + Bitcrusher + نویز
+                  {tr('فیلتر تلفنی + Bitcrusher + نویز', 'Bandpass + Bitcrusher + Noise')}
                 </span>
               </button>
 
@@ -369,9 +437,9 @@ export function PermissionModal({
               >
                 <span className="flex items-center gap-2">
                   <ShieldAlert className="h-3.5 w-3.5" />
-                  رد کردن (Block)
+                  {tr('رد کردن (Block)', 'Block')}
                 </span>
-                <span className="text-[11px] opacity-80">مسدودسازی میکروفون</span>
+                <span className="text-[11px] opacity-80">{tr('مسدودسازی میکروفون', 'Block microphone')}</span>
               </button>
             </div>
           </div>
@@ -382,19 +450,19 @@ export function PermissionModal({
             <div className="rounded-xl bg-slate-50 dark:bg-[#13161D] border border-slate-200/80 dark:border-slate-800 p-3 space-y-2">
               <div className="flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-200">
                 <Camera className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-                <span>دوربین (وبکم)</span>
+                <span>{tr('دوربین (وبکم)', 'Camera (Webcam)')}</span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                 {(
                   [
-                    { id: 'allow', label: 'عادی (واقعی)' },
-                    { id: 'loading', label: 'دایره لودینگ' },
-                    { id: 'low-quality', label: 'کاهش کیفیت' },
-                    { id: 'pixelated', label: 'پیکسلی' },
-                    { id: 'noisy', label: 'نویز و برفک' },
-                    { id: 'glitch', label: 'قطع و وصل' },
-                    { id: 'freeze', label: 'فریز طبیعی' },
-                    { id: 'deny', label: 'مسدود' },
+                    { id: 'allow', label: tr('عادی (واقعی)', 'Normal') },
+                    { id: 'loading', label: tr('دایره لودینگ', 'Loading') },
+                    { id: 'low-quality', label: tr('کاهش کیفیت', 'Low-Res') },
+                    { id: 'pixelated', label: tr('پیکسلی', 'Pixelated') },
+                    { id: 'noisy', label: tr('نویز و برفک', 'Noisy') },
+                    { id: 'glitch', label: tr('قطع و وصل', 'Glitch') },
+                    { id: 'freeze', label: tr('فریز طبیعی', 'Freeze') },
+                    { id: 'deny', label: tr('مسدود', 'Block') },
                   ] as const
                 ).map((opt) => (
                   <button
@@ -416,14 +484,14 @@ export function PermissionModal({
             <div className="rounded-xl bg-slate-50 dark:bg-[#13161D] border border-slate-200/80 dark:border-slate-800 p-3 space-y-2">
               <div className="flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-200">
                 <Mic className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-                <span>میکروفون</span>
+                <span>{tr('میکروفون', 'Microphone')}</span>
               </div>
               <div className="grid grid-cols-3 gap-1.5">
                 {(
                   [
-                    { id: 'allow', label: 'اجازه عادی' },
-                    { id: 'degraded', label: 'خش‌خش صدا' },
-                    { id: 'deny', label: 'مسدود' },
+                    { id: 'allow', label: tr('اجازه عادی', 'Allow') },
+                    { id: 'degraded', label: tr('خش‌خش صدا', 'Static') },
+                    { id: 'deny', label: tr('مسدود', 'Block') },
                   ] as const
                 ).map((opt) => (
                   <button
@@ -444,9 +512,9 @@ export function PermissionModal({
                 <div className="grid grid-cols-3 gap-1.5 pt-1">
                   {(
                     [
-                      { id: 'low', label: 'شدت کم' },
-                      { id: 'medium', label: 'شدت متوسط' },
-                      { id: 'high', label: 'شدت زیاد' },
+                      { id: 'low', label: tr('شدت کم', 'Low') },
+                      { id: 'medium', label: tr('شدت متوسط', 'Medium') },
+                      { id: 'high', label: tr('شدت زیاد', 'High') },
                     ] as const
                   ).map((opt) => (
                     <button
@@ -481,7 +549,7 @@ export function PermissionModal({
                 className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 py-2.5 px-4 text-xs font-medium text-white transition-colors"
               >
                 <Check className="h-3.5 w-3.5" />
-                <span>اجازه و اعمال</span>
+                <span>{tr('اجازه و اعمال', 'Allow & Apply')}</span>
               </button>
               <button
                 type="button"
@@ -496,7 +564,7 @@ export function PermissionModal({
                 }
                 className="rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 py-2.5 px-4 text-xs font-medium text-rose-700 dark:text-rose-400 transition-colors"
               >
-                رد کردن
+                {tr('رد کردن', 'Block')}
               </button>
             </div>
           </div>
@@ -510,7 +578,7 @@ export function PermissionModal({
               className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 py-2.5 px-4 text-xs font-medium text-white transition-colors"
             >
               <Check className="h-3.5 w-3.5" />
-              <span>اجازه دادن (Allow)</span>
+              <span>{tr('اجازه دادن (Allow)', 'Allow')}</span>
             </button>
             <button
               type="button"
@@ -518,7 +586,7 @@ export function PermissionModal({
               className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 py-2.5 px-4 text-xs font-medium text-rose-700 dark:text-rose-400 transition-colors"
             >
               <ShieldAlert className="h-3.5 w-3.5" />
-              <span>رد کردن (Block)</span>
+              <span>{tr('رد کردن (Block)', 'Block')}</span>
             </button>
           </div>
         )}
@@ -531,7 +599,7 @@ export function PermissionModal({
             onChange={(e) => setRemember(e.target.checked)}
             className="h-3.5 w-3.5 rounded accent-indigo-600"
           />
-          <span>این تصمیم برای این وب‌سایت ذخیره شود</span>
+          <span>{tr('این تصمیم برای این وب‌سایت ذخیره شود', 'Remember this decision for this site')}</span>
         </label>
       </div>
     </div>

@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { RotateCcw, Flag } from 'lucide-react';
+import { useI18n } from '../../i18n';
 
 // ============================================================================
 // 1. 2048 GAME
@@ -27,6 +28,7 @@ function slideRow(row: number[]): { next: number[]; gained: number } {
 }
 
 export function Game2048App() {
+  const { isEn, dir } = useI18n();
   const initBoard = () => spawn2048(spawn2048(Array(16).fill(0)));
   const [board, setBoard] = useState<number[]>(initBoard);
   const [score, setScore] = useState(0);
@@ -76,11 +78,14 @@ export function Game2048App() {
   };
 
   return (
-    <div dir="rtl" className="max-w-sm mx-auto space-y-3">
+    <div dir={dir} className="max-w-sm mx-auto space-y-3">
       <div className="flex items-center justify-between text-xs">
-        <span className="font-mono-code">امتیاز: <strong className="text-indigo-600 dark:text-indigo-400 text-sm">{score}</strong></span>
+        <span className="font-mono-code">
+          {isEn ? 'Score:' : 'امتیاز:'}{' '}
+          <strong className="text-indigo-600 dark:text-indigo-400 text-sm">{score}</strong>
+        </span>
         <button type="button" onClick={() => { setBoard(initBoard()); setScore(0); }} className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 text-white px-3 py-1">
-          <RotateCcw className="h-3.5 w-3.5" /> بازی جدید
+          <RotateCcw className="h-3.5 w-3.5" /> {isEn ? 'New Game' : 'بازی جدید'}
         </button>
       </div>
       <div dir="ltr" className="grid grid-cols-4 gap-2 rounded-2xl bg-slate-300/70 dark:bg-slate-900 p-2.5">
@@ -106,6 +111,7 @@ export function Game2048App() {
 // 2. CLASSIC SNAKE
 // ============================================================================
 export function SnakeGameApp() {
+  const { isEn, dir } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [score, setScore] = useState(0);
   const [over, setOver] = useState(false);
@@ -182,13 +188,13 @@ export function SnakeGameApp() {
   }, []);
 
   return (
-    <div dir="rtl" className="max-w-md mx-auto space-y-3 text-center">
+    <div dir={dir} className="max-w-md mx-auto space-y-3 text-center">
       <div className="flex items-center justify-between text-xs">
-        <span className="font-mono-code">امتیاز: <strong className="text-emerald-600">{score}</strong></span>
-        <button type="button" onClick={reset} className="rounded-lg bg-indigo-600 px-3 py-1 text-white">شروع مجدد</button>
+        <span className="font-mono-code">{isEn ? 'Score:' : 'امتیاز:'} <strong className="text-emerald-600">{score}</strong></span>
+        <button type="button" onClick={reset} className="rounded-lg bg-indigo-600 px-3 py-1 text-white">{isEn ? 'Restart' : 'شروع مجدد'}</button>
       </div>
       <canvas ref={canvasRef} width={400} height={300} className="mx-auto w-full max-w-[400px] rounded-2xl border border-slate-800" />
-      {over && <div className="text-xs font-semibold text-rose-500">مار به خودش برخورد کرد! شروع مجدد را بزنید.</div>}
+      {over && <div className="text-xs font-semibold text-rose-500">{isEn ? 'Game over! The snake hit itself. Press Restart.' : 'مار به خودش برخورد کرد! شروع مجدد را بزنید.'}</div>}
       <div className="grid grid-cols-3 gap-1.5 max-w-[160px] mx-auto text-xs" dir="ltr">
         <div />
         <button type="button" onClick={() => setDir(0, -1)} className="rounded-lg border border-slate-200 dark:border-slate-700 py-1.5">↑</button>
@@ -216,6 +222,7 @@ const TETRO_SHAPES = [
 const TETRO_COLORS = ['#38BDF8', '#FACC15', '#A78BFA', '#F97316', '#3B82F6', '#10B981', '#F43F5E'];
 
 export function TetrisGameApp() {
+  const { isEn, dir } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [score, setScore] = useState(0);
   const [over, setOver] = useState(false);
@@ -330,16 +337,16 @@ export function TetrisGameApp() {
   }, [stepDown]);
 
   return (
-    <div dir="rtl" className="max-w-xs mx-auto space-y-3 text-center">
+    <div dir={dir} className="max-w-xs mx-auto space-y-3 text-center">
       <div className="flex items-center justify-between text-xs">
-        <span className="font-mono-code">امتیاز: <strong className="text-indigo-600">{score}</strong></span>
-        <button type="button" onClick={reset} className="rounded-lg bg-indigo-600 px-3 py-1 text-white">شروع مجدد</button>
+        <span className="font-mono-code">{isEn ? 'Score:' : 'امتیاز:'} <strong className="text-indigo-600">{score}</strong></span>
+        <button type="button" onClick={reset} className="rounded-lg bg-indigo-600 px-3 py-1 text-white">{isEn ? 'Restart' : 'شروع مجدد'}</button>
       </div>
       <canvas ref={canvasRef} width={220} height={396} className="mx-auto rounded-2xl border border-slate-800" />
-      {over && <div className="text-xs font-semibold text-rose-500">پایان بازی!</div>}
+      {over && <div className="text-xs font-semibold text-rose-500">{isEn ? 'Game Over!' : 'پایان بازی!'}</div>}
       <div className="flex justify-center gap-1.5 text-xs" dir="ltr">
         <button type="button" onClick={() => shiftPiece(-1)} className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5">←</button>
-        <button type="button" onClick={rotatePiece} className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5">چرخش (↑)</button>
+        <button type="button" onClick={rotatePiece} className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5">{isEn ? 'Rotate (↑)' : 'چرخش (↑)'}</button>
         <button type="button" onClick={stepDown} className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5">↓</button>
         <button type="button" onClick={() => shiftPiece(1)} className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5">→</button>
       </div>
@@ -375,6 +382,7 @@ function createMineBoard(rows = 9, cols = 9, mines = 10): MineCell[] {
 }
 
 export function MinesweeperGameApp() {
+  const { isEn, dir } = useI18n();
   const [cells, setCells] = useState<MineCell[]>(() => createMineBoard());
   const [flagMode, setFlagMode] = useState(false);
   const [status, setStatus] = useState<'playing' | 'won' | 'lost'>('playing');
@@ -414,19 +422,23 @@ export function MinesweeperGameApp() {
   };
 
   return (
-    <div dir="rtl" className="max-w-sm mx-auto space-y-3 text-center">
+    <div dir={dir} className="max-w-sm mx-auto space-y-3 text-center">
       <div className="flex items-center justify-between text-xs">
         <button
           type="button"
           onClick={() => setFlagMode((f) => !f)}
           className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 border ${flagMode ? 'bg-amber-500 text-white border-amber-500' : 'border-slate-200 dark:border-slate-700'}`}
         >
-          <Flag className="h-3.5 w-3.5" /> حالت پرچم
+          <Flag className="h-3.5 w-3.5" /> {isEn ? 'Flag mode' : 'حالت پرچم'}
         </button>
         <span className="font-semibold">
-          {status === 'won' ? 'برنده شدید!' : status === 'lost' ? 'روی مین کلیک شد!' : '۱۰ مین پنهان'}
+          {status === 'won'
+            ? isEn ? 'You won!' : 'برنده شدید!'
+            : status === 'lost'
+              ? isEn ? 'Hit a mine!' : 'روی مین کلیک شد!'
+              : isEn ? '10 hidden mines' : '۱۰ مین پنهان'}
         </span>
-        <button type="button" onClick={() => { setCells(createMineBoard()); setStatus('playing'); }} className="rounded-lg bg-indigo-600 px-3 py-1 text-white">جدید</button>
+        <button type="button" onClick={() => { setCells(createMineBoard()); setStatus('playing'); }} className="rounded-lg bg-indigo-600 px-3 py-1 text-white">{isEn ? 'New' : 'جدید'}</button>
       </div>
       <div dir="ltr" className="grid grid-cols-9 gap-1 bg-slate-200 dark:bg-slate-800 p-2 rounded-2xl">
         {cells.map((c, i) => (
@@ -461,6 +473,7 @@ function checkWinner(b: string[]) {
 }
 
 export function TicTacToeGameApp() {
+  const { isEn, dir } = useI18n();
   const [board, setBoard] = useState<string[]>(Array(9).fill(''));
   const [vsAi, setVsAi] = useState(true);
   const [turn, setTurn] = useState<'X' | 'O'>('X');
@@ -486,12 +499,12 @@ export function TicTacToeGameApp() {
   };
 
   return (
-    <div dir="rtl" className="max-w-xs mx-auto space-y-3 text-center">
+    <div dir={dir} className="max-w-xs mx-auto space-y-3 text-center">
       <div className="flex items-center justify-between text-xs">
         <button type="button" onClick={() => { setVsAi((v) => !v); setBoard(Array(9).fill('')); setTurn('X'); }} className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1">
-          {vsAi ? 'مقابل هوش مصنوعی' : 'حالت دونفره'}
+          {vsAi ? (isEn ? 'Vs AI' : 'مقابل هوش مصنوعی') : (isEn ? '2 Players' : 'حالت دونفره')}
         </button>
-        <button type="button" onClick={() => { setBoard(Array(9).fill('')); setTurn('X'); }} className="rounded-lg bg-indigo-600 px-3 py-1 text-white">دور جدید</button>
+        <button type="button" onClick={() => { setBoard(Array(9).fill('')); setTurn('X'); }} className="rounded-lg bg-indigo-600 px-3 py-1 text-white">{isEn ? 'New Round' : 'دور جدید'}</button>
       </div>
       <div dir="ltr" className="grid grid-cols-3 gap-2">
         {board.map((v, i) => (
@@ -506,7 +519,11 @@ export function TicTacToeGameApp() {
         ))}
       </div>
       <div className="text-xs font-semibold">
-        {winner === 'DRAW' ? 'مساوی شد!' : winner ? `برنده: ${winner}` : `نوبت: ${turn}`}
+        {winner === 'DRAW'
+          ? isEn ? 'Draw!' : 'مساوی شد!'
+          : winner
+            ? isEn ? `Winner: ${winner}` : `برنده: ${winner}`
+            : isEn ? `Turn: ${turn}` : `نوبت: ${turn}`}
       </div>
     </div>
   );
@@ -523,6 +540,7 @@ function createDeck() {
 }
 
 export function MemoryMatchGameApp() {
+  const { isEn, dir } = useI18n();
   const [deck, setDeck] = useState(createDeck);
   const [selected, setSelected] = useState<number[]>([]);
   const [moves, setMoves] = useState(0);
@@ -551,10 +569,10 @@ export function MemoryMatchGameApp() {
   const won = deck.every((c) => c.matched);
 
   return (
-    <div dir="rtl" className="max-w-sm mx-auto space-y-3 text-center">
+    <div dir={dir} className="max-w-sm mx-auto space-y-3 text-center">
       <div className="flex items-center justify-between text-xs">
-        <span className="font-mono-code">تعداد حرکت: <strong>{moves}</strong></span>
-        <button type="button" onClick={() => { setDeck(createDeck()); setSelected([]); setMoves(0); }} className="rounded-lg bg-indigo-600 px-3 py-1 text-white">چینش جدید</button>
+        <span className="font-mono-code">{isEn ? 'Moves:' : 'تعداد حرکت:'} <strong>{moves}</strong></span>
+        <button type="button" onClick={() => { setDeck(createDeck()); setSelected([]); setMoves(0); }} className="rounded-lg bg-indigo-600 px-3 py-1 text-white">{isEn ? 'Shuffle' : 'چینش جدید'}</button>
       </div>
       <div className="grid grid-cols-4 gap-2">
         {deck.map((c, i) => (
@@ -568,11 +586,17 @@ export function MemoryMatchGameApp() {
                 : 'border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 hover:scale-105'
             }`}
           >
-            {c.open || c.matched ? c.sym : '؟'}
+            {c.open || c.matched ? c.sym : isEn ? '?' : '؟'}
           </button>
         ))}
       </div>
-      {won && <div className="text-xs font-bold text-emerald-600">آفرین! تمام جفت‌ها را در {moves} حرکت پیدا کردید.</div>}
+      {won && (
+        <div className="text-xs font-bold text-emerald-600">
+          {isEn
+            ? `Well done! You matched all pairs in ${moves} moves.`
+            : `آفرین! تمام جفت‌ها را در ${moves} حرکت پیدا کردید.`}
+        </div>
+      )}
     </div>
   );
 }
@@ -581,6 +605,7 @@ export function MemoryMatchGameApp() {
 // 7. BREAKOUT BRICK BREAKER
 // ============================================================================
 export function BreakoutGameApp() {
+  const { isEn, dir } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [score, setScore] = useState(0);
   const gRef = useRef({
@@ -651,10 +676,10 @@ export function BreakoutGameApp() {
   }, []);
 
   return (
-    <div dir="rtl" className="max-w-lg mx-auto space-y-3 text-center">
+    <div dir={dir} className="max-w-lg mx-auto space-y-3 text-center">
       <div className="flex items-center justify-between text-xs">
-        <span className="font-mono-code">امتیاز: <strong>{score}</strong></span>
-        <button type="button" onClick={reset} className="rounded-lg bg-indigo-600 px-3 py-1 text-white">شروع مجدد</button>
+        <span className="font-mono-code">{isEn ? 'Score:' : 'امتیاز:'} <strong>{score}</strong></span>
+        <button type="button" onClick={reset} className="rounded-lg bg-indigo-600 px-3 py-1 text-white">{isEn ? 'Restart' : 'شروع مجدد'}</button>
       </div>
       <canvas
         ref={canvasRef}
@@ -667,7 +692,11 @@ export function BreakoutGameApp() {
         }}
         className="w-full rounded-2xl border border-slate-800 cursor-none"
       />
-      <p className="text-xs text-slate-500">ماوس را روی صفحه حرکت دهید تا راکت توپ را برگرداند.</p>
+      <p className="text-xs text-slate-500">
+        {isEn
+          ? 'Move your mouse across the board to bounce the ball.'
+          : 'ماوس را روی صفحه حرکت دهید تا راکت توپ را برگرداند.'}
+      </p>
     </div>
   );
 }
@@ -699,6 +728,7 @@ const SUDOKU_SOL = [
 ];
 
 export function SudokuGameApp() {
+  const { isEn, dir } = useI18n();
   const [grid, setGrid] = useState<number[]>([...SUDOKU_PUZZLE]);
 
   const giveHint = () => {
@@ -710,10 +740,10 @@ export function SudokuGameApp() {
   const solved = grid.every((v, i) => v === SUDOKU_SOL[i]);
 
   return (
-    <div dir="rtl" className="max-w-sm mx-auto space-y-3 text-center">
+    <div dir={dir} className="max-w-sm mx-auto space-y-3 text-center">
       <div className="flex items-center justify-between text-xs">
-        <button type="button" onClick={giveHint} className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1">راهنما (یک خانه)</button>
-        <button type="button" onClick={() => setGrid([...SUDOKU_PUZZLE])} className="rounded-lg bg-indigo-600 px-3 py-1 text-white">بازنشانی</button>
+        <button type="button" onClick={giveHint} className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1">{isEn ? 'Hint (1 cell)' : 'راهنما (یک خانه)'}</button>
+        <button type="button" onClick={() => setGrid([...SUDOKU_PUZZLE])} className="rounded-lg bg-indigo-600 px-3 py-1 text-white">{isEn ? 'Reset' : 'بازنشانی'}</button>
       </div>
       <div dir="ltr" className="grid grid-cols-9 gap-0.5 bg-slate-300 dark:bg-slate-700 p-1 rounded-xl">
         {grid.map((val, i) => {
@@ -741,7 +771,7 @@ export function SudokuGameApp() {
           );
         })}
       </div>
-      {solved && <div className="text-xs font-bold text-emerald-600">تبریک! سودوکو با موفقیت کامل شد.</div>}
+      {solved && <div className="text-xs font-bold text-emerald-600">{isEn ? 'Congrats! Sudoku solved.' : 'تبریک! سودوکو با موفقیت کامل شد.'}</div>}
     </div>
   );
 }
@@ -755,7 +785,8 @@ const TYPING_SAMPLES = {
 };
 
 export function TypingSpeedApp() {
-  const [lang, setLang] = useState<'fa' | 'en'>('fa');
+  const { isEn, dir, language } = useI18n();
+  const [lang, setLang] = useState<'fa' | 'en'>(language);
   const [typed, setTyped] = useState('');
   const [startAt, setStartAt] = useState<number | null>(null);
   const [doneAt, setDoneAt] = useState<number | null>(null);
@@ -769,15 +800,15 @@ export function TypingSpeedApp() {
   const acc = typed.length > 0 ? Math.round((correctChars / typed.length) * 100) : 100;
 
   return (
-    <div dir="rtl" className="space-y-4">
+    <div dir={dir} className="space-y-4">
       <div className="flex items-center justify-between text-xs">
         <div className="flex gap-1.5">
           <button type="button" onClick={() => { setLang('fa'); setTyped(''); setStartAt(null); setDoneAt(null); }} className={`rounded-lg px-3 py-1 ${lang === 'fa' ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-800'}`}>فارسی</button>
           <button type="button" onClick={() => { setLang('en'); setTyped(''); setStartAt(null); setDoneAt(null); }} className={`rounded-lg px-3 py-1 ${lang === 'en' ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-800'}`}>English</button>
         </div>
         <div className="font-mono-code flex gap-4">
-          <span>سرعت: <strong className="text-indigo-600">{wpm} WPM</strong></span>
-          <span>دقت: <strong className="text-emerald-600">{acc}%</strong></span>
+          <span>{isEn ? 'Speed:' : 'سرعت:'} <strong className="text-indigo-600">{wpm} WPM</strong></span>
+          <span>{isEn ? 'Accuracy:' : 'دقت:'} <strong className="text-emerald-600">{acc}%</strong></span>
         </div>
       </div>
 
@@ -808,7 +839,7 @@ export function TypingSpeedApp() {
           if (val.length >= sample.length && !doneAt) setDoneAt(Date.now());
           setTyped(val);
         }}
-        placeholder="شروع به تایپ متن بالا کنید..."
+        placeholder={isEn ? 'Start typing the text above...' : 'شروع به تایپ متن بالا کنید...'}
         className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181B22] p-3 text-sm"
       />
     </div>

@@ -15,6 +15,7 @@ import {
   formatArticleAsPlainText,
   isSafeArticleImageUrl,
 } from '../utils/cleanReader';
+import { useI18n } from '../i18n';
 
 interface CleanReaderModalProps {
   open: boolean;
@@ -33,7 +34,8 @@ type ReaderTheme = 'light' | 'sepia' | 'dark';
 const THEME_STYLES: Record<
   ReaderTheme,
   {
-    label: string;
+    labelFa: string;
+    labelEn: string;
     container: string;
     header: string;
     meta: string;
@@ -42,7 +44,8 @@ const THEME_STYLES: Record<
   }
 > = {
   light: {
-    label: 'روشن',
+    labelFa: 'روشن',
+    labelEn: 'Light',
     container: 'bg-white text-slate-800',
     header: 'bg-slate-50 border-slate-200 text-slate-900',
     meta: 'text-slate-500 border-slate-200',
@@ -50,7 +53,8 @@ const THEME_STYLES: Record<
     btn: 'border-slate-200 text-slate-700 hover:bg-slate-100',
   },
   sepia: {
-    label: 'کاغذی',
+    labelFa: 'کاغذی',
+    labelEn: 'Sepia',
     container: 'bg-[#F8F1E3] text-[#3B2F23]',
     header: 'bg-[#F1E7D2] border-[#DFD2B8] text-[#2F2419]',
     meta: 'text-[#6E5C48] border-[#DFD2B8]',
@@ -58,7 +62,8 @@ const THEME_STYLES: Record<
     btn: 'border-[#D4C3A3] text-[#3B2F23] hover:bg-[#EAE0C8]',
   },
   dark: {
-    label: 'شب',
+    labelFa: 'شب',
+    labelEn: 'Dark',
     container: 'bg-[#12151C] text-slate-200',
     header: 'bg-[#181C26] border-slate-800 text-slate-100',
     meta: 'text-slate-400 border-slate-800',
@@ -78,6 +83,7 @@ export function CleanReaderModal({
   onExportPdf,
   onChangePdfFooterOptions,
 }: CleanReaderModalProps) {
+  const { isEn, dir, locale } = useI18n();
   const [readerTheme, setReaderTheme] = useState<ReaderTheme>('sepia');
   const [fontSize, setFontSize] = useState(16);
   const [copied, setCopied] = useState(false);
@@ -94,6 +100,7 @@ export function CleanReaderModal({
   if (!open) return null;
 
   const t = THEME_STYLES[readerTheme];
+  const creditLabel = isEn ? 'Captured with Sepanj Browser' : BROWSER_PDF_CREDIT_TEXT;
 
   const handleCopyText = async () => {
     if (!article) return;
@@ -106,13 +113,13 @@ export function CleanReaderModal({
 
   return (
     <div
-      dir="rtl"
+      dir={dir}
       className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-[2px] p-3 sm:p-5"
       onClick={onClose}
     >
       <div
         role="dialog"
-        aria-label="مقاله‌خوان تمیز و خروجی PDF"
+        aria-label={isEn ? 'Clean Article Reader & PDF Export' : 'مقاله‌خوان تمیز و خروجی PDF'}
         onClick={(e) => e.stopPropagation()}
         className={`animate-pop-in flex h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl ${t.container}`}
       >
@@ -126,11 +133,15 @@ export function CleanReaderModal({
             </div>
             <div className="min-w-0">
               <h2 className="text-xs sm:text-sm font-semibold truncate">
-                مقاله‌خوان تمیز (حذف تبلیغات و حاشیه‌ها)
+                {isEn
+                  ? 'Clean Reader (Ads & Clutter Removed)'
+                  : 'مقاله‌خوان تمیز (حذف تبلیغات و حاشیه‌ها)'}
               </h2>
               {article && (
                 <p className="text-[10.5px] opacity-70 truncate">
-                  {article.readingMinutes} دقیقه مطالعه • {article.wordCount.toLocaleString('fa-IR')} کلمه
+                  {isEn
+                    ? `${article.readingMinutes} min read • ${article.wordCount.toLocaleString(locale)} words`
+                    : `${article.readingMinutes} دقیقه مطالعه • ${article.wordCount.toLocaleString(locale)} کلمه`}
                 </p>
               )}
             </div>
@@ -150,7 +161,7 @@ export function CleanReaderModal({
                       : 'opacity-75 hover:opacity-100'
                   }`}
                 >
-                  {THEME_STYLES[mode].label}
+                  {isEn ? THEME_STYLES[mode].labelEn : THEME_STYLES[mode].labelFa}
                 </button>
               ))}
             </div>
@@ -160,7 +171,7 @@ export function CleanReaderModal({
               <button
                 type="button"
                 onClick={() => setFontSize((s) => Math.max(13, s - 1))}
-                title="کوچک‌تر کردن قلم"
+                title={isEn ? 'Decrease font size' : 'کوچک‌تر کردن قلم'}
                 className="p-1.5 opacity-80 hover:opacity-100"
               >
                 <Minus className="h-3.5 w-3.5" />
@@ -169,7 +180,7 @@ export function CleanReaderModal({
               <button
                 type="button"
                 onClick={() => setFontSize((s) => Math.min(24, s + 1))}
-                title="بزرگ‌تر کردن قلم"
+                title={isEn ? 'Increase font size' : 'بزرگ‌تر کردن قلم'}
                 className="p-1.5 opacity-80 hover:opacity-100"
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -183,7 +194,7 @@ export function CleanReaderModal({
               className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium ${t.btn}`}
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-              <span>بروزرسانی</span>
+              <span>{isEn ? 'Refresh' : 'بروزرسانی'}</span>
             </button>
 
             <button
@@ -193,7 +204,7 @@ export function CleanReaderModal({
               className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium disabled:opacity-40 ${t.btn}`}
             >
               {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
-              <span>{copied ? 'کپی شد' : 'کپی متن'}</span>
+              <span>{copied ? (isEn ? 'Copied' : 'کپی شد') : isEn ? 'Copy text' : 'کپی متن'}</span>
             </button>
 
             <button
@@ -203,13 +214,21 @@ export function CleanReaderModal({
               className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 px-3 py-1.5 text-xs font-semibold text-white shadow-sm"
             >
               <FileDown className="h-3.5 w-3.5" />
-              <span>{exportingPdf ? 'در حال ساخت PDF...' : 'خروجی PDF تمیز'}</span>
+              <span>
+                {exportingPdf
+                  ? isEn
+                    ? 'Building PDF...'
+                    : 'در حال ساخت PDF...'
+                  : isEn
+                    ? 'Export Clean PDF'
+                    : 'خروجی PDF تمیز'}
+              </span>
             </button>
 
             <button
               type="button"
               onClick={onClose}
-              aria-label="بستن"
+              aria-label={isEn ? 'Close' : 'بستن'}
               className="p-1.5 rounded-lg opacity-70 hover:opacity-100"
             >
               <X className="h-4 w-4" />
@@ -237,7 +256,11 @@ export function CleanReaderModal({
                 : `border ${t.btn}`
             }`}
           >
-            <span>پایین هر صفحه PDF: «{BROWSER_PDF_CREDIT_TEXT}»</span>
+            <span>
+              {isEn
+                ? `PDF footer: "${creditLabel}"`
+                : `پایین هر صفحه PDF: «${creditLabel}»`}
+            </span>
             <span
               className={`rounded px-1 py-0.5 text-[9.5px] ${
                 pdfFooterOptions.includeBrowserCredit
@@ -245,7 +268,13 @@ export function CleanReaderModal({
                   : 'bg-current/10'
               }`}
             >
-              {pdfFooterOptions.includeBrowserCredit ? 'فعال' : 'خاموش'}
+              {pdfFooterOptions.includeBrowserCredit
+                ? isEn
+                  ? 'On'
+                  : 'فعال'
+                : isEn
+                  ? 'Off'
+                  : 'خاموش'}
             </span>
           </button>
 
@@ -260,9 +289,13 @@ export function CleanReaderModal({
                   customWatermark: e.target.value,
                 })
               }
-              placeholder="واترمارک اختصاصی دلخواه پایین صفحات PDF (اختیاری)..."
-              aria-label="متن واترمارک اختصاصی PDF"
-              className="w-full rounded-lg border border-current/20 bg-white/70 dark:bg-black/25 px-2.5 py-1 pl-6 text-[11px] focus:border-indigo-500 focus:outline-none"
+              placeholder={
+                isEn
+                  ? 'Optional custom PDF footer watermark...'
+                  : 'واترمارک اختصاصی دلخواه پایین صفحات PDF (اختیاری)...'
+              }
+              aria-label={isEn ? 'Custom PDF watermark text' : 'متن واترمارک اختصاصی PDF'}
+              className={`w-full rounded-lg border border-current/20 bg-white/70 dark:bg-black/25 px-2.5 py-1 ${isEn ? 'pr-6' : 'pl-6'} text-[11px] focus:border-indigo-500 focus:outline-none`}
             />
             {pdfFooterOptions.customWatermark && (
               <button
@@ -273,8 +306,8 @@ export function CleanReaderModal({
                     customWatermark: '',
                   })
                 }
-                aria-label="پاک کردن واترمارک"
-                className="absolute left-1.5 top-1/2 -translate-y-1/2 p-0.5 opacity-60 hover:opacity-100"
+                aria-label={isEn ? 'Clear watermark' : 'پاک کردن واترمارک'}
+                className={`absolute ${isEn ? 'right-1.5' : 'left-1.5'} top-1/2 -translate-y-1/2 p-0.5 opacity-60 hover:opacity-100`}
               >
                 <X className="h-3 w-3" />
               </button>
@@ -286,15 +319,21 @@ export function CleanReaderModal({
         <div className="flex-1 overflow-y-auto px-5 py-6 sm:px-10 sm:py-8">
           {loading ? (
             <div className="mx-auto max-w-2xl py-20 text-center text-sm opacity-70">
-              در حال استخراج متن اصلی صفحه و پاک‌سازی تبلیغات و ستون‌های مزاحم...
+              {isEn
+                ? 'Extracting the main article text and removing ads and sidebars...'
+                : 'در حال استخراج متن اصلی صفحه و پاک‌سازی تبلیغات و ستون‌های مزاحم...'}
             </div>
           ) : !article || article.blocks.length === 0 ? (
             <div className="mx-auto max-w-xl py-20 text-center space-y-2">
               <p className="text-sm font-medium">
-                محتوای متنی قابل‌استخراجی در این صفحه پیدا نشد.
+                {isEn
+                  ? 'No readable article content was found on this page.'
+                  : 'محتوای متنی قابل‌استخراجی در این صفحه پیدا نشد.'}
               </p>
               <p className="text-xs opacity-70">
-                اگر صفحه هنوز کامل بارگذاری نشده یا از فریم خارجی بدون دسترسی استفاده می‌کند، یک بار دکمه بروزرسانی را بزنید.
+                {isEn
+                  ? 'If the page is still loading or uses a restricted external frame, click Refresh once.'
+                  : 'اگر صفحه هنوز کامل بارگذاری نشده یا از فریم خارجی بدون دسترسی استفاده می‌کند، یک بار دکمه بروزرسانی را بزنید.'}
               </p>
             </div>
           ) : (

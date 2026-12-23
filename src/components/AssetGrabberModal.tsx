@@ -12,6 +12,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import type { ExtractedPageAssetItem, ExtractedPageAssets } from '../types/browser';
+import { useI18n } from '../i18n';
 
 interface AssetGrabberModalProps {
   open: boolean;
@@ -36,6 +37,7 @@ export function AssetGrabberModal({
   onDownloadAsset,
   onOpenLink,
 }: AssetGrabberModalProps) {
+  const { isEn, dir } = useI18n();
   const [tab, setTab] = useState<AssetTab>('all');
   const [query, setQuery] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -72,15 +74,27 @@ export function AssetGrabberModal({
     link: assets?.links.length || 0,
   };
 
+  const tabDefs: { id: AssetTab; label: string; icon: typeof ImageIcon }[] = [
+    { id: 'all', label: isEn ? 'All' : 'همه', icon: FileText },
+    { id: 'image', label: isEn ? 'Images' : 'عکس‌ها', icon: ImageIcon },
+    { id: 'pdf', label: isEn ? 'PDF & Files' : 'PDF و فایل', icon: FileText },
+    { id: 'media', label: isEn ? 'Video & Audio' : 'ویدیو و صوت', icon: Film },
+    { id: 'link', label: isEn ? 'Links' : 'لینک‌ها', icon: Link2 },
+  ];
+
   return (
     <div
-      dir="rtl"
+      dir={dir}
       className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-4"
       onClick={onClose}
     >
       <div
         role="dialog"
-        aria-label="استخراج‌گر فایل‌ها، تصاویر و لینک‌های صفحه"
+        aria-label={
+          isEn
+            ? 'Page asset, media, and link extractor'
+            : 'استخراج‌گر فایل‌ها، تصاویر و لینک‌های صفحه'
+        }
         onClick={(e) => e.stopPropagation()}
         className="animate-pop-in flex h-[82vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white dark:bg-[#181B22] border border-slate-200 dark:border-slate-700 shadow-2xl"
       >
@@ -88,26 +102,28 @@ export function AssetGrabberModal({
         <div className="flex items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 px-5 py-3.5">
           <div className="min-w-0">
             <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              استخراج‌گر عکس‌ها، PDFها، رسانه و لینک‌ها
+              {isEn
+                ? 'Extract Images, PDFs, Media & Links'
+                : 'استخراج‌گر عکس‌ها، PDFها، رسانه و لینک‌ها'}
             </h2>
             <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
-              محتوای استخراج‌شده از: {pageTitle}
+              {isEn ? `Extracted from: ${pageTitle}` : `محتوای استخراج‌شده از: ${pageTitle}`}
             </p>
           </div>
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={onRefresh}
-              title="اسکن مجدد صفحه"
+              title={isEn ? 'Rescan page' : 'اسکن مجدد صفحه'}
               className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-              <span>اسکن مجدد</span>
+              <span>{isEn ? 'Rescan' : 'اسکن مجدد'}</span>
             </button>
             <button
               type="button"
               onClick={onClose}
-              aria-label="بستن"
+              aria-label={isEn ? 'Close' : 'بستن'}
               className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               <X className="h-4 w-4" />
@@ -118,15 +134,7 @@ export function AssetGrabberModal({
         {/* Filters & Search */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 px-5 py-2.5 bg-slate-50/70 dark:bg-[#13161D]">
           <div className="flex flex-wrap items-center gap-1">
-            {(
-              [
-                { id: 'all', label: 'همه', icon: FileText },
-                { id: 'image', label: 'عکس‌ها', icon: ImageIcon },
-                { id: 'pdf', label: 'PDF و فایل', icon: FileText },
-                { id: 'media', label: 'ویدیو و صوت', icon: Film },
-                { id: 'link', label: 'لینک‌ها', icon: Link2 },
-              ] as { id: AssetTab; label: string; icon: typeof ImageIcon }[]
-            ).map((t) => {
+            {tabDefs.map((t) => {
               const Icon = t.icon;
               const active = tab === t.id;
               return (
@@ -160,7 +168,7 @@ export function AssetGrabberModal({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="فیلتر نام یا آدرس..."
+              placeholder={isEn ? 'Filter name or URL...' : 'فیلتر نام یا آدرس...'}
               className="w-40 bg-transparent text-xs text-slate-800 dark:text-slate-100 focus:outline-none"
             />
           </div>
@@ -170,11 +178,15 @@ export function AssetGrabberModal({
         <div className="flex-1 overflow-y-auto p-5">
           {loading ? (
             <div className="flex h-full items-center justify-center text-xs text-slate-500">
-              در حال اسکن فایل‌ها و تصاویر صفحه...
+              {isEn
+                ? 'Scanning page files and images...'
+                : 'در حال اسکن فایل‌ها و تصاویر صفحه...'}
             </div>
           ) : items.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center text-center text-xs text-slate-500 dark:text-slate-400">
-              فایلی با این فیلتر در صفحه پیدا نشد.
+              {isEn
+                ? 'No items matched this filter on the page.'
+                : 'فایلی با این فیلتر در صفحه پیدا نشد.'}
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -215,7 +227,7 @@ export function AssetGrabberModal({
                     </div>
                     <div
                       dir="ltr"
-                      className="mt-0.5 truncate text-right font-mono-code text-[10.5px] text-slate-400"
+                      className={`mt-0.5 truncate ${isEn ? 'text-left' : 'text-right'} font-mono-code text-[10.5px] text-slate-400`}
                     >
                       {item.url}
                     </div>
@@ -229,7 +241,7 @@ export function AssetGrabberModal({
                         setCopiedId(`${item.kind}-${item.id}`);
                         window.setTimeout(() => setCopiedId(null), 1400);
                       }}
-                      title="کپی لینک"
+                      title={isEn ? 'Copy link' : 'کپی لینک'}
                       className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-200/60 dark:hover:bg-slate-800"
                     >
                       {copiedId === `${item.kind}-${item.id}` ? (
@@ -247,17 +259,17 @@ export function AssetGrabberModal({
                         }}
                         className="rounded-lg bg-indigo-600 hover:bg-indigo-700 px-2.5 py-1 text-[11px] font-medium text-white"
                       >
-                        باز کردن
+                        {isEn ? 'Open' : 'باز کردن'}
                       </button>
                     ) : (
                       <button
                         type="button"
                         onClick={() => onDownloadAsset(item)}
-                        title="دانلود مستقیم"
+                        title={isEn ? 'Download directly' : 'دانلود مستقیم'}
                         className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-[11px] font-medium text-white"
                       >
                         <Download className="h-3 w-3" />
-                        <span>دانلود</span>
+                        <span>{isEn ? 'Download' : 'دانلود'}</span>
                       </button>
                     )}
                   </div>

@@ -19,6 +19,7 @@ import {
   ArticleLabPage,
   SearchResultsPage,
 } from './InternalPages';
+import { useI18n } from '../i18n';
 
 interface BrowserViewportProps {
   tab: BrowserTab;
@@ -93,6 +94,7 @@ export function BrowserViewport({
   tabTools,
   onZapperExited,
 }: BrowserViewportProps) {
+  const { language, dir, tr } = useI18n();
   const isExternalHttp =
     tab.url.startsWith('https://') || tab.url.startsWith('http://');
   const isElectronRuntime =
@@ -244,7 +246,7 @@ export function BrowserViewport({
   if (tab.sleeping) {
     return (
       <div
-        dir="rtl"
+        dir={dir}
         onClick={onFocusTab}
         className="flex h-full w-full flex-col items-center justify-center bg-[#F5F6F8] dark:bg-[#111318] p-8 text-center"
       >
@@ -254,10 +256,13 @@ export function BrowserViewport({
           </div>
           <div className="space-y-1">
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              این تب در حالت خواب است
+              {tr('این تب در حالت خواب است', 'This tab is sleeping')}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-              برای آزادسازی حافظه رم، پردازش این صفحه متوقف شده است.
+              {tr(
+                'برای آزادسازی حافظه رم، پردازش این صفحه متوقف شده است.',
+                'This tab was suspended to free up memory.'
+              )}
             </p>
           </div>
           <button
@@ -266,18 +271,18 @@ export function BrowserViewport({
             className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-xs font-medium text-white transition-colors"
           >
             <RefreshCw className="h-3.5 w-3.5" />
-            <span>بیدار کردن تب</span>
+            <span>{tr('بیدار کردن تب', 'Wake tab')}</span>
           </button>
         </div>
       </div>
     );
   }
 
-  const securityCheck = resolveNavigationInput(tab.url, privacy);
+  const securityCheck = resolveNavigationInput(tab.url, privacy, { lang: language });
   if (securityCheck.status === 'blocked-protocol' || securityCheck.status === 'blocked-domain') {
     return (
       <div
-        dir="rtl"
+        dir={dir}
         onClick={onFocusTab}
         className="flex h-full w-full flex-col items-center justify-center bg-[#F5F6F8] dark:bg-[#111318] p-8 text-center"
       >
@@ -288,15 +293,15 @@ export function BrowserViewport({
           <div className="space-y-1.5">
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
               {securityCheck.status === 'blocked-protocol'
-                ? 'پروتکل ناامن مسدود شد'
-                : 'دسترسی به این دامنه مسدود شد'}
+                ? tr('پروتکل ناامن مسدود شد', 'Unsafe protocol blocked')
+                : tr('دسترسی به این دامنه مسدود شد', 'Access to this domain is blocked')}
             </h2>
             <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-              سپر امنیتی مرورگر سپنج بر اساس قانون{' '}
+              {tr('سپر امنیتی مرورگر سپنج بر اساس قانون', 'Sepanj security shield blocked this URL by rule')}{' '}
               <span className="font-mono-code font-semibold text-rose-600 dark:text-rose-400">
                 {securityCheck.matchedRule}
-              </span>{' '}
-              از بارگذاری این آدرس جلوگیری کرد.
+              </span>
+              {tr(' از بارگذاری این آدرس جلوگیری کرد.', '.')}
             </p>
           </div>
           <div className="flex items-center justify-center gap-2">
@@ -305,14 +310,14 @@ export function BrowserViewport({
               onClick={() => onNavigate(tab.id, 'sepanj://newtab')}
               className="rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 px-4 py-2 text-xs font-medium"
             >
-              بازگشت به صفحه اصلی
+              {tr('بازگشت به صفحه اصلی', 'Back to home')}
             </button>
             <button
               type="button"
               onClick={onOpenSettings}
               className="rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
             >
-              تنظیمات سپر امنیتی
+              {tr('تنظیمات سپر امنیتی', 'Security settings')}
             </button>
           </div>
         </div>
@@ -381,13 +386,13 @@ export function BrowserViewport({
     if (isElectronRuntime) {
       return (
         <div
-          dir="rtl"
+          dir={dir}
           className="relative flex h-full w-full items-center justify-center bg-white dark:bg-[#14171F]"
         >
           {tab.loading && (
             <div className="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#181B22] px-4 py-2 text-xs text-slate-500 dark:text-slate-400">
               <RefreshCw className="h-3.5 w-3.5 animate-spin text-indigo-600 dark:text-indigo-400" />
-              <span>در حال بارگذاری صفحه...</span>
+              <span>{tr('در حال بارگذاری صفحه...', 'Loading page...')}</span>
             </div>
           )}
         </div>
@@ -420,7 +425,7 @@ export function BrowserViewport({
           className={`h-full w-full border-0 ${forceDark ? 'force-dark-frame' : ''}`}
         />
         <div
-          dir="rtl"
+          dir={dir}
           className="absolute bottom-2 inset-x-2 sm:inset-x-auto sm:bottom-3 sm:left-3 flex flex-wrap items-center justify-between sm:justify-start gap-2 rounded-xl bg-white/95 dark:bg-[#181B22]/95 backdrop-blur-md border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-[11px] text-slate-600 dark:text-slate-300 shadow-sm"
         >
           <button
@@ -429,7 +434,7 @@ export function BrowserViewport({
             className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400 hover:underline"
           >
             <ShieldCheck className="h-3 w-3" />
-            <span>دسترسی‌های سایت</span>
+            <span>{tr('دسترسی‌های سایت', 'Site Permissions')}</span>
           </button>
 
           <span className="text-slate-300 dark:text-slate-600">|</span>
@@ -441,8 +446,8 @@ export function BrowserViewport({
             <Globe className="h-3 w-3" />
             <span>
               {useCompatProxy
-                ? 'حالت شبیه‌ساز دوربین/صدا (فعال)'
-                : 'حالت مستقیم (بدون شبیه‌ساز)'}
+                ? tr('حالت شبیه‌ساز دوربین/صدا (فعال)', 'Camera/Mic Simulator (On)')
+                : tr('حالت مستقیم (بدون شبیه‌ساز)', 'Direct Mode (No Simulator)')}
             </span>
           </button>
 
@@ -453,7 +458,7 @@ export function BrowserViewport({
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1 font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
           >
-            <span>باز کردن مستقیم</span>
+            <span>{tr('باز کردن مستقیم', 'Open directly')}</span>
             <ExternalLink className="h-3 w-3" />
           </a>
         </div>

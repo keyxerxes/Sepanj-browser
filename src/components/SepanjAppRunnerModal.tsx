@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { X, Store } from 'lucide-react';
-import { SEPANJ_STORE_MAP } from '../utils/sepanjStoreCatalog';
+import { useI18n } from '../i18n';
+import { getLocalizedStoreApps } from '../i18n/dictionaries/catalog';
 import {
   PeriodicTableApp,
   ScientificCalculatorApp,
@@ -48,7 +49,7 @@ interface SepanjAppRunnerModalProps {
   onOpenStore?: () => void;
 }
 
-function renderStoreApp(appId: string) {
+function renderStoreApp(appId: string, isEn: boolean) {
   switch (appId) {
     case 'periodic-table':
       return <PeriodicTableApp />;
@@ -117,7 +118,7 @@ function renderStoreApp(appId: string) {
     default:
       return (
         <div className="py-12 text-center text-sm text-slate-500">
-          افزونه مورد نظر یافت نشد.
+          {isEn ? 'Requested app was not found.' : 'افزونه مورد نظر یافت نشد.'}
         </div>
       );
   }
@@ -128,6 +129,8 @@ export function SepanjAppRunnerModal({
   onClose,
   onOpenStore,
 }: SepanjAppRunnerModalProps) {
+  const { language, isEn, dir } = useI18n();
+
   useEffect(() => {
     if (!appId) return;
     const onKey = (e: KeyboardEvent) => {
@@ -138,14 +141,14 @@ export function SepanjAppRunnerModal({
   }, [appId, onClose]);
 
   if (!appId) return null;
-  const meta = SEPANJ_STORE_MAP[appId];
+  const meta = getLocalizedStoreApps(language).find((a) => a.id === appId);
 
   return (
     <div
-      dir="rtl"
+      dir={dir}
       role="dialog"
       aria-modal="true"
-      aria-label={meta?.name || 'اجرای افزونه سپنج'}
+      aria-label={meta?.name || (isEn ? 'Run Sepanj app' : 'اجرای افزونه سپنج')}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 sm:p-6"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -155,7 +158,7 @@ export function SepanjAppRunnerModal({
         <header className="flex items-center justify-between gap-4 border-b border-slate-200/80 dark:border-slate-800 px-5 py-3.5 bg-slate-50/70 dark:bg-[#12151C]">
           <div className="min-w-0">
             <h2 className="truncate text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
-              {meta?.name || 'افزونه داخلی سپنج'}
+              {meta?.name || (isEn ? 'Built-in Sepanj App' : 'افزونه داخلی سپنج')}
             </h2>
             {meta && (
               <div className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
@@ -178,13 +181,13 @@ export function SepanjAppRunnerModal({
                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
               >
                 <Store className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-                <span>وب استور</span>
+                <span>{isEn ? 'Web Store' : 'وب استور'}</span>
               </button>
             )}
             <button
               type="button"
               onClick={onClose}
-              aria-label="بستن پنجره افزونه"
+              aria-label={isEn ? 'Close app window' : 'بستن پنجره افزونه'}
               className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-100 transition-colors"
             >
               <X className="h-4 w-4" />
@@ -193,7 +196,7 @@ export function SepanjAppRunnerModal({
         </header>
 
         <div className="flex-1 overflow-y-auto p-4 sm:p-6">
-          {renderStoreApp(appId)}
+          {renderStoreApp(appId, isEn)}
         </div>
       </div>
     </div>

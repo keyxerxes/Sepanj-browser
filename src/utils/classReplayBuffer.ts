@@ -1,4 +1,5 @@
-import type { ReplaySegmentItem } from '../types/browser';
+import type { BrowserLanguage, ReplaySegmentItem } from '../types/browser';
+import { getBrowserLanguage } from '../i18n';
 import { renderViewportFrameToCanvas, type CaptureBridge } from './screenCapture';
 
 export const REPLAY_SEGMENT_DURATION_MS = 10_000;
@@ -86,6 +87,7 @@ export async function startClassReplayBuffer(options: {
   maxWidth: number;
   onSegmentsChange: (segments: ReplaySegmentItem[], hasLiveAudio: boolean) => void;
   onError: (message: string) => void;
+  lang?: BrowserLanguage;
 }): Promise<ClassReplayController | null> {
   const {
     tabId,
@@ -96,17 +98,27 @@ export async function startClassReplayBuffer(options: {
     maxWidth,
     onSegmentsChange,
     onError,
+    lang,
   } = options;
+  const isEn = (lang ?? getBrowserLanguage()) === 'en';
 
   if (typeof MediaRecorder === 'undefined') {
-    onError('مرورگر از MediaRecorder برای ضبط حاشیه‌ای ویدیو پشتیبانی نمی‌کند.');
+    onError(
+      isEn
+        ? 'The browser does not support MediaRecorder for rolling video replay.'
+        : 'مرورگر از MediaRecorder برای ضبط حاشیه‌ای ویدیو پشتیبانی نمی‌کند.'
+    );
     return null;
   }
 
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
   if (!ctx) {
-    onError('امکان ساخت بوم ضبط کلاس وجود ندارد.');
+    onError(
+      isEn
+        ? 'Unable to create a class replay canvas.'
+        : 'امکان ساخت بوم ضبط کلاس وجود ندارد.'
+    );
     return null;
   }
 
@@ -279,7 +291,11 @@ export async function startClassReplayBuffer(options: {
       keepAliveOsc?.stop();
       audioCtx?.close();
     } catch {}
-    onError('راه‌اندازی ضبط حاشیه‌ای ویدیو+صدا با خطا مواجه شد.');
+    onError(
+      isEn
+        ? 'Failed to initialize rolling audio+video replay buffer.'
+        : 'راه‌اندازی ضبط حاشیه‌ای ویدیو+صدا با خطا مواجه شد.'
+    );
     return null;
   }
 

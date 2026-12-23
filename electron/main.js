@@ -96,6 +96,7 @@ app.userAgentFallback = cleanDefaultUserAgent;
 // ============================================================================
 let mainWindow = null;
 let chromeExtensions = null;
+let browserLanguage = 'fa';
 const tabViews = new Map(); // tabId -> { view, url, sleeping, muted }
 const activeDownloads = new Map(); // downloadId -> DownloadItem
 const pendingPermissions = new Map(); // reqId -> { resolve, tabId }
@@ -471,11 +472,12 @@ function emitTabUpdate(tabId, wc, extra = {}) {
 function attachContextMenu(wc) {
   wc.on('context-menu', (_event, params) => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
+    const isEn = browserLanguage === 'en';
     const menuTemplate = [];
 
     if (params.linkURL && !isDangerousProtocol(params.linkURL)) {
       menuTemplate.push({
-        label: 'باز کردن لینک در تب جدید',
+        label: isEn ? 'Open link in new tab' : 'باز کردن لینک در تب جدید',
         click: () => {
           mainWindow?.webContents.send('tabs:external-open', params.linkURL);
         },
@@ -485,17 +487,17 @@ function attachContextMenu(wc) {
 
     if (params.isEditable) {
       menuTemplate.push(
-        { label: 'برش (Cut)', role: 'cut' },
-        { label: 'کپی (Copy)', role: 'copy' },
-        { label: 'جای‌گذاری (Paste)', role: 'paste' },
-        { label: 'انتخاب همه', role: 'selectAll' },
+        { label: isEn ? 'Cut' : 'برش (Cut)', role: 'cut' },
+        { label: isEn ? 'Copy' : 'کپی (Copy)', role: 'copy' },
+        { label: isEn ? 'Paste' : 'جای‌گذاری (Paste)', role: 'paste' },
+        { label: isEn ? 'Select All' : 'انتخاب همه', role: 'selectAll' },
         { type: 'separator' }
       );
     } else if (params.selectionText) {
       menuTemplate.push(
-        { label: 'کپی (Copy)', role: 'copy' },
+        { label: isEn ? 'Copy' : 'کپی (Copy)', role: 'copy' },
         {
-          label: 'جستجو در گوگل',
+          label: isEn ? 'Search Google' : 'جستجو در گوگل',
           click: () => {
             const q = encodeURIComponent(params.selectionText.trim());
             mainWindow?.webContents.send('tabs:external-open', `https://www.google.com/search?q=${q}`);
@@ -507,17 +509,17 @@ function attachContextMenu(wc) {
 
     menuTemplate.push(
       {
-        label: 'بازگشت',
+        label: isEn ? 'Back' : 'بازگشت',
         enabled: wc.navigationHistory ? wc.navigationHistory.canGoBack() : wc.canGoBack(),
         click: () => wc.goBack(),
       },
       {
-        label: 'صفحه بعد',
+        label: isEn ? 'Forward' : 'صفحه بعد',
         enabled: wc.navigationHistory ? wc.navigationHistory.canGoForward() : wc.canGoForward(),
         click: () => wc.goForward(),
       },
       {
-        label: 'بارگذاری مجدد',
+        label: isEn ? 'Reload' : 'بارگذاری مجدد',
         click: () => wc.reload(),
       }
     );
@@ -1028,6 +1030,7 @@ const extensionRegistry = new Map(); // id -> metadata + runtimeId + enabled
 let persistentSettings = {
   disabledExtensions: [],
   hardwareAcceleration: true,
+  language: 'fa',
 };
 
 function getPersistentSettingsPath() {
@@ -1044,10 +1047,13 @@ function loadPersistentSettings() {
     if (!fs.existsSync(file)) return;
     const raw = JSON.parse(fs.readFileSync(file, 'utf-8'));
     if (raw && typeof raw === 'object') {
+      const savedLang = raw.language === 'en' ? 'en' : 'fa';
       persistentSettings = {
         disabledExtensions: Array.isArray(raw.disabledExtensions) ? raw.disabledExtensions : [],
         hardwareAcceleration: raw.hardwareAcceleration !== false,
+        language: savedLang,
       };
+      browserLanguage = savedLang;
     }
   } catch {}
 }
@@ -1296,13 +1302,19 @@ async function openExtensionPopupWindow(idOrRuntimeId) {
     } catch (err) {
       return {
         ok: false,
-        error: `خطا در دانلود افزونه از Chrome Web Store: ${err?.message || 'اتصال اینترنت را بررسی کنید.'}`,
+        error:
+          browserLanguage === 'en'
+            ? `Failed to download extension from Chrome Web Store: ${err?.message || 'Check your internet connection.'}`
+            : `خطا در دانلود افزونه از Chrome Web Store: ${err?.message || 'اتصال اینترنت را بررسی کنید.'}`,
       };
     }
   }
 
   if (!record) {
-    return { ok: false, error: 'افزونه مورد نظر یافت نشد.' };
+    return {
+      ok: false,
+      error: browserLanguage === 'en' ? 'Extension not found.' : 'افزونه مورد نظر یافت نشد.',
+    };
   }
 
   // Ensure loaded in session
@@ -1314,14 +1326,26 @@ async function openExtensionPopupWindow(idOrRuntimeId) {
       savePersistentSettings();
       record = await loadExtensionDirIntoSession(record.path, record.id, record.source);
     } catch (err) {
-      return { ok: false, error: `امکان بارگذاری افزونه وجود ندارد: ${err?.message || ''}` };
+      return {
+        ok: false,
+        error:
+          browserLanguage === 'en'
+            ? `Unable to load extension: ${err?.message || ''}`
+            : `امکان بارگذاری افزونه وجود ندارد: ${err?.message || ''}`,
+      };
     }
   }
 
   const popupRel = resolveExtensionPopupPath(record);
   const safePopupRel = normalizeExtensionPagePath(popupRel);
   if (!safePopupRel || !record.runtimeId) {
-    return { ok: false, error: 'این افزونه صفحه پاپ‌آپ اختصاصی ندارد.' };
+    return {
+      ok: false,
+      error:
+        browserLanguage === 'en'
+          ? 'This extension does not have a popup page.'
+          : 'این افزونه صفحه پاپ‌آپ اختصاصی ندارد.',
+    };
   }
 
   const popupUrl = `chrome-extension://${record.runtimeId}/${safePopupRel}`;
@@ -1352,7 +1376,7 @@ async function openExtensionPopupWindow(idOrRuntimeId) {
     x: popupX,
     y: popupY,
     parent: mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,
-    title: record.name || 'افزونه کروم',
+    title: record.name || (browserLanguage === 'en' ? 'Chrome Extension' : 'افزونه کروم'),
     autoHideMenuBar: true,
     backgroundColor: '#111318',
     webPreferences: {
@@ -1413,7 +1437,7 @@ async function createMainWindow() {
     height: 900,
     minWidth: 960,
     minHeight: 640,
-    title: 'مرورگر سپنج — Sepanj Browser',
+    title: browserLanguage === 'en' ? 'Sepanj Browser' : 'مرورگر سپنج — Sepanj Browser',
     ...(appIconPath ? { icon: appIconPath } : {}),
     backgroundColor: '#F5F6F8',
     webPreferences: {
@@ -2186,16 +2210,32 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('tab-tools:force-pip', async (event, tabId) => {
-    if (!isMainUiSender(event)) return { ok: false, message: 'درخواست غیرمجاز است.' };
+    const isEn = browserLanguage === 'en';
+    if (!isMainUiSender(event)) {
+      return { ok: false, message: isEn ? 'Unauthorized request.' : 'درخواست غیرمجاز است.' };
+    }
     const wc = tabViews.get(tabId)?.view?.webContents;
     if (!wc || wc.isDestroyed()) {
-      return { ok: false, message: 'ویدیویی در تب وب فعال یافت نشد.' };
+      return {
+        ok: false,
+        message: isEn ? 'No video found in the active web tab.' : 'ویدیویی در تب وب فعال یافت نشد.',
+      };
     }
     try {
       const res = await wc.executeJavaScript('window.__sepanjTools?.forcePip?.()', true);
-      return res || { ok: false, message: 'ویدیوی قابل پخش در صفحه یافت نشد.' };
+      return (
+        res || {
+          ok: false,
+          message: isEn ? 'No playable video found on this page.' : 'ویدیوی قابل پخش در صفحه یافت نشد.',
+        }
+      );
     } catch {
-      return { ok: false, message: 'امکان فعال‌سازی پنجره شناور روی این صفحه وجود ندارد.' };
+      return {
+        ok: false,
+        message: isEn
+          ? 'Picture-in-Picture cannot be enabled on this page.'
+          : 'امکان فعال‌سازی پنجره شناور روی این صفحه وجود ندارد.',
+      };
     }
   });
 
@@ -2263,12 +2303,21 @@ function registerIpcHandlers() {
     };
 
     const isSlides = payload.kind === 'slides';
-    const docTitle = String(payload.title || (isSlides ? 'اسلایدهای کلاس' : 'مقاله')).slice(0, 120);
+    const isEn = (payload.lang === 'en' || (!payload.lang && browserLanguage === 'en'));
+    const docLang = isEn ? 'en' : 'fa';
+    const docDir = isEn ? 'ltr' : 'rtl';
+    const docTitle = String(
+      payload.title || (isSlides ? (isEn ? 'Class Slides' : 'اسلایدهای کلاس') : isEn ? 'Article' : 'مقاله')
+    ).slice(0, 120);
     const footerOpts = payload.footerOptions && typeof payload.footerOptions === 'object'
       ? payload.footerOptions
       : { includeBrowserCredit: true, customWatermark: '' };
     const includeBrowserCredit = footerOpts.includeBrowserCredit !== false;
-    const browserCredit = includeBrowserCredit ? 'تهیه شده توسط مرورگر سپنج' : '';
+    const browserCredit = includeBrowserCredit
+      ? isEn
+        ? 'Prepared with Sepanj Browser'
+        : 'تهیه شده توسط مرورگر سپنج'
+      : '';
     const customWatermark = String(footerOpts.customWatermark || '')
       .replace(/[\r\n]+/g, ' ')
       .trim()
@@ -2294,10 +2343,13 @@ function registerIpcHandlers() {
       validSlideCount = validSlides.length;
       innerHtml = validSlides
         .map((sl, idx) => {
+          const slideLabel = isEn
+            ? `Slide ${idx + 1} of ${validSlides.length}`
+            : `اسلاید ${idx + 1} از ${validSlides.length}`;
           return `<section class="slide-page">
             <div class="slide-head">
               <span>${esc(docTitle)}</span>
-              <span>اسلاید ${idx + 1} از ${validSlides.length}</span>
+              <span>${slideLabel}</span>
             </div>
             <div class="slide-img-wrap"><img src="${sl.src}" /></div>
             ${footerHtml}
@@ -2306,7 +2358,7 @@ function registerIpcHandlers() {
         .join('');
     } else {
       const art = payload.article || {};
-      const dir = art.dir === 'ltr' ? 'ltr' : 'rtl';
+      const dir = art.dir === 'ltr' ? 'ltr' : art.dir === 'rtl' ? 'rtl' : docDir;
       const blocks = Array.isArray(art.blocks) ? art.blocks : [];
       const bodyHtml = blocks
         .map((b) => {
@@ -2336,11 +2388,13 @@ function registerIpcHandlers() {
       </article>`;
     }
 
-    const htmlDoc = `<!DOCTYPE html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><title>${esc(docTitle)}</title>
+    const htmlDoc = `<!DOCTYPE html><html lang="${docLang}" dir="${docDir}"><head><meta charset="utf-8"><title>${esc(docTitle)}</title>
       <style>
         @page { ${isSlides ? 'size: A4 landscape; margin: 8mm;' : 'size: A4 portrait; margin: 16mm;'} }
         * { box-sizing: border-box; }
-        html, body { margin: 0; padding: 0; background: #fff; color: #111827; font-family: Vazirmatn, Tahoma, Arial, sans-serif; }
+        html, body { margin: 0; padding: 0; background: #fff; color: #111827; font-family: ${
+          isEn ? 'Inter, system-ui, Segoe UI, Arial, sans-serif' : 'Vazirmatn, Tahoma, Arial, sans-serif'
+        }; }
         body { line-height: 1.85; font-size: 13.5px; }
         article { max-width: 720px; margin: 0 auto; }
         h1 { font-size: 22px; line-height: 1.45; margin-bottom: 6px; }
@@ -2368,7 +2422,7 @@ function registerIpcHandlers() {
     try {
       const cleanName = docTitle.replace(/[\\/:*?"<>|]/g, '_').slice(0, 60) || 'sepanj-export';
       const saveRes = await dialog.showSaveDialog(mainWindow, {
-        title: 'ذخیره خروجی PDF',
+        title: isEn ? 'Save PDF Export' : 'ذخیره خروجی PDF',
         defaultPath: `${cleanName}.pdf`,
         filters: [{ name: 'PDF Document', extensions: ['pdf'] }],
       });
@@ -2420,7 +2474,9 @@ function registerIpcHandlers() {
         printOpts.displayHeaderFooter = true;
         printOpts.headerTemplate = '<span></span>';
         printOpts.margins = { top: 0.55, bottom: 0.78, left: 0.55, right: 0.55 };
-        printOpts.footerTemplate = `<div dir="rtl" style="width:100%;padding:4px 16mm 0;border-top:0.5px solid #CBD5E1;font-family:Tahoma,Arial,sans-serif;font-size:9px;color:#64748B;display:flex;align-items:center;justify-content:${
+        printOpts.footerTemplate = `<div dir="${docDir}" style="width:100%;padding:4px 16mm 0;border-top:0.5px solid #CBD5E1;font-family:${
+          isEn ? 'Segoe UI,Arial,sans-serif' : 'Tahoma,Arial,sans-serif'
+        };font-size:9px;color:#64748B;display:flex;align-items:center;justify-content:${
           browserCredit && customWatermark ? 'space-between' : 'center'
         };gap:12px;">${
           browserCredit ? `<span>${esc(browserCredit)}</span>` : ''
@@ -2552,7 +2608,9 @@ function registerIpcHandlers() {
       !/\.(crx|zip)$/i.test(filePath.trim()) ||
       !fs.existsSync(filePath)
     ) {
-      throw new Error('مسیر فایل افزونه معتبر نیست.');
+      throw new Error(
+        browserLanguage === 'en' ? 'Invalid extension file path.' : 'مسیر فایل افزونه معتبر نیست.'
+      );
     }
     const crxBuffer = fs.readFileSync(filePath);
     const meta = await installCrxBuffer(crxBuffer, getExtensionsDir());
@@ -2563,7 +2621,10 @@ function registerIpcHandlers() {
     if (!isMainUiSender(event)) return { ok: false };
     const result = await dialog.showOpenDialog(mainWindow, {
       properties: ['openFile'],
-      title: 'انتخاب فایل افزونه کروم (.crx / .zip)',
+      title:
+        browserLanguage === 'en'
+          ? 'Select Chrome Extension File (.crx / .zip)'
+          : 'انتخاب فایل افزونه کروم (.crx / .zip)',
       filters: [{ name: 'Chrome Extension', extensions: ['crx', 'zip'] }],
     });
     if (result.canceled || !result.filePaths[0]) return { ok: false, canceled: true };
@@ -2576,7 +2637,10 @@ function registerIpcHandlers() {
     if (!isMainUiSender(event)) return { ok: false };
     const result = await dialog.showOpenDialog(mainWindow, {
       properties: ['openDirectory'],
-      title: 'انتخاب پوشه افزونه آنپک‌شده کروم',
+      title:
+        browserLanguage === 'en'
+          ? 'Select Unpacked Chrome Extension Folder'
+          : 'انتخاب پوشه افزونه آنپک‌شده کروم',
     });
     if (result.canceled || !result.filePaths[0]) return { ok: false, canceled: true };
     return loadExtensionDirIntoSession(
@@ -2696,6 +2760,21 @@ function registerIpcHandlers() {
     persistentSettings.hardwareAcceleration = Boolean(enabled);
     savePersistentSettings();
     return { ok: true, enabled: persistentSettings.hardwareAcceleration };
+  });
+
+  ipcMain.handle('browser:set-language', (event, lang) => {
+    if (!isMainUiSender(event)) return { ok: false };
+    const nextLang = lang === 'en' ? 'en' : lang === 'fa' ? 'fa' : null;
+    if (!nextLang) return { ok: false };
+    browserLanguage = nextLang;
+    persistentSettings.language = nextLang;
+    savePersistentSettings();
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.setTitle(
+        nextLang === 'en' ? 'Sepanj Browser' : 'مرورگر سپنج — Sepanj Browser'
+      );
+    }
+    return { ok: true, language: nextLang };
   });
 }
 

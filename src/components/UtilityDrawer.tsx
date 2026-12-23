@@ -45,6 +45,8 @@ import {
   formatTimerSeconds,
   extractChromeStoreId,
 } from '../utils/browserEngine';
+import { useI18n } from '../i18n';
+import { getLocalizedBookmarkTitle } from '../i18n/dictionaries/catalog';
 
 interface UtilityDrawerProps {
   activeUtility: SidebarUtility;
@@ -103,6 +105,7 @@ export function UtilityDrawer({
   onNavigate,
   onClose,
 }: UtilityDrawerProps) {
+  const { language, isEn, dir, tr } = useI18n();
   // Focus Timer State
   const [timerDuration, setTimerDuration] = useState(25 * 60);
   const [timerRemaining, setTimerRemaining] = useState(25 * 60);
@@ -192,11 +195,11 @@ export function UtilityDrawer({
         const data = (await res.json()) as { translated?: string };
         setTranslatedText(data.translated || '');
       } else if (reqSeq === translateSeqRef.current) {
-        setTranslatedText('خطا در دریافت ترجمه.');
+        setTranslatedText(tr('خطا در دریافت ترجمه.', 'Failed to fetch translation.'));
       }
     } catch {
       if (reqSeq === translateSeqRef.current) {
-        setTranslatedText('خطا در ارتباط با سرویس ترجمه.');
+        setTranslatedText(tr('خطا در ارتباط با سرویس ترجمه.', 'Could not reach translation service.'));
       }
     } finally {
       if (reqSeq === translateSeqRef.current) {
@@ -226,13 +229,13 @@ export function UtilityDrawer({
   if (!activeUtility) return null;
 
   const titles: Record<Exclude<SidebarUtility, null>, string> = {
-    scratchpad: 'دفترچه یادداشت سریع',
-    timer: 'تایمر تمرکز',
-    translate: 'مترجم سریع',
-    downloads: 'مدیریت دانلودها',
-    bookmarks: 'بوکمارک‌ها',
-    history: 'تاریخچه مرور',
-    extensions: 'افزونه‌ها و وب استور',
+    scratchpad: tr('دفترچه یادداشت سریع', 'Quick Scratchpad'),
+    timer: tr('تایمر تمرکز', 'Focus Timer'),
+    translate: tr('مترجم سریع', 'Quick Translate'),
+    downloads: tr('مدیریت دانلودها', 'Downloads'),
+    bookmarks: tr('بوکمارک‌ها', 'Bookmarks'),
+    history: tr('تاریخچه مرور', 'Browsing History'),
+    extensions: tr('افزونه‌ها و وب استور', 'Extensions & Web Store'),
   };
 
   const handleInstallStoreExt = async (e: React.FormEvent) => {
@@ -240,7 +243,12 @@ export function UtilityDrawer({
     setExtError('');
     const id = extractChromeStoreId(storeInput);
     if (!id) {
-      setExtError('لینک یا شناسه ۳۲ کاراکتری Chrome Web Store معتبر وارد کنید.');
+      setExtError(
+        tr(
+          'لینک یا شناسه ۳۲ کاراکتری Chrome Web Store معتبر وارد کنید.',
+          'Enter a valid Chrome Web Store link or 32-character ID.'
+        )
+      );
       return;
     }
 
@@ -249,7 +257,13 @@ export function UtilityDrawer({
       try {
         const res = await onInstallExtensionFromStore(storeInput.trim());
         if (!res.ok) {
-          setExtError(res.error || 'خطا در دانلود و نصب افزونه از Chrome Web Store.');
+          setExtError(
+            res.error ||
+              tr(
+                'خطا در دانلود و نصب افزونه از Chrome Web Store.',
+                'Failed to download and install extension from Chrome Web Store.'
+              )
+          );
         } else {
           setStoreInput('');
         }
@@ -261,9 +275,12 @@ export function UtilityDrawer({
 
     onAddExtension({
       id,
-      name: `افزونه کروم (${id.slice(0, 8)})`,
+      name: tr(`افزونه کروم (${id.slice(0, 8)})`, `Chrome Extension (${id.slice(0, 8)})`),
       version: '1.0.0',
-      description: 'نصب‌شده از Chrome Web Store از طریق پردازشگر CRX3',
+      description: tr(
+        'نصب‌شده از Chrome Web Store از طریق پردازشگر CRX3',
+        'Installed from Chrome Web Store via CRX3 processor'
+      ),
       source: 'webstore',
       enabled: true,
       permissions: ['activeTab', 'storage'],
@@ -281,7 +298,10 @@ export function UtilityDrawer({
       id: `crx-${Date.now()}`,
       name: file.name.replace(/\.(crx|zip)$/i, ''),
       version: '1.0.0',
-      description: `بسته محلی بارگذاری‌شده (${formatBytes(file.size)})`,
+      description: tr(
+        `بسته محلی بارگذاری‌شده (${formatBytes(file.size)})`,
+        `Local package loaded (${formatBytes(file.size)})`
+      ),
       source: 'crx',
       enabled: true,
       permissions: ['scripting', 'storage'],
@@ -317,9 +337,12 @@ export function UtilityDrawer({
     }
     onAddExtension({
       id: `unpacked-${Date.now()}`,
-      name: 'افزونه آنپک‌شده محلی',
+      name: tr('افزونه آنپک‌شده محلی', 'Local Unpacked Extension'),
       version: '0.1.0',
-      description: 'بارگذاری‌شده از پوشه توسعه (Manifest V3)',
+      description: tr(
+        'بارگذاری‌شده از پوشه توسعه (Manifest V3)',
+        'Loaded from development folder (Manifest V3)'
+      ),
       source: 'unpacked',
       enabled: true,
       permissions: ['tabs', 'storage'],
@@ -334,11 +357,11 @@ export function UtilityDrawer({
 
   return (
     <section
-      dir="rtl"
+      dir={dir}
       aria-label={titles[activeUtility]}
       className={`animate-drawer-in fixed inset-x-0 bottom-0 top-[52px] z-40 flex w-full md:static md:z-20 md:h-full ${
         isArabicExamWide ? 'md:w-[390px]' : 'md:w-[300px]'
-      } shrink-0 flex-col bg-white dark:bg-[#171A22] border-t md:border-t-0 md:border-r border-slate-200 dark:border-slate-800 text-right shadow-2xl md:shadow-none transition-[width] duration-200`}
+      } shrink-0 flex-col bg-white dark:bg-[#171A22] border-t md:border-t-0 md:border-r border-slate-200 dark:border-slate-800 ${isEn ? 'text-left' : 'text-right'} shadow-2xl md:shadow-none transition-[width] duration-200`}
     >
       <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200/80 dark:border-slate-800">
         <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -347,7 +370,7 @@ export function UtilityDrawer({
         <button
           type="button"
           onClick={onClose}
-          aria-label="بستن پنل ابزار"
+          aria-label={tr('بستن پنل ابزار', 'Close tool panel')}
           className="p-1 rounded-lg text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 hover:scale-105 transition-all duration-200"
         >
           <X className="h-4 w-4" />
@@ -359,23 +382,29 @@ export function UtilityDrawer({
         {activeUtility === 'scratchpad' && (
           <div className="flex h-full flex-col gap-3">
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              یادداشت‌ها به‌صورت خودکار در حافظه مرورگر ذخیره می‌شوند.
+              {tr(
+                'یادداشت‌ها به‌صورت خودکار در حافظه مرورگر ذخیره می‌شوند.',
+                'Notes are saved automatically in browser storage.'
+              )}
             </p>
             <textarea
               value={scratchpad}
               onChange={(e) => onChangeScratchpad(e.target.value)}
-              placeholder="یادداشت‌ها، لینک‌ها یا ایده‌های سریع خود را اینجا بنویسید..."
-              aria-label="متن دفترچه یادداشت سریع"
+              placeholder={tr(
+                'یادداشت‌ها، لینک‌ها یا ایده‌های سریع خود را اینجا بنویسید...',
+                'Write quick notes, links, or ideas here...'
+              )}
+              aria-label={tr('متن دفترچه یادداشت سریع', 'Quick scratchpad text')}
               className="flex-1 min-h-[280px] w-full resize-none rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#12151C] p-3 text-sm leading-relaxed text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none"
             />
             <div className="flex items-center justify-between text-[11px] text-slate-400 font-mono-code">
-              <span>{scratchpad.length} کاراکتر</span>
+              <span>{tr(`${scratchpad.length} کاراکتر`, `${scratchpad.length} chars`)}</span>
               <button
                 type="button"
                 onClick={() => onChangeScratchpad('')}
                 className="text-rose-500 hover:underline font-sans"
               >
-                پاک کردن
+                {tr('پاک کردن', 'Clear')}
               </button>
             </div>
           </div>
@@ -413,16 +442,16 @@ export function UtilityDrawer({
                   {formatTimerSeconds(timerRemaining)}
                 </span>
                 <span className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  {timerRunning ? 'در حال تمرکز' : 'آماده شروع'}
+                  {timerRunning ? tr('در حال تمرکز', 'Focusing') : tr('آماده شروع', 'Ready')}
                 </span>
               </div>
             </div>
 
             <div className="grid grid-cols-3 gap-2 w-full">
               {[
-                { mins: 25, label: '۲۵ دقیقه' },
-                { mins: 15, label: '۱۵ دقیقه' },
-                { mins: 5, label: '۵ دقیقه' },
+                { mins: 25, label: tr('۲۵ دقیقه', '25 min') },
+                { mins: 15, label: tr('۱۵ دقیقه', '15 min') },
+                { mins: 5, label: tr('۵ دقیقه', '5 min') },
               ].map((preset) => (
                 <button
                   key={preset.mins}
@@ -450,7 +479,7 @@ export function UtilityDrawer({
                 className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 hover:scale-[1.02] hover:shadow-sm py-2.5 text-xs font-medium text-white transition-all duration-200"
               >
                 {timerRunning ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                <span>{timerRunning ? 'توقف' : 'شروع تمرکز'}</span>
+                <span>{timerRunning ? tr('توقف', 'Pause') : tr('شروع تمرکز', 'Start Focus')}</span>
               </button>
               <button
                 type="button"
@@ -458,7 +487,7 @@ export function UtilityDrawer({
                   setTimerRunning(false);
                   setTimerRemaining(timerDuration);
                 }}
-                aria-label="بازنشانی تایمر"
+                aria-label={tr('بازنشانی تایمر', 'Reset timer')}
                 className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:scale-105 transition-all duration-200"
               >
                 <RotateCcw className="h-4 w-4" />
@@ -472,7 +501,7 @@ export function UtilityDrawer({
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                حالت مترجم
+                {tr('حالت مترجم', 'Translator Mode')}
               </span>
               <div className="flex flex-wrap items-center gap-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 p-0.5">
                 <button
@@ -481,14 +510,14 @@ export function UtilityDrawer({
                     setTargetLang('ar-exam');
                     setTranslatedText('');
                   }}
-                  title="نسخه آزمایشی — ممکن است اشتباه کند"
+                  title={tr('نسخه آزمایشی — ممکن است اشتباه کند', 'Experimental — may make mistakes')}
                   className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors ${
                     targetLang === 'ar-exam'
                       ? 'bg-emerald-600 text-white shadow-2xs'
                       : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
                   }`}
                 >
-                  <span>عربی (امتحانی)</span>
+                  <span>{tr('عربی (امتحانی)', 'Arabic Exam')}</span>
                   <span
                     className={`inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[9.5px] font-bold leading-none ${
                       targetLang === 'ar-exam'
@@ -497,7 +526,7 @@ export function UtilityDrawer({
                     }`}
                   >
                     <AlertTriangle className="h-2.5 w-2.5" />
-                    آزمایشی
+                    {tr('آزمایشی', 'Beta')}
                   </span>
                 </button>
                 <button
@@ -532,12 +561,15 @@ export function UtilityDrawer({
             </div>
 
             {targetLang === 'ar-exam' && (
-              <div className="space-y-2">
+              <div dir="rtl" className="space-y-2 text-right">
                 <div className="rounded-xl border border-amber-300/90 dark:border-amber-700/70 bg-amber-50/90 dark:bg-amber-950/35 px-3 py-2.5 flex items-start gap-2">
                   <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                   <div className="text-[11px] leading-relaxed text-amber-950 dark:text-amber-100">
                     <div className="font-bold">
-                      هشدار: نسخه آزمایشی — به نتایج آن کاملاً اعتماد نکنید!
+                      {tr(
+                        'هشدار: نسخه آزمایشی — به نتایج آن کاملاً اعتماد نکنید!',
+                        'Beta warning: verify Arabic grammar results with your textbook.'
+                      )}
                     </div>
                     <p className="mt-0.5 text-amber-900/90 dark:text-amber-200/90">
                       این بخش هنوز در حال توسعه و رفع باگ است و{' '}
@@ -559,6 +591,7 @@ export function UtilityDrawer({
 
             <textarea
               value={translateInput}
+              dir={targetLang === 'ar-exam' ? 'rtl' : 'auto'}
               onChange={(e) => {
                 onChangeTranslateInput(e.target.value);
                 if (targetLang === 'ar-exam' && translatedText) {
@@ -573,10 +606,16 @@ export function UtilityDrawer({
               }}
               placeholder={
                 targetLang === 'ar-exam'
-                  ? 'یک کلمه یا جمله عربی بنویسید (با یا بدون اعراب)، مثلاً: يَكتُبونَ، اِستَغفِروا، لَم يَذهَبْ، ضُرِبَ...'
-                  : 'متن را بنویسید یا در صفحه وب انتخاب کنید...'
+                  ? tr(
+                      'یک کلمه یا جمله عربی بنویسید (با یا بدون اعراب)، مثلاً: يَكتُبونَ، اِستَغفِروا، لَم يَذهَبْ، ضُرِبَ...',
+                      'Enter an Arabic word or sentence (e.g. يَكتُبونَ, اِستَغفِروا)...'
+                    )
+                  : tr(
+                      'متن را بنویسید یا در صفحه وب انتخاب کنید...',
+                      'Type text or select words on any page...'
+                    )
               }
-              aria-label="متن برای ترجمه"
+              aria-label={tr('متن برای ترجمه', 'Text to translate')}
               rows={targetLang === 'ar-exam' ? 3 : 4}
               className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#12151C] p-3 text-sm text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
             />
@@ -980,13 +1019,13 @@ export function UtilityDrawer({
                   className="flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 hover:scale-[1.02] hover:shadow-sm py-2 text-xs font-medium text-white transition-all duration-200 disabled:opacity-50"
                 >
                   <Languages className="h-4 w-4" />
-                  <span>{translating ? 'در حال ترجمه...' : 'ترجمه سریع'}</span>
+                  <span>{translating ? tr('در حال ترجمه...', 'Translating...') : tr('ترجمه سریع', 'Quick Translate')}</span>
                 </button>
 
                 {translatedText && (
                   <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12151C] p-3 space-y-2">
                     <div className="flex items-center justify-between text-[11px] text-slate-400">
-                      <span>نتیجه ترجمه</span>
+                      <span>{tr('نتیجه ترجمه', 'Translation')}</span>
                       <button
                         type="button"
                         onClick={() => {
@@ -994,7 +1033,7 @@ export function UtilityDrawer({
                           setCopiedTranslation(true);
                           window.setTimeout(() => setCopiedTranslation(false), 1800);
                         }}
-                        aria-label="کپی ترجمه"
+                        aria-label={tr('کپی ترجمه', 'Copy translation')}
                         className="inline-flex items-center gap-1 text-indigo-600 dark:text-indigo-400 hover:underline"
                       >
                         {copiedTranslation ? (
@@ -1002,7 +1041,7 @@ export function UtilityDrawer({
                         ) : (
                           <Copy className="h-3 w-3" />
                         )}
-                        <span>{copiedTranslation ? 'کپی شد' : 'کپی'}</span>
+                        <span>{copiedTranslation ? tr('کپی شد', 'Copied') : tr('کپی', 'Copy')}</span>
                       </button>
                     </div>
                     <div
@@ -1029,10 +1068,13 @@ export function UtilityDrawer({
                   <Download className="h-5 w-5" />
                 </div>
                 <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                  هنوز فایلی دانلود نشده است
+                  {tr('هنوز فایلی دانلود نشده است', 'No downloads yet')}
                 </p>
                 <p className="text-[11px] text-slate-400 dark:text-slate-500 leading-relaxed max-w-[210px]">
-                  فایل‌هایی که از وب دانلود می‌کنید به‌صورت خودکار اینجا نمایش داده می‌شوند.
+                  {tr(
+                    'فایل‌هایی که از وب دانلود می‌کنید به‌صورت خودکار اینجا نمایش داده می‌شوند.',
+                    'Files you download from the web will appear here automatically.'
+                  )}
                 </p>
               </div>
             ) : (
@@ -1061,7 +1103,7 @@ export function UtilityDrawer({
                             <button
                               type="button"
                               onClick={() => onPauseDownload(item.id)}
-                              aria-label="توقف دانلود"
+                              aria-label={tr('توقف دانلود', 'Pause download')}
                               className="p-1 rounded-md text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800"
                             >
                               <Pause className="h-3.5 w-3.5" />
@@ -1071,7 +1113,7 @@ export function UtilityDrawer({
                             <button
                               type="button"
                               onClick={() => onResumeDownload(item.id)}
-                              aria-label="ادامه دانلود"
+                              aria-label={tr('ادامه دانلود', 'Resume download')}
                               className="p-1 rounded-md text-indigo-600 hover:bg-slate-200 dark:hover:bg-slate-800"
                             >
                               <Play className="h-3.5 w-3.5" />
@@ -1081,7 +1123,7 @@ export function UtilityDrawer({
                             <button
                               type="button"
                               onClick={() => onCancelDownload(item.id)}
-                              aria-label="لغو دانلود"
+                              aria-label={tr('لغو دانلود', 'Cancel download')}
                               className="p-1 rounded-md text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30"
                             >
                               <X className="h-3.5 w-3.5" />
@@ -1104,10 +1146,10 @@ export function UtilityDrawer({
                       </div>
 
                       <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {item.state === 'completed' && 'تکمیل شد'}
-                        {item.state === 'paused' && 'متوقف شده'}
-                        {item.state === 'cancelled' && 'لغو شد'}
-                        {item.state === 'progressing' && 'در حال دریافت...'}
+                        {item.state === 'completed' && tr('تکمیل شد', 'Completed')}
+                        {item.state === 'paused' && tr('متوقف شده', 'Paused')}
+                        {item.state === 'cancelled' && tr('لغو شد', 'Canceled')}
+                        {item.state === 'progressing' && tr('در حال دریافت...', 'Downloading...')}
                       </div>
                     </div>
                   );
@@ -1122,10 +1164,12 @@ export function UtilityDrawer({
           <div className="space-y-2">
             {bookmarks.length === 0 ? (
               <p className="py-8 text-center text-xs text-slate-400">
-                بوکمارکی ذخیره نشده است.
+                {tr('بوکمارکی ذخیره نشده است.', 'No bookmarks saved.')}
               </p>
             ) : (
-              bookmarks.map((bm) => (
+              bookmarks.map((bm) => {
+                const title = getLocalizedBookmarkTitle(bm, language);
+                return (
                 <div
                   key={bm.id}
                   className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 dark:border-slate-800 p-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
@@ -1133,10 +1177,10 @@ export function UtilityDrawer({
                   <button
                     type="button"
                     onClick={() => onNavigate(bm.url)}
-                    className="min-w-0 flex-1 text-right"
+                    className={`min-w-0 flex-1 ${isEn ? 'text-left' : 'text-right'}`}
                   >
                     <div className="truncate text-xs font-medium text-slate-800 dark:text-slate-100">
-                      {bm.title}
+                      {title}
                     </div>
                     <div className="truncate text-[11px] text-slate-400 font-mono-code" dir="ltr">
                       {bm.url}
@@ -1145,13 +1189,14 @@ export function UtilityDrawer({
                   <button
                     type="button"
                     onClick={() => onRemoveBookmark(bm.id)}
-                    aria-label={`حذف بوکمارک ${bm.title}`}
+                    aria-label={tr(`حذف بوکمارک ${title}`, `Remove bookmark ${title}`)}
                     className="p-1 rounded-md text-slate-400 hover:text-rose-500"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
-              ))
+                );
+              })
             )}
           </div>
         )}
@@ -1165,12 +1210,12 @@ export function UtilityDrawer({
                 onClick={onClearHistory}
                 className="w-full rounded-lg border border-slate-200 dark:border-slate-700 py-1.5 text-xs text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
               >
-                پاک‌سازی کامل تاریخچه
+                {tr('پاک‌سازی کامل تاریخچه', 'Clear all history')}
               </button>
             )}
             {history.length === 0 ? (
               <p className="py-8 text-center text-xs text-slate-400">
-                تاریخچه مرور خالی است.
+                {tr('تاریخچه مرور خالی است.', 'Browsing history is empty.')}
               </p>
             ) : (
               <div className="space-y-1.5">
@@ -1179,7 +1224,7 @@ export function UtilityDrawer({
                     key={item.id}
                     type="button"
                     onClick={() => onNavigate(item.url)}
-                    className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-right hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors"
+                    className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 ${isEn ? 'text-left' : 'text-right'} hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors`}
                   >
                     <div className="min-w-0">
                       <div className="truncate text-xs font-medium text-slate-800 dark:text-slate-100">
@@ -1204,10 +1249,13 @@ export function UtilityDrawer({
               <div className="rounded-2xl border border-indigo-200/80 dark:border-indigo-900/60 bg-indigo-50/60 dark:bg-indigo-950/25 p-3 space-y-2.5">
                 <div>
                   <div className="text-xs font-bold text-indigo-900 dark:text-indigo-200">
-                    سپنج وب استور
+                    {tr('سپنج وب استور', 'Sepanj Web Store')}
                   </div>
                   <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
-                    بیش از ۳۰ افزونه درسی (جدول تناوبی، ریاضی، فیزیک، زیست)، بازی‌های سه‌بعدی و ابزار آفلاین.
+                    {tr(
+                      'بیش از ۳۰ افزونه درسی (جدول تناوبی، ریاضی، فیزیک، زیست)، بازی‌های سه‌بعدی و ابزار آفلاین.',
+                      '30+ offline study extensions (periodic table, math, physics, biology), 3D games, and utilities.'
+                    )}
                   </p>
                 </div>
                 <div className="flex flex-col gap-1.5">
@@ -1217,7 +1265,7 @@ export function UtilityDrawer({
                     className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 py-2 px-3 text-xs font-semibold text-white transition-colors"
                   >
                     <Store className="h-3.5 w-3.5" />
-                    <span>باز کردن سپنج وب استور (۳۲ افزونه)</span>
+                    <span>{tr('باز کردن سپنج وب استور (۳۲ افزونه)', 'Open Sepanj Web Store (32 apps)')}</span>
                   </button>
                   <button
                     type="button"
@@ -1225,7 +1273,7 @@ export function UtilityDrawer({
                     className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-indigo-200 dark:border-indigo-800/80 bg-white dark:bg-[#181B22] hover:bg-indigo-50 dark:hover:bg-indigo-950/40 py-1.5 px-3 text-[11px] font-medium text-indigo-700 dark:text-indigo-300 transition-colors"
                   >
                     <Code2 className="h-3.5 w-3.5" />
-                    <span>راهنمای کدنویسی و ساخت افزونه با AI</span>
+                    <span>{tr('راهنمای کدنویسی و ساخت افزونه با AI', 'Extension Developer Guide')}</span>
                   </button>
                 </div>
               </div>
@@ -1233,7 +1281,7 @@ export function UtilityDrawer({
 
             <details className="group rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/60 dark:bg-[#12151C]">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 select-none">
-                <span>نصب افزونه کروم (فروشگاه / CRX / آنپک)</span>
+                <span>{tr('نصب افزونه کروم (فروشگاه / CRX / آنپک)', 'Install Chrome Extension (Store / CRX / Unpacked)')}</span>
                 <ChevronDown className="h-3.5 w-3.5 text-slate-400 transition-transform duration-200 group-open:rotate-180" />
               </summary>
               <div className="space-y-2.5 px-3 pb-3 pt-1 border-t border-slate-200/70 dark:border-slate-800">
@@ -1243,7 +1291,7 @@ export function UtilityDrawer({
                       type="text"
                       value={storeInput}
                       onChange={(e) => setStoreInput(e.target.value)}
-                      placeholder="لینک یا شناسه Chrome Web Store..."
+                      placeholder={tr('لینک یا شناسه Chrome Web Store...', 'Chrome Web Store URL or ID...')}
                       dir="ltr"
                       disabled={extInstalling}
                       className="min-w-0 flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#171A22] px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none disabled:opacity-60"
@@ -1251,7 +1299,7 @@ export function UtilityDrawer({
                     <button
                       type="submit"
                       disabled={extInstalling}
-                      aria-label="نصب افزونه از فروشگاه کروم"
+                      aria-label={tr('نصب افزونه از فروشگاه کروم', 'Install extension from Chrome Web Store')}
                       className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-60"
                     >
                       {extInstalling ? (
@@ -1273,12 +1321,12 @@ export function UtilityDrawer({
                       className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#171A22] py-1.5 px-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-60"
                     >
                       <Upload className="h-3.5 w-3.5" />
-                      <span>فایل crx.</span>
+                      <span>{tr('فایل crx.', '.crx file')}</span>
                     </button>
                   ) : (
                     <label className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#171A22] py-1.5 px-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors">
                       <Upload className="h-3.5 w-3.5" />
-                      <span>فایل crx.</span>
+                      <span>{tr('فایل crx.', '.crx file')}</span>
                       <input
                         type="file"
                         accept=".crx,.zip"
@@ -1294,7 +1342,7 @@ export function UtilityDrawer({
                     className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#171A22] py-1.5 px-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-60"
                   >
                     <FolderOpen className="h-3.5 w-3.5" />
-                    <span>پوشه آنپک</span>
+                    <span>{tr('پوشه آنپک', 'Unpacked')}</span>
                   </button>
                 </div>
               </div>
@@ -1305,10 +1353,13 @@ export function UtilityDrawer({
                 <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 py-7 px-4 text-center space-y-1.5">
                   <Puzzle className="mx-auto h-5 w-5 text-slate-400" />
                   <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                    هنوز افزونه‌ای نصب نشده است
+                    {tr('هنوز افزونه‌ای نصب نشده است', 'No extensions installed yet')}
                   </p>
                   <p className="text-[11px] text-slate-400 dark:text-slate-500 leading-relaxed">
-                    از سپنج وب استور یا بخش نصب افزونه کروم در بالا استفاده کنید.
+                    {tr(
+                      'از سپنج وب استور یا بخش نصب افزونه کروم در بالا استفاده کنید.',
+                      'Use the Sepanj Web Store or Chrome extension installer above.'
+                    )}
                   </p>
                 </div>
               ) : (
@@ -1344,8 +1395,8 @@ export function UtilityDrawer({
                         <button
                           type="button"
                           onClick={() => onTogglePinExtension(ext.id)}
-                          aria-label={ext.pinned ? 'برداشتن از نوار ابزار' : 'سنجاق به نوار ابزار'}
-                          title={ext.pinned ? 'برداشتن از نوار بالا' : 'سنجاق به نوار بالا'}
+                          aria-label={ext.pinned ? tr('برداشتن از نوار ابزار', 'Unpin from toolbar') : tr('سنجاق به نوار ابزار', 'Pin to toolbar')}
+                          title={ext.pinned ? tr('برداشتن از نوار بالا', 'Unpin from top bar') : tr('سنجاق به نوار بالا', 'Pin to top bar')}
                           className={`p-1 rounded-md transition-colors ${
                             ext.pinned
                               ? 'text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40'
@@ -1361,7 +1412,7 @@ export function UtilityDrawer({
                         <button
                           type="button"
                           onClick={() => onRemoveExtension(ext.id)}
-                          aria-label={`حذف افزونه ${ext.name}`}
+                          aria-label={tr(`حذف افزونه ${ext.name}`, `Remove extension ${ext.name}`)}
                           className="p-1 rounded-md text-slate-400 hover:text-rose-500"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -1381,7 +1432,7 @@ export function UtilityDrawer({
                         className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 hover:scale-[1.02] py-1.5 px-2.5 text-[11px] font-medium text-white shadow-2xs transition-all duration-200 disabled:opacity-40"
                       >
                         <AppWindow className="h-3.5 w-3.5" />
-                        <span>باز کردن صفحه افزونه</span>
+                        <span>{tr('باز کردن صفحه افزونه', 'Open extension')}</span>
                       </button>
                       <button
                         type="button"
@@ -1393,7 +1444,7 @@ export function UtilityDrawer({
                             : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
                         }`}
                       >
-                        {ext.enabled ? 'فعال' : 'غیرفعال'}
+                        {ext.enabled ? tr('فعال', 'Enabled') : tr('غیرفعال', 'Disabled')}
                       </button>
                     </div>
                   </div>

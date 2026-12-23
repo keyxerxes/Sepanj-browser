@@ -20,6 +20,7 @@ import type {
 } from '../types/browser';
 import { BROWSER_PDF_CREDIT_TEXT } from '../utils/cleanReader';
 import { normalizeSlideCropRect } from '../utils/slideSnapper';
+import { useI18n } from '../i18n';
 
 interface SlideSnapperModalProps {
   open: boolean;
@@ -50,18 +51,6 @@ interface SlideSnapperModalProps {
   onChangePdfFooterOptions: (next: PdfFooterOptions) => void;
 }
 
-const INTERVAL_OPTIONS = [
-  { ms: 1500, label: '۱.۵ ثانیه' },
-  { ms: 2500, label: '۲.۵ ثانیه' },
-  { ms: 5000, label: '۵ ثانیه' },
-];
-
-const THRESHOLD_OPTIONS = [
-  { value: 1.5, label: 'حساس (۱.۵٪)', sub: 'جزئی‌ترین نوشته تخته' },
-  { value: 3.5, label: 'متعادل (۳.۵٪)', sub: 'پیشنهادی برای کلاس' },
-  { value: 8, label: 'تغییر کامل (۸٪)', sub: 'فقط اسلاید جدید' },
-];
-
 export function SlideSnapperModal({
   open,
   tabTitle,
@@ -90,9 +79,34 @@ export function SlideSnapperModal({
   onExportSlidesPdf,
   onChangePdfFooterOptions,
 }: SlideSnapperModalProps) {
+  const { isEn, dir, locale } = useI18n();
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [dragOrigin, setDragOrigin] = useState<{ x: number; y: number } | null>(null);
   const [draftCrop, setDraftCrop] = useState<SlideCropRect | null>(null);
+
+  const INTERVAL_OPTIONS = [
+    { ms: 1500, label: isEn ? '1.5s' : '۱.۵ ثانیه' },
+    { ms: 2500, label: isEn ? '2.5s' : '۲.۵ ثانیه' },
+    { ms: 5000, label: isEn ? '5s' : '۵ ثانیه' },
+  ];
+
+  const THRESHOLD_OPTIONS = [
+    {
+      value: 1.5,
+      label: isEn ? 'Fine (1.5%)' : 'حساس (۱.۵٪)',
+      sub: isEn ? 'Small whiteboard edits' : 'جزئی‌ترین نوشته تخته',
+    },
+    {
+      value: 3.5,
+      label: isEn ? 'Balanced (3.5%)' : 'متعادل (۳.۵٪)',
+      sub: isEn ? 'Recommended for classes' : 'پیشنهادی برای کلاس',
+    },
+    {
+      value: 8,
+      label: isEn ? 'Full (8%)' : 'تغییر کامل (۸٪)',
+      sub: isEn ? 'Only full slide changes' : 'فقط اسلاید جدید',
+    },
+  ];
 
   useEffect(() => {
     if (!open) return;
@@ -146,16 +160,17 @@ export function SlideSnapperModal({
   if (!open) return null;
 
   const activeCrop = draftCrop || crop;
+  const creditLabel = isEn ? 'Captured with Sepanj Browser' : BROWSER_PDF_CREDIT_TEXT;
 
   return (
     <div
-      dir="rtl"
+      dir={dir}
       className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-[2px] p-3 sm:p-5"
       onClick={onClose}
     >
       <div
         role="dialog"
-        aria-label="شکارچی خودکار اسلاید و تخته استاد"
+        aria-label={isEn ? 'Auto Slide & Board Snapper' : 'شکارچی خودکار اسلاید و تخته استاد'}
         onClick={(e) => e.stopPropagation()}
         className="animate-pop-in flex h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white dark:bg-[#181B22] border border-slate-200 dark:border-slate-700 shadow-2xl"
       >
@@ -168,7 +183,7 @@ export function SlideSnapperModal({
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  شکارچی خودکار اسلاید و تخته استاد
+                  {isEn ? 'Auto Slide & Board Snapper' : 'شکارچی خودکار اسلاید و تخته استاد'}
                 </h2>
                 {status !== 'idle' && (
                   <span
@@ -176,12 +191,20 @@ export function SlideSnapperModal({
                       status === 'watching' ? 'bg-emerald-600 animate-pulse' : 'bg-amber-600'
                     }`}
                   >
-                    {status === 'watching' ? 'در حال پایش زنده' : 'مکث'}
+                    {status === 'watching'
+                      ? isEn
+                        ? 'Live monitoring'
+                        : 'در حال پایش زنده'
+                      : isEn
+                        ? 'Paused'
+                        : 'مکث'}
                   </span>
                 )}
               </div>
               <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
-                بدون درخواست دسترسی از سایت، فقط روی کادر اسلاید حساس است: {tabTitle}
+                {isEn
+                  ? `Needs zero site permissions; watches only the slide region of: ${tabTitle}`
+                  : `بدون درخواست دسترسی از سایت، فقط روی کادر اسلاید حساس است: ${tabTitle}`}
               </p>
             </div>
           </div>
@@ -193,7 +216,7 @@ export function SlideSnapperModal({
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               <Camera className="h-3.5 w-3.5 text-indigo-500" />
-              <span>شکار فوری الان</span>
+              <span>{isEn ? 'Snap Now' : 'شکار فوری الان'}</span>
             </button>
 
             {status === 'idle' ? (
@@ -203,7 +226,7 @@ export function SlideSnapperModal({
                 className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white shadow-sm"
               >
                 <Play className="h-3.5 w-3.5" />
-                <span>شروع شکار خودکار</span>
+                <span>{isEn ? 'Start Auto-Snap' : 'شروع شکار خودکار'}</span>
               </button>
             ) : (
               <>
@@ -214,7 +237,7 @@ export function SlideSnapperModal({
                     className="inline-flex items-center gap-1 rounded-lg bg-amber-600 hover:bg-amber-700 px-2.5 py-1.5 text-xs font-semibold text-white"
                   >
                     <Pause className="h-3.5 w-3.5" />
-                    <span>مکث</span>
+                    <span>{isEn ? 'Pause' : 'مکث'}</span>
                   </button>
                 ) : (
                   <button
@@ -223,7 +246,7 @@ export function SlideSnapperModal({
                     className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1.5 text-xs font-semibold text-white"
                   >
                     <Play className="h-3.5 w-3.5" />
-                    <span>ادامه</span>
+                    <span>{isEn ? 'Resume' : 'ادامه'}</span>
                   </button>
                 )}
                 <button
@@ -232,7 +255,7 @@ export function SlideSnapperModal({
                   className="inline-flex items-center gap-1 rounded-lg bg-rose-600 hover:bg-rose-700 px-2.5 py-1.5 text-xs font-semibold text-white"
                 >
                   <Square className="h-3 w-3" />
-                  <span>توقف</span>
+                  <span>{isEn ? 'Stop' : 'توقف'}</span>
                 </button>
               </>
             )}
@@ -240,7 +263,7 @@ export function SlideSnapperModal({
             <button
               type="button"
               onClick={onClose}
-              aria-label="بستن"
+              aria-label={isEn ? 'Close' : 'بستن'}
               className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               <X className="h-4 w-4" />
@@ -255,7 +278,11 @@ export function SlideSnapperModal({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200">
                 <Crop className="h-3.5 w-3.5 text-indigo-500" />
-                <span>تعیین کادر اسلاید (با ماوس روی تصویر بکشید)</span>
+                <span>
+                  {isEn
+                    ? 'Select slide area (drag across the preview)'
+                    : 'تعیین کادر اسلاید (با ماوس روی تصویر بکشید)'}
+                </span>
               </div>
               <div className="flex items-center gap-1.5">
                 {crop && (
@@ -265,7 +292,7 @@ export function SlideSnapperModal({
                     className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
                   >
                     <Maximize2 className="h-3 w-3" />
-                    <span>کل صفحه</span>
+                    <span>{isEn ? 'Full page' : 'کل صفحه'}</span>
                   </button>
                 )}
                 <button
@@ -275,7 +302,7 @@ export function SlideSnapperModal({
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
                 >
                   <RefreshCw className={`h-3 w-3 ${previewLoading ? 'animate-spin' : ''}`} />
-                  <span>بروزرسانی پیش‌نمایش</span>
+                  <span>{isEn ? 'Refresh preview' : 'بروزرسانی پیش‌نمایش'}</span>
                 </button>
               </div>
             </div>
@@ -297,13 +324,19 @@ export function SlideSnapperModal({
               {previewDataUrl ? (
                 <img
                   src={previewDataUrl}
-                  alt="پیش‌نمایش تب فعال"
+                  alt={isEn ? 'Active tab preview' : 'پیش‌نمایش تب فعال'}
                   draggable={false}
                   className="h-full w-full object-fill pointer-events-none"
                 />
               ) : (
                 <div className="flex h-full w-full items-center justify-center text-xs text-slate-400">
-                  {previewLoading ? 'در حال گرفتن پیش‌نمایش تب...' : 'پیش‌نمایش در دسترس نیست'}
+                  {previewLoading
+                    ? isEn
+                      ? 'Capturing tab preview...'
+                      : 'در حال گرفتن پیش‌نمایش تب...'
+                    : isEn
+                      ? 'Preview unavailable'
+                      : 'پیش‌نمایش در دسترس نیست'}
                 </div>
               )}
 
@@ -318,7 +351,9 @@ export function SlideSnapperModal({
                       height: `${activeCrop.h * 100}%`,
                     }}
                   >
-                    <span className="absolute -top-5 right-0 rounded bg-indigo-600 px-1.5 py-0.5 text-[10px] font-mono-code text-white whitespace-nowrap">
+                    <span
+                      className={`absolute -top-5 ${isEn ? 'left-0' : 'right-0'} rounded bg-indigo-600 px-1.5 py-0.5 text-[10px] font-mono-code text-white whitespace-nowrap`}
+                    >
                       {Math.round(activeCrop.w * 100)}% × {Math.round(activeCrop.h * 100)}%
                     </span>
                   </div>
@@ -330,7 +365,7 @@ export function SlideSnapperModal({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#13161D] p-2.5 space-y-1.5">
                 <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                  فاصله بررسی تغییر اسلاید
+                  {isEn ? 'Check interval' : 'فاصله بررسی تغییر اسلاید'}
                 </div>
                 <div className="grid grid-cols-3 gap-1">
                   {INTERVAL_OPTIONS.map((opt) => (
@@ -352,7 +387,7 @@ export function SlideSnapperModal({
 
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#13161D] p-2.5 space-y-1.5">
                 <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                  حساسیت تشخیص اسلاید جدید
+                  {isEn ? 'Change sensitivity' : 'حساسیت تشخیص اسلاید جدید'}
                 </div>
                 <div className="grid grid-cols-3 gap-1">
                   {THRESHOLD_OPTIONS.map((opt) => (
@@ -378,7 +413,9 @@ export function SlideSnapperModal({
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#13161D] p-2.5 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                  پاورقی و واترمارک پایین هر صفحه PDF (بدون تداخل با تصویر)
+                  {isEn
+                    ? 'PDF footer credit & custom watermark (never overlaps slides)'
+                    : 'پاورقی و واترمارک پایین هر صفحه PDF (بدون تداخل با تصویر)'}
                 </span>
                 <button
                   type="button"
@@ -396,7 +433,7 @@ export function SlideSnapperModal({
                       : 'bg-white dark:bg-[#181B22] border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
                   }`}
                 >
-                  <span>{BROWSER_PDF_CREDIT_TEXT}</span>
+                  <span>{creditLabel}</span>
                   <span
                     className={`rounded px-1 py-0.5 text-[9.5px] ${
                       pdfFooterOptions.includeBrowserCredit
@@ -404,7 +441,13 @@ export function SlideSnapperModal({
                         : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
                     }`}
                   >
-                    {pdfFooterOptions.includeBrowserCredit ? 'فعال' : 'خاموش'}
+                    {pdfFooterOptions.includeBrowserCredit
+                      ? isEn
+                        ? 'On'
+                        : 'فعال'
+                      : isEn
+                        ? 'Off'
+                        : 'خاموش'}
                   </span>
                 </button>
               </div>
@@ -419,9 +462,13 @@ export function SlideSnapperModal({
                       customWatermark: e.target.value,
                     })
                   }
-                  placeholder="واترمارک اختصاصی دلخواه پایین صفحه (مثلاً نام شما، نام درس یا کانال)..."
-                  aria-label="متن واترمارک اختصاصی PDF"
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181B22] px-2.5 py-1.5 pl-7 text-[11px] text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none"
+                  placeholder={
+                    isEn
+                      ? 'Optional custom footer watermark (your name, course, or channel)...'
+                      : 'واترمارک اختصاصی دلخواه پایین صفحه (مثلاً نام شما، نام درس یا کانال)...'
+                  }
+                  aria-label={isEn ? 'Custom PDF watermark text' : 'متن واترمارک اختصاصی PDF'}
+                  className={`w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181B22] px-2.5 py-1.5 ${isEn ? 'pr-7' : 'pl-7'} text-[11px] text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none`}
                 />
                 {pdfFooterOptions.customWatermark && (
                   <button
@@ -432,8 +479,8 @@ export function SlideSnapperModal({
                         customWatermark: '',
                       })
                     }
-                    aria-label="پاک کردن واترمارک"
-                    className="absolute left-1.5 p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                    aria-label={isEn ? 'Clear watermark' : 'پاک کردن واترمارک'}
+                    className={`absolute ${isEn ? 'right-1.5' : 'left-1.5'} p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200`}
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -446,7 +493,9 @@ export function SlideSnapperModal({
           <div className="lg:col-span-6 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-[#13161D] overflow-hidden min-h-[320px]">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 px-3.5 py-2.5">
               <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                اسلایدهای شکارشده ({slides.length})
+                {isEn
+                  ? `Captured Slides (${slides.length})`
+                  : `اسلایدهای شکارشده (${slides.length})`}
               </div>
               <div className="flex items-center gap-1.5">
                 {slides.length > 0 && (
@@ -457,7 +506,7 @@ export function SlideSnapperModal({
                       className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1 text-[11px] text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30"
                     >
                       <Trash2 className="h-3 w-3" />
-                      <span>پاک کردن همه</span>
+                      <span>{isEn ? 'Clear all' : 'پاک کردن همه'}</span>
                     </button>
                     <button
                       type="button"
@@ -466,7 +515,15 @@ export function SlideSnapperModal({
                       className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 px-2.5 py-1 text-[11px] font-semibold text-white"
                     >
                       <FileDown className="h-3.5 w-3.5" />
-                      <span>{exportingPdf ? 'در حال ساخت...' : 'خروجی PDF یکجا'}</span>
+                      <span>
+                        {exportingPdf
+                          ? isEn
+                            ? 'Building...'
+                            : 'در حال ساخت...'
+                          : isEn
+                            ? 'Export PDF Album'
+                            : 'خروجی PDF یکجا'}
+                      </span>
                     </button>
                   </>
                 )}
@@ -478,10 +535,12 @@ export function SlideSnapperModal({
                 <div className="flex h-full flex-col items-center justify-center text-center py-12 px-4 space-y-2">
                   <Aperture className="h-8 w-8 text-slate-400" />
                   <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                    هنوز اسلایدی شکار نشده است
+                    {isEn ? 'No slides captured yet' : 'هنوز اسلایدی شکار نشده است'}
                   </p>
                   <p className="max-w-xs text-[11px] leading-relaxed text-slate-400">
-                    روی تصویر سمت راست محدوده تخته یا اسلاید را بکشید و دکمه «شروع شکار خودکار» را بزنید تا هر بار استاد اسلاید را عوض کرد، عکس باکیفیت ذخیره شود.
+                    {isEn
+                      ? 'Drag a box over the board or slide on the preview, then press "Start Auto-Snap" to save a crisp shot every time the slide changes.'
+                      : 'روی تصویر سمت راست محدوده تخته یا اسلاید را بکشید و دکمه «شروع شکار خودکار» را بزنید تا هر بار استاد اسلاید را عوض کرد، عکس باکیفیت ذخیره شود.'}
                   </p>
                 </div>
               ) : (
@@ -494,27 +553,29 @@ export function SlideSnapperModal({
                       <div className="relative aspect-video bg-slate-900">
                         <img
                           src={slide.dataUrl}
-                          alt={`اسلاید ${idx + 1}`}
+                          alt={isEn ? `Slide ${idx + 1}` : `اسلاید ${idx + 1}`}
                           className="h-full w-full object-contain"
                         />
-                        <span className="absolute top-1.5 right-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-mono-code text-white">
+                        <span
+                          className={`absolute top-1.5 ${isEn ? 'left-1.5' : 'right-1.5'} rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-mono-code text-white`}
+                        >
                           #{idx + 1}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-1 px-2 py-1.5 text-[10.5px] text-slate-500 dark:text-slate-400">
                         <span className="truncate">
-                          {new Date(slide.capturedAt).toLocaleTimeString('fa-IR', {
+                          {new Date(slide.capturedAt).toLocaleTimeString(locale, {
                             hour: '2-digit',
                             minute: '2-digit',
                             second: '2-digit',
                           })}{' '}
-                          • تغییر {slide.diffPercent}%
+                          • {isEn ? `Δ ${slide.diffPercent}%` : `تغییر ${slide.diffPercent}%`}
                         </span>
                         <div className="flex items-center gap-1 shrink-0">
                           <button
                             type="button"
                             onClick={() => onDownloadSlide(slide)}
-                            title="ذخیره عکس PNG"
+                            title={isEn ? 'Save PNG image' : 'ذخیره عکس PNG'}
                             className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-indigo-600 dark:text-indigo-400"
                           >
                             <Download className="h-3.5 w-3.5" />
@@ -522,7 +583,7 @@ export function SlideSnapperModal({
                           <button
                             type="button"
                             onClick={() => onDeleteSlide(slide.id)}
-                            title="حذف اسلاید"
+                            title={isEn ? 'Delete slide' : 'حذف اسلاید'}
                             className="p-1 rounded hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-500"
                           >
                             <Trash2 className="h-3.5 w-3.5" />

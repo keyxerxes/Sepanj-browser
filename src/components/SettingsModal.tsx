@@ -27,6 +27,7 @@ import {
   Cpu,
   Zap,
   MoonStar,
+  Globe,
 } from 'lucide-react';
 import type {
   PrivacySettings,
@@ -49,6 +50,11 @@ import {
 } from '../utils/browserEngine';
 import { applyPerformancePreset } from '../utils/performanceControl';
 import { ToolbarCustomizer } from './ToolbarCustomizer';
+import { useI18n } from '../i18n';
+import {
+  getLocalizedCameraPolicyMeta,
+  getLocalizedSpoofLabel,
+} from '../i18n/dictionaries/catalog';
 
 export type SettingsTab =
   | 'toolbar'
@@ -146,6 +152,7 @@ export function SettingsModal({
   onInstallUpdate,
   onOpenReleasePage,
 }: SettingsModalProps) {
+  const { language, isEn, dir, tr, setLanguage } = useI18n();
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   const [domainInput, setDomainInput] = useState('');
   const [domainError, setDomainError] = useState('');
@@ -189,7 +196,15 @@ export function SettingsModal({
     e.preventDefault();
     const res = validateCustomBlockedDomain(domainInput, privacy.customBlockedDomains);
     if (!res.ok) {
-      setDomainError(res.error);
+      setDomainError(
+        res.error === 'لطفاً یک دامنه معتبر وارد کنید.'
+          ? tr(res.error, 'Please enter a valid domain.')
+          : res.error === 'فرمت دامنه معتبر نیست (مثلاً example.com).'
+            ? tr(res.error, 'Invalid domain format (e.g. example.com).')
+            : res.error === 'این دامنه قبلاً به لیست سیاه اضافه شده است.'
+              ? tr(res.error, 'This domain is already in the blocklist.')
+              : res.error
+      );
       return;
     }
     setDomainError('');
@@ -212,7 +227,7 @@ export function SettingsModal({
     if (!customUa.trim()) return;
     onUpdateSpoof({
       id: 'custom',
-      label: 'مشخصات دلخواه',
+      label: tr('مشخصات دلخواه', 'Custom Profile'),
       userAgent: customUa.trim(),
       platform: customPlatform.trim() || 'Win32',
       chPlatform: customPlatform.includes('Mac')
@@ -231,7 +246,12 @@ export function SettingsModal({
     const user = newPwUser.trim();
     const pass = newPwPass;
     if (!rawOrigin || !user || !pass) {
-      setPwFormError('آدرس سایت، نام کاربری و رمز عبور هر سه الزامی هستند.');
+      setPwFormError(
+        tr(
+          'آدرس سایت، نام کاربری و رمز عبور هر سه الزامی هستند.',
+          'Site address, username, and password are all required.'
+        )
+      );
       return;
     }
     let normalizedOrigin = rawOrigin;
@@ -241,7 +261,12 @@ export function SettingsModal({
       );
       normalizedOrigin = parsed.origin;
     } catch {
-      setPwFormError('آدرس سایت معتبر نیست (مثلاً github.com یا https://site.ir).');
+      setPwFormError(
+        tr(
+          'آدرس سایت معتبر نیست (مثلاً github.com یا https://site.ir).',
+          'Invalid site URL (e.g. github.com or https://example.com).'
+        )
+      );
       return;
     }
     setPwFormError('');
@@ -272,42 +297,42 @@ export function SettingsModal({
   });
 
   const tabs: { id: SettingsTab; label: string; icon: typeof Shield }[] = [
-    { id: 'toolbar', label: 'چیدمان نوارها (Drag & Drop)', icon: LayoutGrid },
-    { id: 'media', label: 'دوربین و میکروفون', icon: Camera },
-    { id: 'datasaver', label: 'بهینه‌سازی مصرف اینترنت', icon: Gauge },
-    { id: 'performance', label: 'مدیریت رم و CPU', icon: Cpu },
-    { id: 'passwords', label: 'رمزهای عبور', icon: KeyRound },
-    { id: 'appearance', label: 'ظاهر و کلید وحشت', icon: Sun },
-    { id: 'privacy', label: 'حریم خصوصی (اختیاری)', icon: Shield },
-    { id: 'spoof', label: 'هویت مرورگر (اختیاری)', icon: Laptop },
-    { id: 'about', label: 'درباره ما', icon: Info },
+    { id: 'toolbar', label: tr('چیدمان نوارها (Drag & Drop)', 'Toolbar Layout (Drag & Drop)'), icon: LayoutGrid },
+    { id: 'media', label: tr('دوربین و میکروفون', 'Camera & Microphone'), icon: Camera },
+    { id: 'datasaver', label: tr('بهینه‌سازی مصرف اینترنت', 'Data Saver'), icon: Gauge },
+    { id: 'performance', label: tr('مدیریت رم و CPU', 'RAM & CPU Control'), icon: Cpu },
+    { id: 'passwords', label: tr('رمزهای عبور', 'Passwords'), icon: KeyRound },
+    { id: 'appearance', label: tr('زبان، ظاهر و کلید وحشت', 'Language, Appearance & Panic Key'), icon: Sun },
+    { id: 'privacy', label: tr('حریم خصوصی (اختیاری)', 'Privacy (Optional)'), icon: Shield },
+    { id: 'spoof', label: tr('هویت مرورگر (اختیاری)', 'Identity Spoof (Optional)'), icon: Laptop },
+    { id: 'about', label: tr('درباره ما', 'About'), icon: Info },
   ];
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="تنظیمات مرورگر سپنج"
+      aria-label={tr('تنظیمات مرورگر سپنج', 'Sepanj Browser Settings')}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
       className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/35 dark:bg-black/65 backdrop-blur-[2px] p-2.5 sm:p-4"
     >
       <div
-        dir="rtl"
-        className="animate-pop-in flex flex-col md:flex-row h-[88dvh] max-h-[640px] w-full max-w-3xl overflow-hidden rounded-2xl bg-white dark:bg-[#171A22] border border-slate-200 dark:border-slate-800 shadow-2xl text-right"
+        dir={dir}
+        className={`animate-pop-in flex flex-col md:flex-row h-[88dvh] max-h-[640px] w-full max-w-3xl overflow-hidden rounded-2xl bg-white dark:bg-[#171A22] border border-slate-200 dark:border-slate-800 shadow-2xl ${isEn ? 'text-left' : 'text-right'}`}
       >
         {/* Settings Left Nav (Desktop) / Top Horizontal Tabs (Mobile) */}
-        <div className="w-full md:w-56 shrink-0 border-b md:border-b-0 md:border-l border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-[#13161D] p-3 md:p-4 flex flex-col justify-between">
+        <div className={`w-full md:w-56 shrink-0 border-b md:border-b-0 ${isEn ? 'md:border-r' : 'md:border-l'} border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-[#13161D] p-3 md:p-4 flex flex-col justify-between`}>
           <div>
             <div className="flex items-center justify-between px-1 pb-2.5 md:px-2 md:pb-3">
               <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                تنظیمات مرورگر
+                {tr('تنظیمات مرورگر', 'Browser Settings')}
               </h2>
               <button
                 type="button"
                 onClick={onClose}
-                aria-label="بستن تنظیمات"
+                aria-label={tr('بستن تنظیمات', 'Close settings')}
                 className="md:hidden p-1.5 rounded-lg text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 hover:scale-105 transition-all duration-200"
               >
                 <X className="h-4 w-4" />
@@ -329,7 +354,7 @@ export function SettingsModal({
                     }`}
                   >
                     <Icon className="h-4 w-4 shrink-0" />
-                    <span>{t.label}</span>
+                    <span className="truncate">{t.label}</span>
                   </button>
                 );
               })}
@@ -337,7 +362,7 @@ export function SettingsModal({
           </div>
 
           <div className="hidden md:block rounded-xl bg-white dark:bg-[#1A1E28] border border-slate-200/80 dark:border-slate-800 p-3 text-[11px] text-slate-500 dark:text-slate-400 space-y-1">
-            <div>درخواست‌های مسدودشده</div>
+            <div>{tr('درخواست‌های مسدودشده', 'Blocked requests')}</div>
             <div className="text-base font-semibold font-mono-code text-slate-900 dark:text-slate-100">
               {blockedHitCount}
             </div>
@@ -353,7 +378,7 @@ export function SettingsModal({
             <button
               type="button"
               onClick={onClose}
-              aria-label="بستن تنظیمات"
+              aria-label={tr('بستن تنظیمات', 'Close settings')}
               className="p-1.5 rounded-lg text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
               <X className="h-4 w-4" />
@@ -377,10 +402,13 @@ export function SettingsModal({
                     </div>
                     <div className="min-w-0">
                       <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                        بهینه‌سازی مصرف اینترنت (Data Saver)
+                        {tr('بهینه‌سازی مصرف اینترنت (Data Saver)', 'Data Saver (Bandwidth Optimization)')}
                       </div>
                       <p className="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                        با روشن کردن این حالت، هدر استاندارد <span className="font-mono-code">Save-Data: on</span> برای دریافت نسخه‌های سبک‌تر ارسال می‌شود، بارگذاری تنبل (Lazy Load) تصاویر فعال شده، لینک‌های پیش‌بارگذاری پس‌زمینه (Prefetch) حذف می‌شوند و اسکریپت‌های تبلیغاتی و ردیاب سنگین مسدود می‌گردند.
+                        {tr(
+                          'با روشن کردن این حالت، هدر استاندارد Save-Data: on برای دریافت نسخه‌های سبک‌تر ارسال می‌شود، بارگذاری تنبل (Lazy Load) تصاویر فعال شده، لینک‌های پیش‌بارگذاری پس‌زمینه (Prefetch) حذف می‌شوند و اسکریپت‌های تبلیغاتی و ردیاب سنگین مسدود می‌گردند.',
+                          'When enabled, Sepanj sends the Save-Data: on header for lighter pages, enables lazy image loading, disables background prefetching, and blocks heavy ad/tracker scripts.'
+                        )}
                       </p>
                     </div>
                   </div>
@@ -388,7 +416,7 @@ export function SettingsModal({
                     type="button"
                     role="switch"
                     aria-checked={Boolean(privacy.dataSaverEnabled)}
-                    aria-label="بهینه‌سازی مصرف اینترنت"
+                    aria-label={tr('بهینه‌سازی مصرف اینترنت', 'Data Saver')}
                     onClick={() =>
                       onUpdatePrivacy({
                         ...privacy,
@@ -403,7 +431,13 @@ export function SettingsModal({
                   >
                     <span
                       className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition-transform duration-200 ${
-                        privacy.dataSaverEnabled ? '-translate-x-6' : '-translate-x-1'
+                        isEn
+                          ? privacy.dataSaverEnabled
+                            ? 'translate-x-6'
+                            : 'translate-x-1'
+                          : privacy.dataSaverEnabled
+                            ? '-translate-x-6'
+                            : '-translate-x-1'
                       }`}
                     />
                   </button>
@@ -413,7 +447,7 @@ export function SettingsModal({
                 <div className="grid grid-cols-2 gap-3">
                   <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#191D26] p-3.5">
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      درخواست‌های سنگین حذف‌شده
+                      {tr('درخواست‌های سنگین حذف‌شده', 'Heavy requests trimmed')}
                     </div>
                     <div className="mt-1 text-lg font-semibold font-mono-code text-slate-900 dark:text-slate-100">
                       {dataSavedStats.requests}
@@ -421,7 +455,7 @@ export function SettingsModal({
                   </div>
                   <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#191D26] p-3.5">
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      صرفه‌جویی تخمینی اینترنت
+                      {tr('صرفه‌جویی تخمینی اینترنت', 'Estimated data saved')}
                     </div>
                     <div className="mt-1 text-lg font-semibold font-mono-code text-emerald-600 dark:text-emerald-400">
                       {dataSavedStats.kb >= 1024
@@ -434,27 +468,36 @@ export function SettingsModal({
                 {/* Granular Data Saver Controls */}
                 <div className="space-y-3">
                   <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                    تنظیمات جزئی صرفه‌جویی در حجم اینترنت
+                    {tr('تنظیمات جزئی صرفه‌جویی در حجم اینترنت', 'Granular Data Saver Controls')}
                   </div>
                   {(
                     [
                       {
                         key: 'dataSaverBlockMediaAutoplay',
                         defaultVal: true,
-                        title: 'توقف بارگذاری و پخش خودکار ویدیو و صوت',
-                        desc: 'از دانلود خودکار ویدیوهای پس‌زمینه جلوگیری می‌کند؛ ویدیوها فقط زمانی که خودتان دکمه پخش را بزنید بارگذاری می‌شوند.',
+                        title: tr('توقف بارگذاری و پخش خودکار ویدیو و صوت', 'Block audio & video autoplay'),
+                        desc: tr(
+                          'از دانلود خودکار ویدیوهای پس‌زمینه جلوگیری می‌کند؛ ویدیوها فقط زمانی که خودتان دکمه پخش را بزنید بارگذاری می‌شوند.',
+                          'Prevents automatic background media downloads; videos only load when you press play.'
+                        ),
                       },
                       {
                         key: 'dataSaverBlockWebFonts',
                         defaultVal: true,
-                        title: 'مسدودسازی فونت‌های وب سنگین (.woff / .ttf)',
-                        desc: 'به جای دانلود فونت‌های چندصدمگابایتی سایت‌ها، صفحات سریع‌تر با فونت استاندارد سیستم نمایش داده می‌شوند.',
+                        title: tr('مسدودسازی فونت‌های وب سنگین (.woff / .ttf)', 'Block heavy web fonts (.woff / .ttf)'),
+                        desc: tr(
+                          'به جای دانلود فونت‌های چندصدمگابایتی سایت‌ها، صفحات سریع‌تر با فونت استاندارد سیستم نمایش داده می‌شوند.',
+                          'Uses fast system fonts instead of downloading large external web font files.'
+                        ),
                       },
                       {
                         key: 'dataSaverBlockImages',
                         defaultVal: false,
-                        title: 'حالت فوق‌کم‌مصرف متنی (مسدودسازی تصاویر صفحات)',
-                        desc: 'مناسب برای اینترنت بسیار ضعیف یا بسته محدود؛ از دانلود عکس‌های حجیم صفحات وب جلوگیری می‌کند.',
+                        title: tr('حالت فوق‌کم‌مصرف متنی (مسدودسازی تصاویر صفحات)', 'Text-only ultra saver (block page images)'),
+                        desc: tr(
+                          'مناسب برای اینترنت بسیار ضعیف یا بسته محدود؛ از دانلود عکس‌های حجیم صفحات وب جلوگیری می‌کند.',
+                          'Ideal for weak or metered connections; prevents loading heavy page images.'
+                        ),
                       },
                     ] as const
                   ).map((item) => {
@@ -502,25 +545,34 @@ export function SettingsModal({
                 {/* Performance Preset Selector */}
                 <div className="space-y-2.5">
                   <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                    پروفایل مدیریت منابع (رم و پردازنده)
+                    {tr('پروفایل مدیریت منابع (رم و پردازنده)', 'Resource Management Profile (RAM & CPU)')}
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     {(
                       [
                         {
                           id: 'eco' as PerformancePreset,
-                          title: 'اقتصادی (کم‌مصرف)',
-                          desc: 'خواب سریع تب‌ها (۵د)، بافر ۳۰ث سبک و حذف افکت‌های گرافیکی',
+                          title: tr('اقتصادی (کم‌مصرف)', 'Eco (Low Usage)'),
+                          desc: tr(
+                            'خواب سریع تب‌ها (۵د)، بافر ۳۰ث سبک و حذف افکت‌های گرافیکی',
+                            'Fast tab sleep (5m), light 30s replay buffer, and reduced UI effects'
+                          ),
                         },
                         {
                           id: 'balanced' as PerformancePreset,
-                          title: 'متعادل (پیشنهادی)',
-                          desc: 'خواب خودکار ۱۵د، بافر ۶۰ث (۱۰ فریم) و تعادل سرعت و رم',
+                          title: tr('متعادل (پیشنهادی)', 'Balanced (Recommended)'),
+                          desc: tr(
+                            'خواب خودکار ۱۵د، بافر ۶۰ث (۱۰ فریم) و تعادل سرعت و رم',
+                            'Auto-sleep at 15m, 60s replay buffer (10 FPS), balanced speed & RAM'
+                          ),
                         },
                         {
                           id: 'performance' as PerformancePreset,
-                          title: 'حداکثر قدرت',
-                          desc: 'بدون خواب خودکار تب‌ها، بافر ۱۲۰ث واضح و روان (۱۵ فریم)',
+                          title: tr('حداکثر قدرت', 'Maximum Performance'),
+                          desc: tr(
+                            'بدون خواب خودکار تب‌ها، بافر ۱۲۰ث واضح و روان (۱۵ فریم)',
+                            'No auto tab sleep, crisp 120s replay buffer (15 FPS)'
+                          ),
                         },
                       ] as const
                     ).map((item) => {
@@ -530,7 +582,7 @@ export function SettingsModal({
                           key={item.id}
                           type="button"
                           onClick={() => onUpdatePerformance(applyPerformancePreset(item.id, performance))}
-                          className={`flex flex-col items-start rounded-xl border p-3 text-right transition-all ${
+                          className={`flex flex-col items-start rounded-xl border p-3 ${isEn ? 'text-left' : 'text-right'} transition-all ${
                             active
                               ? 'border-indigo-500 bg-indigo-50/75 dark:bg-indigo-950/35 shadow-2xs'
                               : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40'
@@ -555,16 +607,19 @@ export function SettingsModal({
                       <MoonStar className="h-4.5 w-4.5 text-indigo-500 mt-0.5 shrink-0" />
                       <div>
                         <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                          خواب خودکار تب‌های غیرفعال (Tab Sleeping)
+                          {tr('خواب خودکار تب‌های غیرفعال (Tab Sleeping)', 'Auto Tab Sleeping')}
                         </div>
                         <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                          تب‌های پس‌زمینه را پس از بیکاری به خواب می‌برد تا رم آزاد شود (تب فعال، سنجاق‌شده، دوتایی، شکار اسلاید و بازپخش هرگز خوابانده نمی‌شوند).
+                          {tr(
+                            'تب‌های پس‌زمینه را پس از بیکاری به خواب می‌برد تا رم آزاد شود (تب فعال، سنجاق‌شده، دوتایی، شکار اسلاید و بازپخش هرگز خوابانده نمی‌شوند).',
+                            'Suspends idle background tabs to free RAM (active, pinned, split, slide-watched, and replay tabs are always protected).'
+                          )}
                         </p>
                       </div>
                     </div>
                     <input
                       type="checkbox"
-                      aria-label="خواب خودکار تب‌های غیرفعال"
+                      aria-label={tr('خواب خودکار تب‌های غیرفعال', 'Auto Tab Sleeping')}
                       checked={performance.autoSleepEnabled}
                       onChange={(e) =>
                         onUpdatePerformance({
@@ -579,7 +634,7 @@ export function SettingsModal({
                   {performance.autoSleepEnabled && (
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-800">
                       <span className="text-[11px] text-slate-600 dark:text-slate-300">
-                        زمان بیکاری قبل از خواب تب:
+                        {tr('زمان بیکاری قبل از خواب تب:', 'Idle time before sleeping:')}
                       </span>
                       <div className="flex items-center gap-1.5">
                         {([5, 15, 30, 60] as const).map((mins) => (
@@ -598,7 +653,7 @@ export function SettingsModal({
                                 : 'bg-white dark:bg-[#191D26] border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
                             }`}
                           >
-                            {mins} دقیقه
+                            {tr(`${mins} دقیقه`, `${mins} min`)}
                           </button>
                         ))}
                       </div>
@@ -610,10 +665,13 @@ export function SettingsModal({
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/20 p-4">
                   <div>
                     <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                      آزادسازی فوری رم و کش مرورگر
+                      {tr('آزادسازی فوری رم و کش مرورگر', 'Reclaim RAM & Clear Cache Now')}
                     </div>
                     <div className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300">
-                      هم‌اکنون {openTabsCount} تب باز و {sleepingTabsCount} تب در خواب دارید.
+                      {tr(
+                        `هم‌اکنون ${openTabsCount} تب باز و ${sleepingTabsCount} تب در خواب دارید.`,
+                        `Currently ${openTabsCount} open tabs and ${sleepingTabsCount} sleeping.`
+                      )}
                       {reclaimStatus ? ` — ${reclaimStatus}` : ''}
                     </div>
                   </div>
@@ -623,26 +681,32 @@ export function SettingsModal({
                       const res = await onReclaimMemoryNow?.();
                       setReclaimStatus(
                         res && res.sleptCount > 0
-                          ? `${res.sleptCount} تب به خواب رفت و کش آزاد شد`
-                          : 'کش پاک‌سازی و رم آزاد شد'
+                          ? tr(
+                              `${res.sleptCount} تب به خواب رفت و کش آزاد شد`,
+                              `${res.sleptCount} tab(s) put to sleep & cache cleared`
+                            )
+                          : tr('کش پاک‌سازی و رم آزاد شد', 'Cache cleared & memory reclaimed')
                       );
                       window.setTimeout(() => setReclaimStatus(''), 3200);
                     }}
                     className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 text-xs font-medium text-white shadow-2xs"
                   >
                     <Zap className="h-3.5 w-3.5" />
-                    <span>آزادسازی فوری رم</span>
+                    <span>{tr('آزادسازی فوری رم', 'Free RAM Now')}</span>
                   </button>
                 </div>
 
                 {/* Rolling Replay Resource Caps */}
                 <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
                   <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                    سقف مصرف رم برای بازپخش لحظات اخیر کلاس (تصویر + صدا)
+                    {tr(
+                      'سقف مصرف رم برای بازپخش لحظات اخیر کلاس (تصویر + صدا)',
+                      'RAM Cap for Class Instant Replay (Video + Audio)'
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                      مدت نگهداری در رم:
+                      {tr('مدت نگهداری در رم:', 'Buffer duration in RAM:')}
                     </span>
                     <div className="flex items-center gap-1.5">
                       {([30, 60, 120] as const).map((sec) => (
@@ -661,21 +725,21 @@ export function SettingsModal({
                               : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                           }`}
                         >
-                          {sec} ثانیه
+                          {tr(`${sec} ثانیه`, `${sec}s`)}
                         </button>
                       ))}
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                     <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                      کیفیت و نرخ فریم (اثر روی CPU):
+                      {tr('کیفیت و نرخ فریم (اثر روی CPU):', 'Quality & Frame Rate (CPU impact):')}
                     </span>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {(
                         [
-                          { fps: 8, width: 960, label: 'کم‌مصرف (8 FPS)' },
-                          { fps: 10, width: 1280, label: 'متعادل (10 FPS)' },
-                          { fps: 15, width: 1280, label: 'روان (15 FPS)' },
+                          { fps: 8, width: 960, label: tr('کم‌مصرف (8 FPS)', 'Light (8 FPS)') },
+                          { fps: 10, width: 1280, label: tr('متعادل (10 FPS)', 'Balanced (10 FPS)') },
+                          { fps: 15, width: 1280, label: tr('روان (15 FPS)', 'Smooth (15 FPS)') },
                         ] as const
                       ).map((opt) => {
                         const active =
@@ -711,10 +775,13 @@ export function SettingsModal({
                   <label className="flex items-start justify-between gap-4 rounded-xl border border-slate-200/80 dark:border-slate-800 p-3.5 cursor-pointer hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
                     <div>
                       <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                        کاهش انیمیشن‌ها و افکت‌های گرافیکی رابط کاربری
+                        {tr('کاهش انیمیشن‌ها و افکت‌های گرافیکی رابط کاربری', 'Reduce UI Animations & Blur Effects')}
                       </div>
                       <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                        حذف بلور پس‌زمینه و انیمیشن‌ها برای کاهش مصرف CPU در لپ‌تاپ‌های ضعیف‌تر.
+                        {tr(
+                          'حذف بلور پس‌زمینه و انیمیشن‌ها برای کاهش مصرف CPU در لپ‌تاپ‌های ضعیف‌تر.',
+                          'Disables backdrop blur and motion to lower CPU load on older laptops.'
+                        )}
                       </div>
                     </div>
                     <input
@@ -733,10 +800,13 @@ export function SettingsModal({
                   <label className="flex items-start justify-between gap-4 rounded-xl border border-slate-200/80 dark:border-slate-800 p-3.5 cursor-pointer hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
                     <div>
                       <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                        شتاب‌سخت‌افزاری کارت گرافیک (Hardware Acceleration)
+                        {tr('شتاب‌سخت‌افزاری کارت گرافیک (Hardware Acceleration)', 'GPU Hardware Acceleration')}
                       </div>
                       <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                        در سیستم‌های دارای رم گرافیکی پایین می‌توانید خاموش کنید تا بار به CPU منتقل شود (نیازمند راه‌اندازی مجدد).
+                        {tr(
+                          'در سیستم‌های دارای رم گرافیکی پایین می‌توانید خاموش کنید تا بار به CPU منتقل شود (نیازمند راه‌اندازی مجدد).',
+                          'Disable on systems with limited GPU memory to shift rendering to the CPU (restart required).'
+                        )}
                       </div>
                     </div>
                     <input
@@ -758,35 +828,38 @@ export function SettingsModal({
             {activeTab === 'privacy' && (
               <>
                 <p className="rounded-xl bg-slate-50 dark:bg-[#13161D] border border-slate-200/80 dark:border-slate-800 px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
-                  برای سازگاری کامل با تمام سایت‌های روزمره (مانند گوگل کروم)، این فیلترها به‌صورت پیش‌فرض خاموش هستند و فقط در صورت نیاز می‌توانید هرکدام را روشن کنید. محافظت مخفی‌ماندن تعویض تب همیشه به‌طور خودکار فعال است.
+                  {tr(
+                    'برای سازگاری کامل با تمام سایت‌های روزمره (مانند گوگل کروم)، این فیلترها به‌صورت پیش‌فرض خاموش هستند و فقط در صورت نیاز می‌توانید هرکدام را روشن کنید. محافظت مخفی‌ماندن تعویض تب همیشه به‌طور خودکار فعال است.',
+                    'For maximum compatibility with everyday websites (just like Chrome), these filters are off by default. Enable only what you need. Background tab-switch stealth stays enabled automatically.'
+                  )}
                 </p>
                 <div className="space-y-3">
                   {(
                     [
                       {
                         key: 'httpsOnly',
-                        title: 'حالت اجباری HTTPS (HTTPS-Only Mode)',
-                        desc: 'ارتقای خودکار تمام درخواست‌های HTTP به HTTPS امن.',
+                        title: tr('حالت اجباری HTTPS (HTTPS-Only Mode)', 'HTTPS-Only Mode'),
+                        desc: tr('ارتقای خودکار تمام درخواست‌های HTTP به HTTPS امن.', 'Automatically upgrade HTTP requests to secure HTTPS.'),
                       },
                       {
                         key: 'adAndTrackerBlocking',
-                        title: 'مسدودسازی تبلیغات، ردیاب‌ها و سایت‌های نامناسب',
-                        desc: 'فیلتر کردن دامنه‌های ردیابی، پاپ‌آپ‌ها و تبلیغات در سطح شبکه.',
+                        title: tr('مسدودسازی تبلیغات، ردیاب‌ها و سایت‌های نامناسب', 'Block Ads, Trackers & Unwanted Sites'),
+                        desc: tr('فیلتر کردن دامنه‌های ردیابی، پاپ‌آپ‌ها و تبلیغات در سطح شبکه.', 'Filter tracking domains, popups, and ads at the network level.'),
                       },
                       {
                         key: 'webrtcIpProtection',
-                        title: 'محافظت از نشت IP در WebRTC',
-                        desc: 'جلوگیری از افشای آدرس IP واقعی از طریق سوکت‌های UDP غیرپراکسی.',
+                        title: tr('محافظت از نشت IP در WebRTC', 'WebRTC IP Leak Protection'),
+                        desc: tr('جلوگیری از افشای آدرس IP واقعی از طریق سوکت‌های UDP غیرپراکسی.', 'Prevent exposing your real IP address over unproxied UDP sockets.'),
                       },
                       {
                         key: 'safeSearch',
-                        title: 'اجباری‌سازی SafeSearch در موتورهای جستجو',
-                        desc: 'اعمال فیلتر جستجوی ایمن در گوگل، بینگ و داک‌داک‌گو.',
+                        title: tr('اجباری‌سازی SafeSearch در موتورهای جستجو', 'Enforce SafeSearch'),
+                        desc: tr('اعمال فیلتر جستجوی ایمن در گوگل، بینگ و داک‌داک‌گو.', 'Force SafeSearch filtering on Google, Bing, and DuckDuckGo.'),
                       },
                       {
                         key: 'clearDataOnExit',
-                        title: 'پاک‌سازی خودکار کوکی‌ها و کش هنگام خروج',
-                        desc: 'حذف نشست‌ها، کوکی‌ها و حافظه موقت هنگام بستن مرورگر.',
+                        title: tr('پاک‌سازی خودکار کوکی‌ها و کش هنگام خروج', 'Clear Cookies & Cache on Exit'),
+                        desc: tr('حذف نشست‌ها، کوکی‌ها و حافظه موقت هنگام بستن مرورگر.', 'Remove sessions, cookies, and temporary cache when closing the browser.'),
                       },
                     ] as const
                   ).map((item) => {
@@ -820,7 +893,7 @@ export function SettingsModal({
                 {/* Custom Blocked Domains */}
                 <div className="space-y-3 pt-2 border-t border-slate-200/80 dark:border-slate-800">
                   <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                    لیست سیاه دامنه‌های دلخواه
+                    {tr('لیست سیاه دامنه‌های دلخواه', 'Custom Blocked Domains')}
                   </div>
                   <form onSubmit={handleAddBlockedDomain} className="space-y-1.5">
                     <div className="flex gap-2">
@@ -831,8 +904,8 @@ export function SettingsModal({
                           setDomainInput(e.target.value);
                           if (domainError) setDomainError('');
                         }}
-                        placeholder="مثلاً tracker-example.com"
-                        aria-label="دامنه جدید برای مسدودسازی"
+                        placeholder={tr('مثلاً tracker-example.com', 'e.g. tracker-example.com')}
+                        aria-label={tr('دامنه جدید برای مسدودسازی', 'New domain to block')}
                         dir="ltr"
                         className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#12151C] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                       />
@@ -841,7 +914,7 @@ export function SettingsModal({
                         className="flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2 text-xs font-medium text-white transition-colors"
                       >
                         <Plus className="h-3.5 w-3.5" />
-                        <span>افزودن</span>
+                        <span>{tr('افزودن', 'Add')}</span>
                       </button>
                     </div>
                     {domainError && (
@@ -864,7 +937,7 @@ export function SettingsModal({
                           <button
                             type="button"
                             onClick={() => handleRemoveBlockedDomain(dom)}
-                            aria-label={`حذف دامنه ${dom}`}
+                            aria-label={tr(`حذف دامنه ${dom}`, `Remove domain ${dom}`)}
                             className="text-slate-400 hover:text-rose-500 p-1"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -879,10 +952,10 @@ export function SettingsModal({
                 <div className="flex items-center justify-between pt-2 border-t border-slate-200/80 dark:border-slate-800">
                   <div>
                     <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                      پاک‌سازی دستی کوکی‌ها و کش
+                      {tr('پاک‌سازی دستی کوکی‌ها و کش', 'Manually Clear Cookies & Cache')}
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      حذف فوری تاریخچه، کش و داده‌های ذخیره‌شده سایت‌ها
+                      {tr('حذف فوری تاریخچه، کش و داده‌های ذخیره‌شده سایت‌ها', 'Immediately wipe history, cache, and stored site data')}
                     </div>
                   </div>
                   <button
@@ -891,7 +964,7 @@ export function SettingsModal({
                     className="flex items-center gap-1.5 rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-100 dark:hover:bg-rose-950/50 px-3.5 py-2 text-xs font-medium text-rose-700 dark:text-rose-300 transition-colors"
                   >
                     {clearedBanner ? <Check className="h-3.5 w-3.5" /> : <Trash2 className="h-3.5 w-3.5" />}
-                    <span>{clearedBanner ? 'پاک‌سازی شد' : 'پاک‌سازی فوری'}</span>
+                    <span>{clearedBanner ? tr('پاک‌سازی شد', 'Cleared') : tr('پاک‌سازی فوری', 'Clear Now')}</span>
                   </button>
                 </div>
               </>
@@ -900,10 +973,14 @@ export function SettingsModal({
             {activeTab === 'spoof' && (
               <div className="space-y-5">
                 <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                  پروفایل انتخابی هم‌زمان روی هدرهای HTTP شبکه و مقادیر جاوااسکریپت
+                  {tr(
+                    'پروفایل انتخابی هم‌زمان روی هدرهای HTTP شبکه و مقادیر جاوااسکریپت ',
+                    'The selected profile applies simultaneously to HTTP network headers and JavaScript values '
+                  )}
                   (<span className="font-mono-code">navigator.userAgent</span>،{' '}
-                  <span className="font-mono-code">navigator.platform</span> و{' '}
-                  <span className="font-mono-code">userAgentData</span>) اعمال می‌شود.
+                  <span className="font-mono-code">navigator.platform</span> {tr('و', 'and')}{' '}
+                  <span className="font-mono-code">userAgentData</span>)
+                  {tr(' اعمال می‌شود.', '.')}
                 </p>
 
                 <div className="grid grid-cols-1 gap-2.5">
@@ -918,7 +995,7 @@ export function SettingsModal({
                           setCustomUa(preset.userAgent);
                           setCustomPlatform(preset.platform);
                         }}
-                        className={`flex flex-col items-start rounded-xl border p-3.5 text-right transition-all duration-200 hover:scale-[1.01] hover:shadow-xs ${
+                        className={`flex flex-col items-start rounded-xl border p-3.5 ${isEn ? 'text-left' : 'text-right'} transition-all duration-200 hover:scale-[1.01] hover:shadow-xs ${
                           selected
                             ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/30'
                             : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40'
@@ -926,7 +1003,7 @@ export function SettingsModal({
                       >
                         <div className="flex w-full items-center justify-between">
                           <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                            {preset.label}
+                            {getLocalizedSpoofLabel(preset, language)}
                           </span>
                           <span className="text-[11px] font-mono-code text-slate-500">
                             {preset.platform}
@@ -948,14 +1025,14 @@ export function SettingsModal({
                   className="space-y-3 pt-3 border-t border-slate-200/80 dark:border-slate-800"
                 >
                   <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                    مشخصات دلخواه (Custom User-Agent & Platform)
+                    {tr('مشخصات دلخواه (Custom User-Agent & Platform)', 'Custom User-Agent & Platform')}
                   </div>
                   <div className="space-y-2">
                     <input
                       type="text"
                       value={customUa}
                       onChange={(e) => setCustomUa(e.target.value)}
-                      placeholder="User-Agent دلخواه"
+                      placeholder={tr('User-Agent دلخواه', 'Custom User-Agent')}
                       dir="ltr"
                       className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#12151C] px-3 py-2 text-xs font-mono-code text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                     />
@@ -972,7 +1049,7 @@ export function SettingsModal({
                         type="submit"
                         className="rounded-xl bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-xs font-medium text-white transition-colors"
                       >
-                        اعمال
+                        {tr('اعمال', 'Apply')}
                       </button>
                     </div>
                   </div>
@@ -985,50 +1062,53 @@ export function SettingsModal({
                 <div className="space-y-2.5">
                   <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
                     <Camera className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                    <span>سیاست و افکت پیش‌فرض وبکم</span>
+                    <span>{tr('سیاست و افکت پیش‌فرض وبکم', 'Default Webcam Policy & Effect')}</span>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                     {(
                       [
-                        { id: 'allow', label: 'عادی (تصویر واقعی)' },
-                        { id: 'loading', label: 'فقط دایره لودینگ' },
-                        { id: 'low-quality', label: 'کاهش کیفیت (تار)' },
-                        { id: 'pixelated', label: 'پیکسلی (شطرنجی)' },
-                        { id: 'noisy', label: 'نویز و برفک' },
-                        { id: 'glitch', label: 'قطع و وصل (لگ)' },
-                        { id: 'freeze', label: 'فریز طبیعی (قفل تصویر)' },
-                        { id: 'deny', label: 'رد دسترسی (مسدود)' },
+                        'allow',
+                        'loading',
+                        'low-quality',
+                        'pixelated',
+                        'noisy',
+                        'glitch',
+                        'freeze',
+                        'deny',
                       ] as const
-                    ).map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => onUpdateMediaPolicies(opt.id, micPolicy, micIntensity)}
-                        className={`rounded-xl border py-2.5 px-2 text-xs font-medium transition-all duration-200 hover:scale-[1.03] ${
-                          cameraPolicy === opt.id
-                            ? opt.id === 'deny'
-                              ? 'border-rose-500 bg-rose-600 text-white shadow-xs'
-                              : 'border-indigo-500 bg-indigo-600 text-white shadow-xs'
-                            : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
+                    ).map((optId) => {
+                      const meta = getLocalizedCameraPolicyMeta(optId, language);
+                      return (
+                        <button
+                          key={optId}
+                          type="button"
+                          onClick={() => onUpdateMediaPolicies(optId, micPolicy, micIntensity)}
+                          className={`rounded-xl border py-2.5 px-2 text-xs font-medium transition-all duration-200 hover:scale-[1.03] ${
+                            cameraPolicy === optId
+                              ? optId === 'deny'
+                                ? 'border-rose-500 bg-rose-600 text-white shadow-xs'
+                                : 'border-indigo-500 bg-indigo-600 text-white shadow-xs'
+                              : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          {meta.label}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
                 <div className="space-y-2.5 pt-4 border-t border-slate-200/80 dark:border-slate-800">
                   <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
                     <Mic className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                    <span>سیاست پیش‌فرض میکروفون</span>
+                    <span>{tr('سیاست پیش‌فرض میکروفون', 'Default Microphone Policy')}</span>
                   </div>
                   <div className="grid grid-cols-3 gap-2">
                     {(
                       [
-                        { id: 'allow', label: 'اجازه عادی' },
-                        { id: 'degraded', label: 'افت کیفیت و خش‌خش' },
-                        { id: 'deny', label: 'رد' },
+                        { id: 'allow', label: tr('اجازه عادی', 'Normal Allow') },
+                        { id: 'degraded', label: tr('افت کیفیت و خش‌خش', 'Degraded & Crackle') },
+                        { id: 'deny', label: tr('رد', 'Deny') },
                       ] as const
                     ).map((opt) => (
                       <button
@@ -1048,14 +1128,17 @@ export function SettingsModal({
 
                   <div className="pt-2">
                     <div className="text-[11px] text-slate-500 dark:text-slate-400 mb-2">
-                      شدت افت کیفیت میکروفون (فیلتر تلفنی + Bitcrusher + خش‌خش)
+                      {tr(
+                        'شدت افت کیفیت میکروفون (فیلتر تلفنی + Bitcrusher + خش‌خش)',
+                        'Microphone degradation intensity (bandpass + bitcrusher + crackle)'
+                      )}
                     </div>
                     <div className="grid grid-cols-3 gap-2">
                       {(
                         [
-                          { id: 'low', label: 'کم' },
-                          { id: 'medium', label: 'متوسط' },
-                          { id: 'high', label: 'زیاد' },
+                          { id: 'low', label: tr('کم', 'Low') },
+                          { id: 'medium', label: tr('متوسط', 'Medium') },
+                          { id: 'high', label: tr('زیاد', 'High') },
                         ] as const
                       ).map((lvl) => (
                         <button
@@ -1087,33 +1170,41 @@ export function SettingsModal({
             {activeTab === 'passwords' && (
               <div className="space-y-5">
                 <p className="rounded-xl bg-slate-50 dark:bg-[#13161D] border border-slate-200/80 dark:border-slate-800 px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
-                  هنگام ورود به هر سایت، مرورگر سپنج (مشابه کروم) پیشنهاد ذخیره نام کاربری و رمز عبور را نمایش می‌دهد و در مراجعات بعدی فرم ورود را خودکار پر می‌کند. نشست‌های لاگین (کوکی‌ها و حافظه سایت‌ها) نیز پس از بستن مرورگر حفظ می‌شوند.
+                  {tr(
+                    'هنگام ورود به هر سایت، مرورگر سپنج (مشابه کروم) پیشنهاد ذخیره نام کاربری و رمز عبور را نمایش می‌دهد و در مراجعات بعدی فرم ورود را خودکار پر می‌کند. نشست‌های لاگین (کوکی‌ها و حافظه سایت‌ها) نیز پس از بستن مرورگر حفظ می‌شوند.',
+                    'When signing into websites, Sepanj prompts to save your credentials and autofills them on future visits. Login sessions and cookies persist across restarts.'
+                  )}
                 </p>
 
                 {/* Search Saved Passwords */}
                 <div className="relative flex items-center">
-                  <Search className="pointer-events-none absolute right-3 h-3.5 w-3.5 text-slate-400" />
+                  <Search className={`pointer-events-none absolute ${isEn ? 'left-3' : 'right-3'} h-3.5 w-3.5 text-slate-400`} />
                   <input
                     type="text"
                     value={pwSearch}
                     onChange={(e) => setPwSearch(e.target.value)}
-                    placeholder="جستجو بر اساس آدرس سایت یا نام کاربری..."
-                    aria-label="جستجوی رمزهای ذخیره‌شده"
-                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#12151C] pr-9 pl-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+                    placeholder={tr('جستجو بر اساس آدرس سایت یا نام کاربری...', 'Search by site URL or username...')}
+                    aria-label={tr('جستجوی رمزهای ذخیره‌شده', 'Search saved passwords')}
+                    className={`w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#12151C] ${isEn ? 'pl-9 pr-3' : 'pr-9 pl-3'} py-2 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none`}
                   />
                 </div>
 
                 {/* Saved Passwords List */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-xs font-semibold text-slate-900 dark:text-slate-100">
-                    <span>حساب‌های ذخیره‌شده ({savedPasswords.length})</span>
+                    <span>
+                      {tr(
+                        `حساب‌های ذخیره‌شده (${savedPasswords.length})`,
+                        `Saved Accounts (${savedPasswords.length})`
+                      )}
+                    </span>
                   </div>
 
                   {filteredPasswords.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 py-6 text-center text-xs text-slate-400">
                       {savedPasswords.length === 0
-                        ? 'هنوز نام کاربری و رمز عبوری ذخیره نشده است.'
-                        : 'موردی مطابق جستجوی شما پیدا نشد.'}
+                        ? tr('هنوز نام کاربری و رمز عبوری ذخیره نشده است.', 'No saved passwords yet.')
+                        : tr('موردی مطابق جستجوی شما پیدا نشد.', 'No matching accounts found.')}
                     </div>
                   ) : (
                     <div className="space-y-2">
@@ -1128,7 +1219,7 @@ export function SettingsModal({
                             <div className="min-w-0 space-y-0.5">
                               <div
                                 dir="ltr"
-                                className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100 text-right font-mono-code"
+                                className={`truncate text-xs font-semibold text-slate-900 dark:text-slate-100 ${isEn ? 'text-left' : 'text-right'} font-mono-code`}
                               >
                                 {item.origin}
                               </div>
@@ -1151,8 +1242,8 @@ export function SettingsModal({
                                     [item.id]: !prev[item.id],
                                   }))
                                 }
-                                aria-label={revealed ? 'مخفی کردن رمز' : 'نمایش رمز'}
-                                title={revealed ? 'مخفی کردن' : 'نمایش رمز'}
+                                aria-label={revealed ? tr('مخفی کردن رمز', 'Hide password') : tr('نمایش رمز', 'Show password')}
+                                title={revealed ? tr('مخفی کردن', 'Hide') : tr('نمایش رمز', 'Show password')}
                                 className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-100 hover:bg-slate-200/60 dark:hover:bg-slate-800"
                               >
                                 {revealed ? (
@@ -1168,8 +1259,8 @@ export function SettingsModal({
                                   setCopiedPwId(item.id);
                                   window.setTimeout(() => setCopiedPwId(null), 1600);
                                 }}
-                                aria-label="کپی رمز عبور"
-                                title="کپی رمز عبور"
+                                aria-label={tr('کپی رمز عبور', 'Copy password')}
+                                title={tr('کپی رمز عبور', 'Copy password')}
                                 className="p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-200/60 dark:hover:bg-slate-800"
                               >
                                 {copied ? (
@@ -1181,8 +1272,8 @@ export function SettingsModal({
                               <button
                                 type="button"
                                 onClick={() => onDeletePassword(item.id)}
-                                aria-label={`حذف رمز ${item.origin}`}
-                                title="حذف رمز"
+                                aria-label={tr(`حذف رمز ${item.origin}`, `Delete password for ${item.origin}`)}
+                                title={tr('حذف رمز', 'Delete password')}
                                 className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
@@ -1201,7 +1292,7 @@ export function SettingsModal({
                   className="space-y-2.5 pt-4 border-t border-slate-200/80 dark:border-slate-800"
                 >
                   <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                    افزودن دستی حساب کاربری
+                    {tr('افزودن دستی حساب کاربری', 'Manually Add Account')}
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <input
@@ -1211,7 +1302,7 @@ export function SettingsModal({
                         setNewPwOrigin(e.target.value);
                         if (pwFormError) setPwFormError('');
                       }}
-                      placeholder="سایت (مثلاً github.com)"
+                      placeholder={tr('سایت (مثلاً github.com)', 'Site (e.g. github.com)')}
                       dir="ltr"
                       className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#12151C] px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                     />
@@ -1222,7 +1313,7 @@ export function SettingsModal({
                         setNewPwUser(e.target.value);
                         if (pwFormError) setPwFormError('');
                       }}
-                      placeholder="نام کاربری یا ایمیل"
+                      placeholder={tr('نام کاربری یا ایمیل', 'Username or email')}
                       dir="ltr"
                       className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#12151C] px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                     />
@@ -1233,7 +1324,7 @@ export function SettingsModal({
                         setNewPwPass(e.target.value);
                         if (pwFormError) setPwFormError('');
                       }}
-                      placeholder="رمز عبور"
+                      placeholder={tr('رمز عبور', 'Password')}
                       dir="ltr"
                       className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#12151C] px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                     />
@@ -1245,7 +1336,10 @@ export function SettingsModal({
                       </p>
                     ) : (
                       <span className="text-[11px] text-slate-400">
-                        رمزها در نسخه دسکتاپ با رمزنگاری امن سیستم‌عامل (safeStorage) ذخیره می‌شوند.
+                        {tr(
+                          'رمزها در نسخه دسکتاپ با رمزنگاری امن سیستم‌عامل (safeStorage) ذخیره می‌شوند.',
+                          'On desktop, passwords are encrypted using OS safeStorage.'
+                        )}
                       </span>
                     )}
                     <button
@@ -1253,7 +1347,7 @@ export function SettingsModal({
                       className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2 text-xs font-medium text-white transition-colors"
                     >
                       <Plus className="h-3.5 w-3.5" />
-                      <span>ذخیره</span>
+                      <span>{tr('ذخیره', 'Save')}</span>
                     </button>
                   </div>
                 </form>
@@ -1263,7 +1357,7 @@ export function SettingsModal({
                   <div className="space-y-2 pt-3 border-t border-slate-200/80 dark:border-slate-800">
                     <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
                       <Ban className="h-3.5 w-3.5 text-rose-500" />
-                      <span>سایت‌هایی که ذخیره رمز برای آن‌ها غیرفعال شده</span>
+                      <span>{tr('سایت‌هایی که ذخیره رمز برای آن‌ها غیرفعال شده', 'Never-Save Websites')}</span>
                     </div>
                     <div className="space-y-1.5">
                       {neverSaveOrigins.map((origin) => (
@@ -1277,7 +1371,7 @@ export function SettingsModal({
                           <button
                             type="button"
                             onClick={() => onRemoveNeverSaveOrigin(origin)}
-                            aria-label={`بازگردانی پیشنهاد ذخیره برای ${origin}`}
+                            aria-label={tr(`بازگردانی پیشنهاد ذخیره برای ${origin}`, `Re-enable save prompt for ${origin}`)}
                             className="p-1 text-slate-400 hover:text-rose-500"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -1292,13 +1386,57 @@ export function SettingsModal({
 
             {activeTab === 'appearance' && (
               <div className="space-y-4">
+                {/* Offline Built-in Language Selector */}
+                <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-indigo-950/20 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white">
+                      <Globe className="h-4.5 w-4.5" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        {tr('زبان مرورگر (کاملاً آفلاین و داخلی)', 'Browser Language (100% Offline Built-in)')}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                        {tr(
+                          'تمام متن‌ها، منوها، راهنما و وب استور به هر دو زبان در داخل مرورگر قرار دارند.',
+                          'All menus, guides, tools, and Web Store apps are bundled offline in both languages.'
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setLanguage('fa')}
+                      className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors ${
+                        language === 'fa'
+                          ? 'bg-indigo-600 text-white shadow-xs'
+                          : 'bg-white dark:bg-[#191D26] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      فارسی
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLanguage('en')}
+                      className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors ${
+                        language === 'en'
+                          ? 'bg-indigo-600 text-white shadow-xs'
+                          : 'bg-white dark:bg-[#191D26] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      English
+                    </button>
+                  </div>
+                </div>
+
                 <div className="flex items-center justify-between rounded-xl border border-slate-200 dark:border-slate-800 p-4">
                   <div>
                     <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                      تم محیط مرورگر
+                      {tr('تم محیط مرورگر', 'Browser Theme')}
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                      جابه‌جایی بین حالت روز (روشن) و شب (تاریک)
+                      {tr('جابه‌جایی بین حالت روز (روشن) و شب (تاریک)', 'Switch between Light and Dark mode')}
                     </div>
                   </div>
                   <button
@@ -1307,17 +1445,24 @@ export function SettingsModal({
                     className="flex items-center gap-2 rounded-xl bg-slate-100 dark:bg-slate-800 px-4 py-2 text-xs font-medium text-slate-800 dark:text-slate-100"
                   >
                     {theme === 'dark' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
-                    <span>{theme === 'dark' ? 'تم شب فعال است' : 'تم روز فعال است'}</span>
+                    <span>
+                      {theme === 'dark'
+                        ? tr('تم شب فعال است', 'Dark Theme Active')
+                        : tr('تم روز فعال است', 'Light Theme Active')}
+                    </span>
                   </button>
                 </div>
 
                 <div className="flex items-center justify-between rounded-xl border border-slate-200 dark:border-slate-800 p-4">
                   <div>
                     <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                      حالت تاریک اجباری (Force Dark Mode)
+                      {tr('حالت تاریک اجباری (Force Dark Mode)', 'Force Dark Mode')}
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                      تیره کردن خودکار صفحات وب روشن بدون تغییر رنگ تصاویر و ویدیوها
+                      {tr(
+                        'تیره کردن خودکار صفحات وب روشن بدون تغییر رنگ تصاویر و ویدیوها',
+                        'Automatically darken bright web pages while preserving image and video colors'
+                      )}
                     </div>
                   </div>
                   <button
@@ -1330,7 +1475,7 @@ export function SettingsModal({
                         : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
                     }`}
                   >
-                    {forceDark ? 'فعال' : 'غیرفعال'}
+                    {forceDark ? tr('فعال', 'On') : tr('غیرفعال', 'Off')}
                   </button>
                 </div>
 
@@ -1339,16 +1484,26 @@ export function SettingsModal({
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                        کلید وحشت و حالت امن اشتراک‌گذاری صفحه (Boss Mode)
+                        {tr('کلید وحشت و حالت امن اشتراک‌گذاری صفحه (Boss Mode)', 'Panic Key & Safe Screen-Share Mode (Boss Mode)')}
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                        با زدن کلید <kbd className="font-mono-code rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5">F9</kbd> یا <kbd className="font-mono-code rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5">Alt+Shift+B</kbd> تمام ابزارهای خاص، نوار ضبط و آیکون‌های اضافه مخفی می‌شوند.
+                        {tr('با زدن کلید ', 'Press ')}
+                        <kbd className="font-mono-code rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5">F9</kbd>{' '}
+                        {tr('یا', 'or')}{' '}
+                        <kbd className="font-mono-code rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5">Alt+Shift+B</kbd>{' '}
+                        {tr(
+                          'تمام ابزارهای خاص، نوار ضبط و آیکون‌های اضافه مخفی می‌شوند.',
+                          'to instantly hide special tools, recording bars, and extra badges.'
+                        )}
                       </div>
                     </div>
                   </div>
                   <label className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800 cursor-pointer">
                     <span className="text-[11px] text-slate-700 dark:text-slate-300">
-                      هنگام فعال‌شدن حالت امن، فوراً به صفحه تب جدید جابه‌جا شو (با F9 مجدد برمی‌گردد)
+                      {tr(
+                        'هنگام فعال‌شدن حالت امن، فوراً به صفحه تب جدید جابه‌جا شو (با F9 مجدد برمی‌گردد)',
+                        'Switch immediately to a clean New Tab page in Safe Mode (press F9 again to restore)'
+                      )}
                     </span>
                     <input
                       type="checkbox"
@@ -1361,7 +1516,10 @@ export function SettingsModal({
                   </label>
                   <label className="flex items-center justify-between gap-3 cursor-pointer">
                     <span className="text-[11px] text-slate-700 dark:text-slate-300">
-                      قطع فوری صدای تب فعال هنگام زدن کلید وحشت
+                      {tr(
+                        'قطع فوری صدای تب فعال هنگام زدن کلید وحشت',
+                        'Instantly mute the active tab when pressing the panic key'
+                      )}
                     </span>
                     <input
                       type="checkbox"
@@ -1376,39 +1534,39 @@ export function SettingsModal({
 
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2.5">
                   <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                    میانبرهای صفحه‌کلید
+                    {tr('میانبرهای صفحه‌کلید', 'Keyboard Shortcuts')}
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600 dark:text-slate-300">
                     <div className="flex items-center justify-between">
-                      <span>تب جدید</span>
+                      <span>{tr('تب جدید', 'New Tab')}</span>
                       <kbd className="font-mono-code rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5">Ctrl+T</kbd>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span>بستن تب</span>
+                      <span>{tr('بستن تب', 'Close Tab')}</span>
                       <kbd className="font-mono-code rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5">Ctrl+W</kbd>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span>نوار آدرس</span>
+                      <span>{tr('نوار آدرس', 'Address Bar')}</span>
                       <kbd className="font-mono-code rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5">Ctrl+L</kbd>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span>جستجو در صفحه</span>
+                      <span>{tr('جستجو در صفحه', 'Find in Page')}</span>
                       <kbd className="font-mono-code rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5">Ctrl+F</kbd>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span>بزرگ‌نمایی / بازنشانی</span>
+                      <span>{tr('بزرگ‌نمایی / بازنشانی', 'Zoom / Reset')}</span>
                       <kbd className="font-mono-code rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5">Ctrl + / - / 0</kbd>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span>بوکمارک / تاریخچه</span>
+                      <span>{tr('بوکمارک / تاریخچه', 'Bookmarks / History')}</span>
                       <kbd className="font-mono-code rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5">Ctrl+B / H</kbd>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span>کلید وحشت / حالت امن</span>
+                      <span>{tr('کلید وحشت / حالت امن', 'Panic Key / Safe Mode')}</span>
                       <kbd className="font-mono-code rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5">F9</kbd>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span>ضبط صفحه / اسکرین‌شات</span>
+                      <span>{tr('ضبط صفحه / اسکرین‌شات', 'Record / Screenshot')}</span>
                       <kbd className="font-mono-code rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5">Alt+Shift+R / S</kbd>
                     </div>
                   </div>
@@ -1422,10 +1580,13 @@ export function SettingsModal({
                 <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-gradient-to-l from-indigo-50/70 via-white to-slate-50 dark:from-indigo-950/25 dark:via-[#151923] dark:to-[#12151C] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="space-y-1">
                     <h4 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                      مرورگر سپنج (Sepanj Browser)
+                      {tr('مرورگر سپنج (Sepanj Browser)', 'Sepanj Browser')}
                     </h4>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      سرپناهی امن در هیاهوی وب — طراحی و توسعه توسط KeyXerxes
+                      {tr(
+                        'سرپناهی امن در هیاهوی وب — طراحی و توسعه توسط KeyXerxes',
+                        'A safe shelter in the noise of the web — Designed & developed by KeyXerxes'
+                      )}
                     </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
@@ -1433,14 +1594,14 @@ export function SettingsModal({
                       dir="ltr"
                       className="font-mono-code rounded-xl border border-indigo-200 dark:border-indigo-900/70 bg-white dark:bg-[#10131A] px-3 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300"
                     >
-                      v{updateState?.currentVersion || '1.0.0'}
+                      v{updateState?.currentVersion || '1.1.0'}
                     </span>
                     <span className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#10131A] px-2.5 py-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
                       {!isElectron
-                        ? 'نسخه وب'
+                        ? tr('نسخه وب', 'Web Preview')
                         : updateState?.isPortable
-                          ? 'نسخه پرتابل'
-                          : 'نسخه نصبی'}
+                          ? tr('نسخه پرتابل', 'Portable Build')
+                          : tr('نسخه نصبی', 'Installed Build')}
                     </span>
                   </div>
                 </div>
@@ -1450,12 +1611,18 @@ export function SettingsModal({
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="space-y-0.5">
                       <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                        به‌روزرسانی خودکار (GitHub Releases)
+                        {tr('به‌روزرسانی خودکار (GitHub Releases)', 'Automatic Updates (GitHub Releases)')}
                       </div>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400">
                         {updateState?.isPortable
-                          ? 'در نسخه پرتابل، پس از پیدا شدن نسخه جدید لینک دانلود مستقیم نمایش داده می‌شود.'
-                          : 'نسخه‌های جدید در پس‌زمینه بررسی شده و فقط با تایید شما دانلود و نصب می‌شوند.'}
+                          ? tr(
+                              'در نسخه پرتابل، پس از پیدا شدن نسخه جدید لینک دانلود مستقیم نمایش داده می‌شود.',
+                              'On portable builds, a direct download link appears whenever a new release is found.'
+                            )
+                          : tr(
+                              'نسخه‌های جدید در پس‌زمینه بررسی شده و فقط با تایید شما دانلود و نصب می‌شوند.',
+                              'New versions are checked in the background and only downloaded or installed with your approval.'
+                            )}
                       </p>
                     </div>
                     <button
@@ -1474,8 +1641,8 @@ export function SettingsModal({
                       />
                       <span>
                         {updateState?.status === 'checking'
-                          ? 'در حال بررسی...'
-                          : 'بررسی به‌روزرسانی'}
+                          ? tr('در حال بررسی...', 'Checking...')
+                          : tr('بررسی به‌روزرسانی', 'Check for Updates')}
                       </span>
                     </button>
                   </div>
@@ -1485,11 +1652,11 @@ export function SettingsModal({
                     <div className="flex items-center gap-2 rounded-xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/25 px-3.5 py-2.5 text-xs text-emerald-800 dark:text-emerald-300">
                       <Check className="h-4 w-4 shrink-0" />
                       <span>
-                        شما از آخرین نسخه مرورگر سپنج (
+                        {tr('شما از آخرین نسخه مرورگر سپنج (', 'You are running the latest version of Sepanj Browser (')}
                         <span dir="ltr" className="font-mono-code font-semibold">
                           v{updateState.currentVersion}
                         </span>
-                        ) استفاده می‌کنید.
+                        {tr(') استفاده می‌کنید.', ').')}
                       </span>
                     </div>
                   )}
@@ -1497,7 +1664,7 @@ export function SettingsModal({
                   {updateState?.status === 'error' && (
                     <div className="flex items-start gap-2 rounded-xl border border-rose-200/80 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/25 px-3.5 py-2.5 text-xs text-rose-800 dark:text-rose-300">
                       <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                      <span>{updateState.errorMessage || 'خطا در بررسی به‌روزرسانی.'}</span>
+                      <span>{updateState.errorMessage || tr('خطا در بررسی به‌روزرسانی.', 'Failed to check for updates.')}</span>
                     </div>
                   )}
 
@@ -1508,16 +1675,19 @@ export function SettingsModal({
                           <Sparkles className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
                           <div className="space-y-0.5">
                             <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                              نسخه جدید موجود است:{' '}
+                              {tr('نسخه جدید موجود است:', 'New version available:')}{' '}
                               <span dir="ltr" className="font-mono-code text-indigo-600 dark:text-indigo-400">
                                 v{updateState.latestVersion}
                               </span>
                             </div>
                             <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
                               {updateState.isPortable
-                                ? 'برای به‌روزرسانی نسخه پرتابل، فایل جدید را مستقیماً از صفحه Releases گیت‌هاب دانلود کنید.'
+                                ? tr(
+                                    'برای به‌روزرسانی نسخه پرتابل، فایل جدید را مستقیماً از صفحه Releases گیت‌هاب دانلود کنید.',
+                                    'Download the latest portable build directly from GitHub Releases.'
+                                  )
                                 : updateState.releaseNotes ||
-                                  'برای دریافت نسخه جدید روی دکمه دانلود کلیک کنید.'}
+                                  tr('برای دریافت نسخه جدید روی دکمه دانلود کلیک کنید.', 'Click Download to fetch the new version.')}
                             </p>
                           </div>
                         </div>
@@ -1530,7 +1700,7 @@ export function SettingsModal({
                             className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2 text-xs font-medium text-white transition-colors"
                           >
                             <ExternalLink className="h-3.5 w-3.5" />
-                            <span>دانلود مستقیم از Releases</span>
+                            <span>{tr('دانلود مستقیم از Releases', 'Download from Releases')}</span>
                           </button>
                         ) : (
                           <button
@@ -1539,7 +1709,7 @@ export function SettingsModal({
                             className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2 text-xs font-medium text-white transition-colors"
                           >
                             <Download className="h-3.5 w-3.5" />
-                            <span>دانلود</span>
+                            <span>{tr('دانلود', 'Download')}</span>
                           </button>
                         )}
                       </div>
@@ -1549,7 +1719,7 @@ export function SettingsModal({
                   {updateState?.status === 'downloading' && (
                     <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-indigo-950/20 p-3.5 space-y-2">
                       <div className="flex items-center justify-between text-xs font-medium text-slate-800 dark:text-slate-200">
-                        <span>در حال دانلود نسخه جدید...</span>
+                        <span>{tr('در حال دانلود نسخه جدید...', 'Downloading new version...')}</span>
                         <span dir="ltr" className="font-mono-code">
                           {Math.round(updateState.percent || 0)}%
                         </span>
@@ -1577,11 +1747,14 @@ export function SettingsModal({
                   {updateState?.status === 'downloaded' && (
                     <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/70 dark:bg-emerald-950/25 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="text-xs text-emerald-900 dark:text-emerald-200">
-                        نسخه{' '}
+                        {tr('نسخه', 'Version')}{' '}
                         <span dir="ltr" className="font-mono-code font-semibold">
                           v{updateState.latestVersion}
                         </span>{' '}
-                        با موفقیت دانلود و اعتبارسنجی شد و آماده نصب است.
+                        {tr(
+                          'با موفقیت دانلود و اعتبارسنجی شد و آماده نصب است.',
+                          'has been downloaded, verified, and is ready to install.'
+                        )}
                       </div>
                       <button
                         type="button"
@@ -1589,7 +1762,7 @@ export function SettingsModal({
                         className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 text-xs font-medium text-white transition-colors"
                       >
                         <RefreshCw className="h-3.5 w-3.5" />
-                        <span>راه‌اندازی مجدد و نصب</span>
+                        <span>{tr('راه‌اندازی مجدد و نصب', 'Restart & Install')}</span>
                       </button>
                     </div>
                   )}
@@ -1604,7 +1777,7 @@ export function SettingsModal({
                     }
                     className="flex items-center justify-between rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#13161D] hover:border-indigo-400 px-3.5 py-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
                   >
-                    <span>مخزن پروژه در GitHub</span>
+                    <span>{tr('مخزن پروژه در GitHub', 'GitHub Repository')}</span>
                     <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
                   </button>
                   <button
@@ -1616,7 +1789,7 @@ export function SettingsModal({
                     }
                     className="flex items-center justify-between rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#13161D] hover:border-indigo-400 px-3.5 py-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
                   >
-                    <span>صفحه دانلود Releases</span>
+                    <span>{tr('صفحه دانلود Releases', 'Releases Download Page')}</span>
                     <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
                   </button>
                 </div>

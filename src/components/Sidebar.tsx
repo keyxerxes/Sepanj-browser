@@ -24,6 +24,8 @@ import type { BrowserTab, ToolbarWidgetId } from '../types/browser';
 import { TOOLBAR_WIDGET_MAP } from '../utils/toolbarWidgets';
 import { isWidgetVisibleInBossMode } from '../utils/performanceControl';
 import { getToolbarWidgetIcon } from './ToolbarWidgetIcon';
+import { useI18n } from '../i18n';
+import { getLocalizedWidgetMeta } from '../i18n/dictionaries/catalog';
 
 interface SidebarProps {
   tabs: BrowserTab[];
@@ -59,14 +61,41 @@ function getTabIcon(url: string) {
   return Globe;
 }
 
-function getPreviewSummary(tab: BrowserTab): string {
-  if (tab.sleeping) return 'این تب برای آزادسازی حافظه رم در حالت خواب است.';
-  if (tab.url === 'sepanj://newtab') return 'صفحه اصلی مرورگر · رباعیات خیام و جستجوی امن';
-  if (tab.url === 'sepanj://media-lab') return 'تست زنده وبکم حالت لودینگ و میکروفون با فیلتر خش‌خش';
-  if (tab.url === 'sepanj://identity-lab') return 'بررسی پایداری فوکوس تب و جعل مشخصات سیستم‌عامل';
-  if (tab.url === 'sepanj://article') return 'مقاله نمونه برای آزمایش حالت تاریک اجباری و ترجمه سریع';
-  if (tab.url.startsWith('sepanj://search')) return `نتایج جستجوی امن وب · ${tab.title}`;
-  return `صفحه وب فعال · ${tab.url}`;
+function getPreviewSummary(tab: BrowserTab, tr: (fa: string, en: string) => string): string {
+  if (tab.sleeping) {
+    return tr(
+      'این تب برای آزادسازی حافظه رم در حالت خواب است.',
+      'This tab is sleeping to free up memory.'
+    );
+  }
+  if (tab.url === 'sepanj://newtab') {
+    return tr(
+      'صفحه اصلی مرورگر · رباعیات خیام و جستجوی امن',
+      'Browser Home Page · Khayyam Poetry & Safe Search'
+    );
+  }
+  if (tab.url === 'sepanj://media-lab') {
+    return tr(
+      'تست زنده وبکم حالت لودینگ و میکروفون با فیلتر خش‌خش',
+      'Live test for loading camera and crackle mic filters'
+    );
+  }
+  if (tab.url === 'sepanj://identity-lab') {
+    return tr(
+      'بررسی پایداری فوکوس تب و جعل مشخصات سیستم‌عامل',
+      'Inspect tab focus stability and OS spoofing profile'
+    );
+  }
+  if (tab.url === 'sepanj://article') {
+    return tr(
+      'مقاله نمونه برای آزمایش حالت تاریک اجباری و ترجمه سریع',
+      'Sample article to test Force Dark and Quick Translate'
+    );
+  }
+  if (tab.url.startsWith('sepanj://search')) {
+    return tr(`نتایج جستجوی امن وب · ${tab.title}`, `Safe web search results · ${tab.title}`);
+  }
+  return tr(`صفحه وب فعال · ${tab.url}`, `Active web page · ${tab.url}`);
 }
 
 export function Sidebar({
@@ -93,6 +122,7 @@ export function Sidebar({
   onOpenSettings,
   bossModeActive = false,
 }: SidebarProps) {
+  const { language, isEn, dir, tr } = useI18n();
   const [hoveredTab, setHoveredTab] = useState<{ tab: BrowserTab; top: number } | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     tab: BrowserTab;
@@ -139,8 +169,8 @@ export function Sidebar({
       )}
 
       <aside
-        dir="rtl"
-        aria-label="سایدبار عمودی تب‌ها"
+        dir={dir}
+        aria-label={tr('سایدبار عمودی تب‌ها', 'Vertical tab sidebar')}
         className={`${
           mobileOpen
             ? 'animate-drawer-in fixed inset-y-0 left-0 z-50 flex w-[272px] max-w-[85vw] shadow-2xl'
@@ -153,15 +183,15 @@ export function Sidebar({
         <div className="flex items-center justify-between gap-2 px-3 pt-3 pb-2">
           {!isCollapsed && (
             <span className="text-sm font-semibold tracking-tight text-slate-800 dark:text-slate-100 whitespace-nowrap truncate">
-              مرورگر سپنج
+              {tr('مرورگر سپنج', 'Sepanj Browser')}
             </span>
           )}
           <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={onToggleCollapse}
-              aria-label={isCollapsed ? 'باز کردن سایدبار' : 'جمع کردن سایدبار'}
-              title={isCollapsed ? 'باز کردن سایدبار' : 'جمع کردن سایدبار'}
+              aria-label={isCollapsed ? tr('باز کردن سایدبار', 'Expand sidebar') : tr('جمع کردن سایدبار', 'Collapse sidebar')}
+              title={isCollapsed ? tr('باز کردن سایدبار', 'Expand sidebar') : tr('جمع کردن سایدبار', 'Collapse sidebar')}
               className="hidden md:flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:scale-105 transition-all duration-200"
             >
               {isCollapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
@@ -170,7 +200,7 @@ export function Sidebar({
               <button
                 type="button"
                 onClick={onCloseMobile}
-                aria-label="بستن منوی تب‌ها"
+                aria-label={tr('بستن منوی تب‌ها', 'Close tabs menu')}
                 className="flex md:hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-200/70 dark:hover:bg-slate-800"
               >
                 <X className="h-4 w-4" />
@@ -184,7 +214,7 @@ export function Sidebar({
           <div className="px-2.5 pb-2">
             {!isCollapsed && (
               <div className="px-1.5 pb-1.5 text-[11px] font-medium text-slate-400 dark:text-slate-500">
-                سنجاق‌شده
+                {tr('سنجاق‌شده', 'Pinned')}
               </div>
             )}
             <div className={`grid gap-1.5 ${isCollapsed ? 'grid-cols-1' : 'grid-cols-3'}`}>
@@ -208,7 +238,7 @@ export function Sidebar({
                       })
                     }
                     onMouseLeave={() => setHoveredTab(null)}
-                    aria-label={`تب سنجاق‌شده ${tab.title}`}
+                    aria-label={tr(`تب سنجاق‌شده ${tab.title}`, `Pinned tab ${tab.title}`)}
                     title={tab.title}
                     className={`relative flex h-10 items-center justify-center rounded-xl border transition-all duration-200 hover:scale-105 ${
                       isActive
@@ -236,19 +266,19 @@ export function Sidebar({
               onNewTab();
               onCloseMobile?.();
             }}
-            aria-label="تب جدید"
+            aria-label={tr('تب جدید', 'New tab')}
             className={`flex w-full items-center gap-2 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white/80 dark:bg-[#1A1E28] hover:bg-white dark:hover:bg-[#222736] hover:scale-[1.02] hover:shadow-xs text-slate-700 dark:text-slate-200 transition-all duration-200 text-xs font-medium ${
               isCollapsed ? 'justify-center h-9 px-0' : 'px-3 py-2'
             }`}
           >
             <Plus className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
-            {!isCollapsed && <span className="whitespace-nowrap">تب جدید</span>}
+            {!isCollapsed && <span className="whitespace-nowrap">{tr('تب جدید', 'New Tab')}</span>}
           </button>
         </div>
 
         {/* Regular Tabs Vertical List */}
         <nav
-          aria-label="فهرست تب‌های باز"
+          aria-label={tr('فهرست تب‌های باز', 'Open tabs list')}
           onScroll={() => setHoveredTab(null)}
           className="flex-1 overflow-y-auto px-2.5 py-1 space-y-1"
         >
@@ -283,10 +313,10 @@ export function Sidebar({
                     onSelectTab(tab.id);
                     onCloseMobile?.();
                   }}
-                  className={`flex min-w-0 flex-1 items-center gap-2 text-right focus:outline-none ${
+                  className={`flex min-w-0 flex-1 items-center gap-2 ${isEn ? 'text-left' : 'text-right'} focus:outline-none ${
                     isCollapsed ? 'justify-center' : ''
                   }`}
-                  aria-label={`انتخاب تب ${tab.title}`}
+                  aria-label={tr(`انتخاب تب ${tab.title}`, `Select tab ${tab.title}`)}
                 >
                   <Icon
                     className={`h-4 w-4 shrink-0 ${
@@ -301,7 +331,7 @@ export function Sidebar({
                   {!isCollapsed && tab.sleeping && (
                     <BedDouble
                       className="h-3.5 w-3.5 shrink-0 text-slate-400"
-                      aria-label="در حالت خواب"
+                      aria-label={tr('در حالت خواب', 'Sleeping')}
                     />
                   )}
                 </button>
@@ -311,8 +341,12 @@ export function Sidebar({
                     <button
                       type="button"
                       onClick={() => onToggleMute(tab.id)}
-                      aria-label={tab.muted ? `وصل صدای ${tab.title}` : `قطع صدای ${tab.title}`}
-                      title={tab.muted ? 'وصل صدا' : 'قطع صدا'}
+                      aria-label={
+                        tab.muted
+                          ? tr(`وصل صدای ${tab.title}`, `Unmute ${tab.title}`)
+                          : tr(`قطع صدای ${tab.title}`, `Mute ${tab.title}`)
+                      }
+                      title={tab.muted ? tr('وصل صدا', 'Unmute') : tr('قطع صدا', 'Mute')}
                       className={`p-1 rounded-md transition-colors ${
                         tab.muted
                           ? 'text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40'
@@ -325,8 +359,8 @@ export function Sidebar({
                     <button
                       type="button"
                       onClick={() => onCloseTab(tab.id)}
-                      aria-label={`بستن تب ${tab.title}`}
-                      title="بستن تب"
+                      aria-label={tr(`بستن تب ${tab.title}`, `Close tab ${tab.title}`)}
+                      title={tr('بستن تب', 'Close tab')}
                       className="md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 p-1 rounded-md text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition-colors"
                     >
                       <X className="h-3.5 w-3.5" />
@@ -348,7 +382,7 @@ export function Sidebar({
             {sidebarWidgets
               .filter((widgetId) => isWidgetVisibleInBossMode(widgetId, bossModeActive))
               .map((widgetId) => {
-              const meta = TOOLBAR_WIDGET_MAP[widgetId];
+              const meta = getLocalizedWidgetMeta(widgetId, language) || TOOLBAR_WIDGET_MAP[widgetId];
               if (!meta) return null;
               const Icon = getToolbarWidgetIcon(widgetId);
               const active = isWidgetActive(widgetId);
@@ -401,8 +435,8 @@ export function Sidebar({
                 onCloseMobile?.();
                 onOpenSettings();
               }}
-              aria-label="تنظیمات مرورگر"
-              title="تنظیمات مرورگر و چیدمان نوارها"
+              aria-label={tr('تنظیمات مرورگر', 'Browser settings')}
+              title={tr('تنظیمات مرورگر و چیدمان نوارها', 'Browser settings & toolbar layout')}
               className="flex h-9 items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:scale-105 transition-all duration-200"
             >
               <Settings className="h-4 w-4" />
@@ -417,17 +451,23 @@ export function Sidebar({
             style={{
               top: Math.max(12, Math.min(hoveredTab.top, window.innerHeight - 185)),
             }}
-            className={`animate-pop-in hidden md:block pointer-events-none fixed z-40 w-64 rounded-2xl bg-white dark:bg-[#181B22] border border-slate-200 dark:border-slate-700 shadow-lg p-3 text-right ${
+            className={`animate-pop-in hidden md:block pointer-events-none fixed z-40 w-64 rounded-2xl bg-white dark:bg-[#181B22] border border-slate-200 dark:border-slate-700 shadow-lg p-3 ${isEn ? 'text-left' : 'text-right'} ${
               isCollapsed ? 'left-[70px]' : 'left-[266px]'
             }`}
           >
             <div className="mb-2.5 h-24 w-full overflow-hidden rounded-xl bg-gradient-to-br from-slate-100 to-slate-200/70 dark:from-[#1E2330] dark:to-[#13161D] border border-slate-200/70 dark:border-slate-800 p-2.5 flex flex-col justify-between">
               <div className="flex items-center justify-between text-[10px] text-slate-400">
-                <span>پیش‌نمایش زنده</span>
-                <span>{hoveredTab.tab.sleeping ? 'حالت خواب' : hoveredTab.tab.muted ? 'بی‌صدا' : 'فعال'}</span>
+                <span>{tr('پیش‌نمایش زنده', 'Live preview')}</span>
+                <span>
+                  {hoveredTab.tab.sleeping
+                    ? tr('حالت خواب', 'Sleeping')
+                    : hoveredTab.tab.muted
+                      ? tr('بی‌صدا', 'Muted')
+                      : tr('فعال', 'Active')}
+                </span>
               </div>
               <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300 line-clamp-3">
-                {getPreviewSummary(hoveredTab.tab)}
+                {getPreviewSummary(hoveredTab.tab, tr)}
               </p>
             </div>
             <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
@@ -444,7 +484,7 @@ export function Sidebar({
           <div
             role="menu"
             style={{ top: contextMenu.y, left: contextMenu.x }}
-            className="animate-pop-in fixed z-50 w-52 rounded-xl bg-white dark:bg-[#181B22] border border-slate-200 dark:border-slate-700 shadow-xl p-1.5 text-right text-xs"
+            className={`animate-pop-in fixed z-50 w-52 rounded-xl bg-white dark:bg-[#181B22] border border-slate-200 dark:border-slate-700 shadow-xl p-1.5 ${isEn ? 'text-left' : 'text-right'} text-xs`}
           >
             <button
               type="button"
@@ -456,7 +496,11 @@ export function Sidebar({
               className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               {contextMenu.tab.pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
-              <span>{contextMenu.tab.pinned ? 'برداشتن سنجاق' : 'سنجاق کردن تب'}</span>
+              <span>
+                {contextMenu.tab.pinned
+                  ? tr('برداشتن سنجاق', 'Unpin tab')
+                  : tr('سنجاق کردن تب', 'Pin tab')}
+              </span>
             </button>
 
             <button
@@ -469,7 +513,11 @@ export function Sidebar({
               className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               {contextMenu.tab.muted ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
-              <span>{contextMenu.tab.muted ? 'وصل صدای تب' : 'قطع صدای تب'}</span>
+              <span>
+                {contextMenu.tab.muted
+                  ? tr('وصل صدای تب', 'Unmute tab')
+                  : tr('قطع صدای تب', 'Mute tab')}
+              </span>
             </button>
 
             <button
@@ -482,7 +530,11 @@ export function Sidebar({
               className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               <Moon className="h-3.5 w-3.5" />
-              <span>{contextMenu.tab.sleeping ? 'بیدار کردن تب' : 'خواباندن تب (آزادسازی رم)'}</span>
+              <span>
+                {contextMenu.tab.sleeping
+                  ? tr('بیدار کردن تب', 'Wake tab')
+                  : tr('خواباندن تب (آزادسازی رم)', 'Sleep tab (Free RAM)')}
+              </span>
             </button>
 
             <button
@@ -496,7 +548,7 @@ export function Sidebar({
               className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               <Columns2 className="h-3.5 w-3.5" />
-              <span>نمایش در تقسیم صفحه</span>
+              <span>{tr('نمایش در تقسیم صفحه', 'Open in Split View')}</span>
             </button>
 
             <button
@@ -509,7 +561,7 @@ export function Sidebar({
               className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               <Copy className="h-3.5 w-3.5" />
-              <span>تکثیر تب</span>
+              <span>{tr('تکثیر تب', 'Duplicate tab')}</span>
             </button>
 
             <div className="my-1 border-t border-slate-200 dark:border-slate-800" />
@@ -524,7 +576,7 @@ export function Sidebar({
               className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
             >
               <X className="h-3.5 w-3.5" />
-              <span>بستن تب</span>
+              <span>{tr('بستن تب', 'Close tab')}</span>
             </button>
           </div>
         )}

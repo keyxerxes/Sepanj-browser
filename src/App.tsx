@@ -41,6 +41,7 @@ import {
   Play,
   Wand2,
   Aperture,
+  Globe,
 } from 'lucide-react';
 import type {
   BrowserPersistedState,
@@ -71,6 +72,7 @@ import type {
   PerformanceSettings,
   BossModeSettings,
   ReplaySegmentItem,
+  BrowserLanguage,
 } from './types/browser';
 import {
   SPOOF_PRESETS,
@@ -84,10 +86,14 @@ import {
 } from './utils/browserEngine';
 import {
   DEFAULT_TOOLBAR_LAYOUT,
-  TOOLBAR_WIDGET_MAP,
   sanitizeToolbarLayout,
 } from './utils/toolbarWidgets';
-import { CAMERA_POLICY_META } from './utils/mediaProcessor';
+import { LanguageProvider, localizePair } from './i18n';
+import {
+  getLocalizedCameraPolicyMeta,
+  getLocalizedWidgetMeta,
+  MIC_INTENSITY_EN,
+} from './i18n/dictionaries/catalog';
 import { WelcomeSplash } from './components/WelcomeSplash';
 import { Sidebar } from './components/Sidebar';
 import { UtilityDrawer } from './components/UtilityDrawer';
@@ -228,7 +234,9 @@ interface ElectronBridgeApi {
     article?: CleanArticleData;
     slides?: CapturedSlideItem[];
     footerOptions?: PdfFooterOptions;
+    lang?: BrowserLanguage;
   }) => Promise<{ ok?: boolean; canceled?: boolean; filePath?: string; error?: string }>;
+  setLanguage?: (lang: BrowserLanguage) => Promise<unknown>;
   downloadAssetUrl?: (url: string) => Promise<{ ok?: boolean }>;
   onZapperExited?: (cb: (payload: { tabId?: string }) => void) => () => void;
 
@@ -381,6 +389,13 @@ const NETWORK_STUTTER_LABELS: Record<NetworkStutterMode, string> = {
   offline: 'آفلاین ساختگی',
 };
 
+const NETWORK_STUTTER_LABELS_EN: Record<NetworkStutterMode, string> = {
+  off: 'Normal',
+  'slow-2g': 'Slow (2G)',
+  unstable: 'Unstable',
+  offline: 'Simulated Offline',
+};
+
 const MIC_INTENSITY_LABELS: Record<MicDegradeIntensity, string> = {
   low: 'کم',
   medium: 'متوسط',
@@ -394,10 +409,27 @@ function nextMicIntensity(current: MicDegradeIntensity): MicDegradeIntensity {
 }
 
 function buildInitialState(): BrowserPersistedState {
-  const defaultTab = createNewTab('sepanj://newtab', 'تب جدید', false);
+  let savedLang: BrowserLanguage = 'fa';
+  try {
+    const rawCheck = localStorage.getItem(STORAGE_KEY);
+    if (rawCheck) {
+      const parsedCheck = JSON.parse(rawCheck) as Partial<BrowserPersistedState>;
+      if (parsedCheck.language === 'en' || parsedCheck.language === 'fa') {
+        savedLang = parsedCheck.language;
+      }
+    }
+  } catch {
+    // ignore storage read error
+  }
+  const defaultTab = createNewTab(
+    'sepanj://newtab',
+    localizePair('تب جدید', 'New Tab', savedLang),
+    false
+  );
 
   // Clean everyday browser defaults with zero demo tabs or fake stub extensions
   const fallback: BrowserPersistedState = {
+    language: savedLang,
     theme: 'light',
     forceDark: false,
     wallpaperId: 'persian-dawn',
@@ -474,6 +506,7 @@ function buildInitialState(): BrowserPersistedState {
     return {
       ...fallback,
       ...parsed,
+      language: parsed.language === 'en' ? 'en' : 'fa',
       privacy: { ...fallback.privacy, ...(parsed.privacy || {}) },
       performance: sanitizePerformanceSettings(parsed.performance),
       bossMode: sanitizeBossModeSettings(parsed.bossMode),
@@ -492,6 +525,13 @@ function buildInitialState(): BrowserPersistedState {
 
 export default function App() {
   const [state, setState] = useState<BrowserPersistedState>(buildInitialState);
+  const language: BrowserLanguage = state.language === 'en' ? 'en' : 'fa';
+  const isEn = language === 'en';
+  const dir: 'rtl' | 'ltr' = isEn ? 'ltr' : 'rtl';
+  const locale: 'fa-IR' | 'en-US' = isEn ? 'en-US' : 'fa-IR';
+  const tr = useCallback((fa: string, en: string) => (isEn ? en : fa), [isEn]);
+  const languageRef = useRef<BrowserLanguage>(language);
+  languageRef.current = language;
   const [showWelcome, setShowWelcome] = useState<boolean>(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get('autostart') !== '1';
@@ -514,7 +554,7 @@ export default function App() {
   const [passwordPrompt, setPasswordPrompt] = useState<PasswordPromptRequest | null>(null);
   const [updateState, setUpdateState] = useState<AppUpdateState>({
     status: 'idle',
-    currentVersion: '1.0.0',
+    currentVersion: '1.1.0',
     latestVersion: null,
     releaseNotes: '',
     isPortable: false,
@@ -932,7 +972,13 @@ export default function App() {
     });
 
     const unsubExternalOpen = bridge.onExternalOpen?.((url) => {
-      const fresh = createNewTab(url, url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0] || 'تب جدید', false);
+      const langNow = languageRef.current;
+      const fresh = createNewTab(
+        url,
+        url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0] ||
+          localizePair('تب جدید', 'New Tab', langNow),
+        false
+      );
       setState((prev) => ({
         ...prev,
         tabs: [...prev.tabs, fresh],
@@ -953,7 +999,7 @@ export default function App() {
       const kind = mapElectronPermissionToKind(payload.permission, payload.mediaTypes);
       setPermissionRequest({
         id: payload.requestId,
-        origin: payload.origin || 'وب‌سایت خارجی',
+        origin: payload.origin || localizePair('وب‌سایت خارجی', 'External website', languageRef.current),
         kind,
         rawPermission: payload.permission,
         mediaTypes: payload.mediaTypes,
@@ -1121,7 +1167,8 @@ export default function App() {
       if (data.type !== 'sepanj:credentials-captured') return;
       const cred = data.payload && typeof data.payload === 'object' ? data.payload : data;
       const origin = (cred.origin || '').trim() || getSiteOriginKey(activeTab?.url || '');
-      const username = (cred.username || '').trim() || 'حساب کاربری';
+      const username =
+        (cred.username || '').trim() || localizePair('حساب کاربری', 'Account', languageRef.current);
       const password = cred.password || '';
       if (!origin || !password) return;
       if (state.neverSavePasswordOrigins.includes(origin)) return;
@@ -1211,7 +1258,11 @@ export default function App() {
   }, [isElectron]);
 
   const handleNewTab = useCallback(() => {
-    const fresh = createNewTab('sepanj://newtab', 'تب جدید', false);
+    const fresh = createNewTab(
+      'sepanj://newtab',
+      localizePair('تب جدید', 'New Tab', languageRef.current),
+      false
+    );
     setState((prev) => ({
       ...prev,
       tabs: [...prev.tabs, fresh],
@@ -1239,7 +1290,11 @@ export default function App() {
     setState((prev) => {
       const remaining = prev.tabs.filter((t) => t.id !== id);
       if (remaining.length === 0) {
-        const fallback = createNewTab('sepanj://newtab', 'تب جدید', false);
+        const fallback = createNewTab(
+          'sepanj://newtab',
+          localizePair('تب جدید', 'New Tab', languageRef.current),
+          false
+        );
         return {
           ...prev,
           tabs: [fallback],
@@ -1365,6 +1420,7 @@ export default function App() {
         if (t.id !== tabId) return t;
         const resolved = resolveNavigationInput(t.url, prev.privacy, {
           useGoogleSearch: Boolean(bridge?.isElectron),
+          lang: languageRef.current,
         });
         return { ...t, title: resolved.displayTitle, sleeping: false };
       }),
@@ -1375,6 +1431,7 @@ export default function App() {
     const bridge = getElectronBridge();
     const resolved = resolveNavigationInput(rawInput, state.privacy, {
       useGoogleSearch: Boolean(bridge?.isElectron),
+      lang: language,
     });
     const isBlocked =
       resolved.status === 'blocked-protocol' || resolved.status === 'blocked-domain';
@@ -1432,6 +1489,7 @@ export default function App() {
     const targetUrl = activeTab.history[prevIdx];
     const resolved = resolveNavigationInput(targetUrl, state.privacy, {
       useGoogleSearch: Boolean(bridge?.isElectron),
+      lang: language,
     });
     if (bridge?.isElectron) {
       bridge.navigateTab?.(activeTab.id, targetUrl).catch(() => {});
@@ -1458,6 +1516,7 @@ export default function App() {
     const targetUrl = activeTab.history[nextIdx];
     const resolved = resolveNavigationInput(targetUrl, state.privacy, {
       useGoogleSearch: Boolean(bridge?.isElectron),
+      lang: language,
     });
     if (bridge?.isElectron) {
       bridge.navigateTab?.(activeTab.id, targetUrl).catch(() => {});
@@ -1481,7 +1540,7 @@ export default function App() {
     if (candidate) {
       setState((prev) => ({ ...prev, splitTabId: candidate.id }));
     } else {
-      const secondary = createNewTab('sepanj://newtab', 'تب جدید', false);
+      const secondary = createNewTab('sepanj://newtab', tr('تب جدید', 'New Tab'), false);
       setState((prev) => ({
         ...prev,
         tabs: [...prev.tabs, secondary],
@@ -1536,23 +1595,33 @@ export default function App() {
           ctx.lineWidth = 2;
           ctx.strokeRect(48, 48, canvas.width - 96, canvas.height - 96);
           ctx.fillStyle = state.theme === 'dark' ? '#F8FAFC' : '#0F172A';
-          ctx.font = '600 28px Vazirmatn, sans-serif';
-          ctx.textAlign = 'right';
-          ctx.fillText(`مرورگر سپنج — ${activeTab.title}`, canvas.width - 88, 128);
+          ctx.font = isEn ? '600 28px Inter, system-ui, sans-serif' : '600 28px Vazirmatn, sans-serif';
+          ctx.textAlign = isEn ? 'left' : 'right';
+          ctx.fillText(
+            isEn ? `Sepanj Browser — ${activeTab.title}` : `مرورگر سپنج — ${activeTab.title}`,
+            isEn ? 88 : canvas.width - 88,
+            128
+          );
           ctx.fillStyle = '#6366F1';
           ctx.font = '400 18px monospace';
           ctx.textAlign = 'left';
           ctx.fillText(activeTab.url, 88, 178);
           ctx.fillStyle = state.theme === 'dark' ? '#94A3B8' : '#475569';
-          ctx.font = '400 16px Vazirmatn, sans-serif';
-          ctx.textAlign = 'right';
+          ctx.font = isEn ? '400 16px Inter, system-ui, sans-serif' : '400 16px Vazirmatn, sans-serif';
+          ctx.textAlign = isEn ? 'left' : 'right';
           ctx.fillText(
-            `زمان ثبت: ${new Date().toLocaleString('fa-IR')}`,
-            canvas.width - 88,
+            isEn
+              ? `Captured: ${new Date().toLocaleString('en-US')}`
+              : `زمان ثبت: ${new Date().toLocaleString('fa-IR')}`,
+            isEn ? 88 : canvas.width - 88,
             canvas.height - 88
           );
-          ctx.textAlign = 'left';
-          ctx.fillText('طراحی و توسعه توسط KeyXerxes', 88, canvas.height - 88);
+          ctx.textAlign = isEn ? 'right' : 'left';
+          ctx.fillText(
+            isEn ? 'Designed & built by KeyXerxes' : 'طراحی و توسعه توسط KeyXerxes',
+            isEn ? canvas.width - 88 : 88,
+            canvas.height - 88
+          );
           dataUrl = canvas.toDataURL('image/png');
         }
       }
@@ -1565,9 +1634,16 @@ export default function App() {
         link.click();
         link.remove();
       }
-      setScreenshotBanner('اسکرین‌شات مستقیم از صفحه ثبت و ذخیره شد (PNG · بدون نیاز به مجوز سایت).');
+      setScreenshotBanner(
+        tr(
+          'اسکرین‌شات مستقیم از صفحه ثبت و ذخیره شد (PNG · بدون نیاز به مجوز سایت).',
+          'Direct page screenshot saved (PNG · no site permission required).'
+        )
+      );
     } catch {
-      setScreenshotBanner('ثبت اسکرین‌شات با خطا مواجه شد.');
+      setScreenshotBanner(
+        tr('ثبت اسکرین‌شات با خطا مواجه شد.', 'Failed to capture screenshot.')
+      );
     }
     window.setTimeout(() => setScreenshotBanner(null), 2600);
   };
@@ -1602,14 +1678,19 @@ export default function App() {
         link.click();
         link.remove();
         window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-        setScreenshotBanner('ویدیو ضبط صفحه با موفقیت ذخیره شد (WebM · بدون نیاز به مجوز سایت).');
+        setScreenshotBanner(
+          tr(
+            'ویدیو ضبط صفحه با موفقیت ذخیره شد (WebM · بدون نیاز به مجوز سایت).',
+            'Screen recording saved successfully (WebM · no site permission required).'
+          )
+        );
         window.setTimeout(() => setScreenshotBanner(null), 3200);
       },
       onCancel: () => {
         recorderRef.current = null;
         setRecordingStatus('idle');
         setRecordingSeconds(0);
-        setScreenshotBanner('ضبط صفحه لغو شد.');
+        setScreenshotBanner(tr('ضبط صفحه لغو شد.', 'Screen recording canceled.'));
         window.setTimeout(() => setScreenshotBanner(null), 2200);
       },
       onError: (msg) => {
@@ -1846,7 +1927,10 @@ export default function App() {
     if (bridge?.isElectron && bridge.openExtensionPopup) {
       const res = await bridge.openExtensionPopup(ext.id).catch(() => ({
         ok: false,
-        error: 'خطا در ارتباط با موتور افزونه‌های دسکتاپ.',
+        error: tr(
+          'خطا در ارتباط با موتور افزونه‌های دسکتاپ.',
+          'Failed to communicate with the desktop extension engine.'
+        ),
       }));
       if (res?.ok) {
         setActiveExtensionPopup(null);
@@ -1926,7 +2010,7 @@ export default function App() {
     if (!activeTab) return;
     navigator.clipboard?.writeText(activeTab.url).catch(() => {});
     setCopiedPageUrl(true);
-    showQuickNotice('آدرس صفحه در حافظه کپی شد.');
+    showQuickNotice(tr('آدرس صفحه در حافظه کپی شد.', 'Page URL copied to clipboard.'));
     window.setTimeout(() => setCopiedPageUrl(false), 1600);
   };
 
@@ -1941,7 +2025,9 @@ export default function App() {
   const handleQuickClearCache = () => {
     setState((p) => ({ ...p, history: [], blockedHitCount: 0 }));
     getElectronBridge()?.clearBrowsingData?.({ cache: true, cookies: false }).catch(() => {});
-    showQuickNotice('تاریخچه و کش مرورگر با موفقیت پاک‌سازی شد.');
+    showQuickNotice(
+      tr('تاریخچه و کش مرورگر با موفقیت پاک‌سازی شد.', 'Browser history and cache cleared.')
+    );
   };
 
   const getTabTools = useCallback(
@@ -1986,9 +2072,13 @@ export default function App() {
       const res = await bridge.forceTabPip(activeTab.id).catch(() => null);
       if (res?.ok) {
         setPowerToolsOpen(false);
-        showQuickNotice('ویدیوی صفحه به پنجره شناور (PiP) منتقل شد.');
+        showQuickNotice(
+          tr('ویدیوی صفحه به پنجره شناور (PiP) منتقل شد.', 'Video moved to Picture-in-Picture (PiP).')
+        );
       } else {
-        showQuickNotice(res?.error || 'ویدیویی برای پنجره شناور در این تب پیدا نشد.');
+        showQuickNotice(
+          res?.error || tr('ویدیویی برای پنجره شناور در این تب پیدا نشد.', 'No video found for PiP in this tab.')
+        );
       }
       return;
     }
@@ -2006,7 +2096,9 @@ export default function App() {
         const ok = await win.__sepanjTools.forcePip();
         if (ok) {
           setPowerToolsOpen(false);
-          showQuickNotice('ویدیوی صفحه به پنجره شناور (PiP) منتقل شد.');
+          showQuickNotice(
+            tr('ویدیوی صفحه به پنجره شناور (PiP) منتقل شد.', 'Video moved to Picture-in-Picture (PiP).')
+          );
           return;
         }
       }
@@ -2018,13 +2110,17 @@ export default function App() {
         target.disablePictureInPicture = false;
         await target.requestPictureInPicture();
         setPowerToolsOpen(false);
-        showQuickNotice('ویدیوی صفحه به پنجره شناور (PiP) منتقل شد.');
+        showQuickNotice(
+          tr('ویدیوی صفحه به پنجره شناور (PiP) منتقل شد.', 'Video moved to Picture-in-Picture (PiP).')
+        );
         return;
       }
     } catch {
       // ignore PiP errors
     }
-    showQuickNotice('ویدیوی فعالی برای پنجره شناور در این صفحه پیدا نشد.');
+    showQuickNotice(
+      tr('ویدیوی فعالی برای پنجره شناور در این صفحه پیدا نشد.', 'No active video found for PiP on this page.')
+    );
   };
 
   const extractAssetsFromRoot = (
@@ -2056,7 +2152,7 @@ export default function App() {
         id: `img-${idx}`,
         kind: 'image',
         url: src,
-        label: img.alt?.trim() || src.split('/').pop()?.split('?')[0] || 'تصویر',
+        label: img.alt?.trim() || src.split('/').pop()?.split('?')[0] || tr('تصویر', 'Image'),
         meta: w && h ? `${w}×${h}` : '',
       });
     });
@@ -2072,7 +2168,9 @@ export default function App() {
         id: `media-${idx}`,
         kind: 'media',
         url: src,
-        label: src.split('/').pop()?.split('?')[0] || (tag === 'audio' ? 'فایل صوتی' : 'ویدیو'),
+        label:
+          src.split('/').pop()?.split('?')[0] ||
+          (tag === 'audio' ? tr('فایل صوتی', 'Audio file') : tr('ویدیو', 'Video')),
         meta: tag.toUpperCase(),
       });
     });
@@ -2156,13 +2254,13 @@ export default function App() {
       rawUrl.startsWith('blob:') ||
       /^data:(image|audio|video|application\/pdf)\//i.test(rawUrl);
     if (!isAllowedProtocol) {
-      showQuickNotice('آدرس این فایل برای دانلود مجاز نیست.');
+      showQuickNotice(tr('آدرس این فایل برای دانلود مجاز نیست.', 'This file URL is not allowed for download.'));
       return;
     }
     const bridge = getElectronBridge();
     if (bridge?.isElectron && bridge.downloadAssetUrl) {
       bridge.downloadAssetUrl(rawUrl).catch(() => {});
-      showQuickNotice('دانلود فایل به لیست دانلودهای مرورگر اضافه شد.');
+      showQuickNotice(tr('دانلود فایل به لیست دانلودهای مرورگر اضافه شد.', 'File download added to the downloads list.'));
       return;
     }
     const link = document.createElement('a');
@@ -2234,16 +2332,17 @@ export default function App() {
           title: readerArticle.title,
           article: readerArticle,
           footerOptions: pdfFooterOptions,
+          lang: language,
         });
         if (res?.ok) {
-          showQuickNotice('فایل PDF تمیز با موفقیت ذخیره شد.');
+          showQuickNotice(tr('فایل PDF تمیز با موفقیت ذخیره شد.', 'Clean PDF saved successfully.'));
         } else if (!res?.canceled) {
-          showQuickNotice(res?.error || 'ذخیره PDF با خطا مواجه شد.');
+          showQuickNotice(res?.error || tr('ذخیره PDF با خطا مواجه شد.', 'Failed to save PDF.'));
         }
       } else {
-        const ok = printCleanArticleInBrowser(readerArticle, pdfFooterOptions);
+        const ok = printCleanArticleInBrowser(readerArticle, pdfFooterOptions, language);
         if (ok) {
-          showQuickNotice('پنجره چاپ / ذخیره به صورت PDF باز شد.');
+          showQuickNotice(tr('پنجره چاپ / ذخیره به صورت PDF باز شد.', 'Print / Save as PDF window opened.'));
         }
       }
     } finally {
@@ -2310,7 +2409,13 @@ export default function App() {
         };
         setSnappedSlides((prev) => [...prev, item].slice(-200));
         if (forceSave) {
-          showQuickNotice(`اسلاید شماره ${item.index} ذخیره شد.`);
+          showQuickNotice(
+            localizePair(
+              `اسلاید شماره ${item.index} ذخیره شد.`,
+              `Slide #${item.index} captured.`,
+              languageRef.current
+            )
+          );
         }
       }
     },
@@ -2371,7 +2476,12 @@ export default function App() {
     lastSlideSigRef.current = null;
     setSlideSnapperStatus('watching');
     setSlideSnapperOpen(false);
-    showQuickNotice('شکارچی خودکار اسلاید فعال شد؛ هر بار اسلاید عوض شود عکس ذخیره می‌شود.');
+    showQuickNotice(
+      tr(
+        'شکارچی خودکار اسلاید فعال شد؛ هر بار اسلاید عوض شود عکس ذخیره می‌شود.',
+        'Auto Slide-Snapper enabled; a snapshot will be saved whenever the slide changes.'
+      )
+    );
   };
 
   const handleDownloadSingleSlide = (slide: CapturedSlideItem) => {
@@ -2389,7 +2499,9 @@ export default function App() {
     const watchedTab = slideSnapperTabId
       ? state.tabs.find((t) => t.id === slideSnapperTabId)
       : activeTab;
-    const title = watchedTab?.title ? `اسلایدهای ${watchedTab.title}` : 'آلبوم اسلایدهای کلاس';
+    const title = watchedTab?.title
+      ? tr(`اسلایدهای ${watchedTab.title}`, `${watchedTab.title} Slides`)
+      : tr('آلبوم اسلایدهای کلاس', 'Class Slides Album');
     setExportingPdf(true);
     try {
       if (bridge?.isElectron && bridge.exportCleanPdf) {
@@ -2398,16 +2510,26 @@ export default function App() {
           title,
           slides: snappedSlides,
           footerOptions: pdfFooterOptions,
+          lang: language,
         });
         if (res?.ok) {
-          showQuickNotice(`آلبوم PDF با ${snappedSlides.length} اسلاید ذخیره شد.`);
+          showQuickNotice(
+            tr(
+              `آلبوم PDF با ${snappedSlides.length} اسلاید ذخیره شد.`,
+              `PDF album saved with ${snappedSlides.length} slides.`
+            )
+          );
         } else if (!res?.canceled) {
-          showQuickNotice(res?.error || 'ساخت فایل PDF اسلایدها ناموفق بود.');
+          showQuickNotice(
+            res?.error || tr('ساخت فایل PDF اسلایدها ناموفق بود.', 'Failed to create slides PDF.')
+          );
         }
       } else {
-        const ok = printSlidesInBrowser(title, snappedSlides, pdfFooterOptions);
+        const ok = printSlidesInBrowser(title, snappedSlides, pdfFooterOptions, language);
         if (ok) {
-          showQuickNotice('پنجره ذخیره آلبوم PDF اسلایدها باز شد.');
+          showQuickNotice(
+            tr('پنجره ذخیره آلبوم PDF اسلایدها باز شد.', 'Slides PDF export window opened.')
+          );
         }
       }
     } finally {
@@ -2420,8 +2542,14 @@ export default function App() {
     setState((p) => ({ ...p, cameraPolicy: nextPolicy }));
     showQuickNotice(
       nextPolicy === 'freeze'
-        ? 'وبکم روی فریم فعلی به‌صورت طبیعی فریز شد.'
-        : 'تصویر وبکم به حالت زنده و عادی برگشت.'
+        ? tr(
+            'وبکم روی فریم فعلی به‌صورت طبیعی فریز شد.',
+            'Webcam naturally frozen on the current frame.'
+          )
+        : tr(
+            'تصویر وبکم به حالت زنده و عادی برگشت.',
+            'Webcam returned to live feed.'
+          )
     );
   };
 
@@ -2501,7 +2629,7 @@ export default function App() {
       const needTempSafe =
         state.bossMode.switchToSafeTab &&
         (!currentTab || currentTab.url !== 'sepanj://newtab');
-      const safeTab = needTempSafe ? createNewTab('sepanj://newtab', 'تب جدید', false) : null;
+      const safeTab = needTempSafe ? createNewTab('sepanj://newtab', tr('تب جدید', 'New Tab'), false) : null;
       const shouldMute = Boolean(
         state.bossMode.muteActiveAudio && currentTab && !currentTab.muted
       );
@@ -2570,7 +2698,8 @@ export default function App() {
     const restoredActiveId = prevExistsInCur
       ? snap!.prevActiveTabId
       : cleanedPreview[0]?.id || null;
-    const fallbackNewTab = cleanedPreview.length === 0 ? createNewTab('sepanj://newtab', 'تب جدید', false) : null;
+    const fallbackNewTab =
+      cleanedPreview.length === 0 ? createNewTab('sepanj://newtab', tr('تب جدید', 'New Tab'), false) : null;
 
     setState((prev) => {
       const cleanedTabs = prev.tabs
@@ -2583,7 +2712,7 @@ export default function App() {
       const safeList =
         cleanedTabs.length > 0
           ? cleanedTabs
-          : [fallbackNewTab || createNewTab('sepanj://newtab', 'تب جدید', false)];
+          : [fallbackNewTab || createNewTab('sepanj://newtab', tr('تب جدید', 'New Tab'), false)];
       const prevExists = Boolean(
         snap?.prevActiveTabId && safeList.some((t) => t.id === snap.prevActiveTabId)
       );
@@ -2721,8 +2850,8 @@ export default function App() {
         handleUpdateTabTools({ unlockCopy: nextUnlock });
         showQuickNotice(
           nextUnlock
-            ? 'آزادسازی کپی، انتخاب متن و راست‌کلیک برای این تب فعال شد.'
-            : 'آزادسازی کپی برای این تب خاموش شد.'
+            ? tr('آزادسازی کپی، انتخاب متن و راست‌کلیک برای این تب فعال شد.', 'Copy, text selection, and right-click unlocked for this tab.')
+            : tr('آزادسازی کپی برای این تب خاموش شد.', 'Copy unlock turned off for this tab.')
         );
         break;
       }
@@ -2741,8 +2870,8 @@ export default function App() {
         handleUpdateTabTools({ timerSpeed: nextSpd });
         showQuickNotice(
           nextSpd === 1
-            ? 'سرعت تایمرهای این تب به حالت عادی برگشت.'
-            : `سرعت تایمرهای این تب روی ${nextSpd}x قرار گرفت.`
+            ? tr('سرعت تایمرهای این تب به حالت عادی برگشت.', 'Tab timer speed returned to normal.')
+            : tr(`سرعت تایمرهای این تب روی ${nextSpd}x قرار گرفت.`, `Tab timer speed set to ${nextSpd}x.`)
         );
         break;
       }
@@ -2756,8 +2885,11 @@ export default function App() {
         handleUpdateTabTools({ networkStutter: nextMode });
         showQuickNotice(
           nextMode === 'off'
-            ? 'اینترنت این تب به سرعت واقعی برگشت.'
-            : `حالت اینترنت ساختگی فقط برای این تب: ${NETWORK_STUTTER_LABELS[nextMode]}`
+            ? tr('اینترنت این تب به سرعت واقعی برگشت.', 'Tab network speed returned to normal.')
+            : tr(
+                `حالت اینترنت ساختگی فقط برای این تب: ${NETWORK_STUTTER_LABELS[nextMode]}`,
+                `Simulated network mode (this tab only): ${NETWORK_STUTTER_LABELS_EN[nextMode]}`
+              )
         );
         break;
       }
@@ -2768,8 +2900,8 @@ export default function App() {
         handleUpdateTabTools({ volumeBoost: nextBoost });
         showQuickNotice(
           nextBoost === 100
-            ? 'تقویت صدای این تب به ۱۰۰٪ (عادی) برگشت.'
-            : `صدای این تب به ${nextBoost}% تقویت شد.`
+            ? tr('تقویت صدای این تب به ۱۰۰٪ (عادی) برگشت.', 'Tab volume boost reset to 100% (normal).')
+            : tr(`صدای این تب به ${nextBoost}% تقویت شد.`, `Tab audio boosted to ${nextBoost}%.`)
         );
         break;
       }
@@ -2778,8 +2910,8 @@ export default function App() {
         handleUpdateTabTools({ voiceClarity: nextClarity });
         showQuickNotice(
           nextClarity
-            ? 'شفاف‌ساز صدای استاد (Voice Clarity) برای این تب فعال شد.'
-            : 'شفاف‌ساز صدای استاد خاموش شد.'
+            ? tr('شفاف‌ساز صدای استاد (Voice Clarity) برای این تب فعال شد.', 'Voice Clarity EQ enabled for this tab.')
+            : tr('شفاف‌ساز صدای استاد خاموش شد.', 'Voice Clarity EQ disabled.')
         );
         break;
       }
@@ -2866,73 +2998,113 @@ export default function App() {
   };
 
   const getWidgetTooltip = (widgetId: ToolbarWidgetId): string => {
-    const meta = TOOLBAR_WIDGET_MAP[widgetId];
+    const meta = getLocalizedWidgetMeta(widgetId, language);
     const tools = getTabTools(activeTab?.id);
+    const camMeta = getLocalizedCameraPolicyMeta(state.cameraPolicy, language);
+    const micLabel = isEn ? MIC_INTENSITY_EN[state.micIntensity] : MIC_INTENSITY_LABELS[state.micIntensity];
     switch (widgetId) {
       case 'camera':
         return isCameraEffectActive
-          ? `افکت دوربین فعال: ${CAMERA_POLICY_META[state.cameraPolicy]?.label}`
-          : 'افکت زنده دوربین (لودینگ / تار / پیکسلی / نویز / فریز طبیعی)';
+          ? tr(`افکت دوربین فعال: ${camMeta?.label}`, `Camera effect active: ${camMeta?.label}`)
+          : tr(
+              'افکت زنده دوربین (لودینگ / تار / پیکسلی / نویز / فریز طبیعی)',
+              'Live camera effects (Loading / Low-res / Pixelated / Noisy / Freeze)'
+            );
       case 'mic':
         return isMicNoisy
-          ? `خش‌خش میکروفون فعال (${MIC_INTENSITY_LABELS[state.micIntensity]})`
-          : 'خش‌خش میکروفون حین تماس';
+          ? tr(`خش‌خش میکروفون فعال (${micLabel})`, `Mic static active (${micLabel})`)
+          : tr('خش‌خش میکروفون حین تماس', 'Microphone static during calls');
       case 'zoom':
-        return `بزرگ‌نمایی صفحه (${Math.round((activeTab?.zoom || 1) * 100)}٪)`;
+        return tr(
+          `بزرگ‌نمایی صفحه (${Math.round((activeTab?.zoom || 1) * 100)}٪)`,
+          `Page zoom (${Math.round((activeTab?.zoom || 1) * 100)}%)`
+        );
       case 'mute-tab':
-        return activeTab?.muted ? 'وصل صدای تب فعال' : 'قطع صدای تب فعال';
+        return activeTab?.muted
+          ? tr('وصل صدای تب فعال', 'Unmute active tab')
+          : tr('قطع صدای تب فعال', 'Mute active tab');
       case 'privacy-shield':
         return state.privacy.adAndTrackerBlocking
-          ? 'مسدودساز تبلیغات و ردیاب‌ها فعال است'
-          : 'فعال‌سازی مسدودساز تبلیغات و ردیاب‌ها';
+          ? tr('مسدودساز تبلیغات و ردیاب‌ها فعال است', 'Ad & tracker blocker is on')
+          : tr('فعال‌سازی مسدودساز تبلیغات و ردیاب‌ها', 'Enable ad & tracker blocker');
       case 'data-saver':
         return state.privacy.dataSaverEnabled
-          ? 'بهینه‌سازی مصرف اینترنت (Data Saver) فعال است'
-          : 'فعال‌سازی بهینه‌سازی مصرف اینترنت (Data Saver)';
+          ? tr('بهینه‌سازی مصرف اینترنت (Data Saver) فعال است', 'Data Saver is on')
+          : tr('فعال‌سازی بهینه‌سازی مصرف اینترنت (Data Saver)', 'Enable Data Saver');
       case 'screen-record':
         return recordingStatus === 'recording'
-          ? `در حال ضبط مستقیم صفحه (${formatRecordingDuration(recordingSeconds)}) — کلیک برای توقف و ذخیره`
+          ? tr(
+              `در حال ضبط مستقیم صفحه (${formatRecordingDuration(recordingSeconds)}) — کلیک برای توقف و ذخیره`,
+              `Recording screen (${formatRecordingDuration(recordingSeconds)}) — click to stop & save`
+            )
           : recordingStatus === 'paused'
-            ? `ضبط صفحه در حالت مکث (${formatRecordingDuration(recordingSeconds)})`
-            : 'ضبط مستقیم صفحه نمایش‌داده‌شده (بدون نیاز به مجوز سایت)';
+            ? tr(
+                `ضبط صفحه در حالت مکث (${formatRecordingDuration(recordingSeconds)})`,
+                `Screen recording paused (${formatRecordingDuration(recordingSeconds)})`
+              )
+            : tr(
+                'ضبط مستقیم صفحه نمایش‌داده‌شده (بدون نیاز به مجوز سایت)',
+                'Direct viewport screen recording (no site permission needed)'
+              );
       case 'unlock-copy':
         return tools.unlockCopy
-          ? 'آزادسازی کپی و راست‌کلیک در این تب فعال است'
-          : 'آزادسازی کپی، انتخاب متن و راست‌کلیک';
+          ? tr('آزادسازی کپی و راست‌کلیک در این تب فعال است', 'Copy & right-click unlock is on for this tab')
+          : tr('آزادسازی کپی، انتخاب متن و راست‌کلیک', 'Unlock copy, selection & right-click');
       case 'element-zapper':
         return tools.zapperActive
-          ? 'حذف‌کننده مزاحم فعال است (روی هر المانی کلیک کنید)'
-          : 'حذف‌کننده مزاحم‌های صفحه (Zapper)';
+          ? tr('حذف‌کننده مزاحم فعال است (روی هر المانی کلیک کنید)', 'Element zapper active (click any element)')
+          : tr('حذف‌کننده مزاحم‌های صفحه (Zapper)', 'Element Zapper (remove overlays)');
       case 'video-booster':
-        return `کنترل سرعت زوری ویدیو (فعلی: ${tools.videoSpeed}x) و پنجره شناور PiP`;
+        return tr(
+          `کنترل سرعت زوری ویدیو (فعلی: ${tools.videoSpeed}x) و پنجره شناور PiP`,
+          `Forced video speed (${tools.videoSpeed}x) & floating PiP`
+        );
       case 'timer-boost':
         return tools.timerSpeed > 1
-          ? `شتاب‌دهنده تایمر فعال است (${tools.timerSpeed}x)`
-          : 'شتاب‌دهنده تایمرهای انتظار سایت (تا 10x)';
+          ? tr(`شتاب‌دهنده تایمر فعال است (${tools.timerSpeed}x)`, `Timer boost active (${tools.timerSpeed}x)`)
+          : tr('شتاب‌دهنده تایمرهای انتظار سایت (تا 10x)', 'Countdown timer accelerator (up to 10x)');
       case 'asset-grabber':
-        return 'استخراج عکس‌ها، PDFها، ویدیو و لینک‌های صفحه';
+        return tr('استخراج عکس‌ها، PDFها، ویدیو و لینک‌های صفحه', 'Extract images, PDFs, media & links');
       case 'network-stutter':
         return tools.networkStutter !== 'off'
-          ? `اینترنت ساختگی این تب: ${NETWORK_STUTTER_LABELS[tools.networkStutter]}`
-          : 'اینترنت کُند ساختگی (فقط روی همین تب)';
+          ? tr(
+              `اینترنت ساختگی این تب: ${NETWORK_STUTTER_LABELS[tools.networkStutter]}`,
+              `Simulated network: ${NETWORK_STUTTER_LABELS_EN[tools.networkStutter]}`
+            )
+          : tr('اینترنت کُند ساختگی (فقط روی همین تب)', 'Simulated slow network (this tab only)');
       case 'volume-boost':
-        return `تقویت صدای همین تب (فعلی: ${tools.volumeBoost || 100}% — کلیک برای تغییر تا ۴۰۰٪)`;
+        return tr(
+          `تقویت صدای همین تب (فعلی: ${tools.volumeBoost || 100}% — کلیک برای تغییر تا ۴۰۰٪)`,
+          `Tab volume boost (${tools.volumeBoost || 100}% — click to cycle up to 400%)`
+        );
       case 'voice-clarity':
         return tools.voiceClarity
-          ? 'شفاف‌ساز صدای استاد (Voice Clarity) فعال است'
-          : 'فعال‌سازی شفاف‌ساز صدای استاد (Voice Clarity EQ)';
+          ? tr('شفاف‌ساز صدای استاد (Voice Clarity) فعال است', 'Voice Clarity EQ is on')
+          : tr('فعال‌سازی شفاف‌ساز صدای استاد (Voice Clarity EQ)', 'Enable Voice Clarity EQ');
       case 'clean-reader':
-        return 'مقاله‌خوان تمیز (حذف تبلیغات) و خروجی PDF';
+        return tr('مقاله‌خوان تمیز (حذف تبلیغات) و خروجی PDF', 'Clean reader (ad-free) & PDF export');
       case 'slide-snapper':
         return slideSnapperStatus !== 'idle'
-          ? `شکارچی خودکار اسلاید (${snappedSlides.length} اسلاید ثبت‌شده)`
-          : 'شکارچی خودکار اسلاید و تخته استاد + خروجی PDF';
+          ? tr(
+              `شکارچی خودکار اسلاید (${snappedSlides.length} اسلاید ثبت‌شده)`,
+              `Auto Slide-Snapper (${snappedSlides.length} captured)`
+            )
+          : tr(
+              'شکارچی خودکار اسلاید و تخته استاد + خروجی PDF',
+              'Auto Slide-Snapper + PDF album export'
+            );
       case 'class-replay':
         return replayTabId
-          ? `بازپخش کلاس فعال است (${Math.round(sumReplayDurationMs(replaySegments) / 1000)} ثانیه در رم)`
-          : 'بازپخش چند لحظه قبل کلاس (تصویر + صدا)';
+          ? tr(
+              `بازپخش کلاس فعال است (${Math.round(sumReplayDurationMs(replaySegments) / 1000)} ثانیه در رم)`,
+              `Class replay active (${Math.round(sumReplayDurationMs(replaySegments) / 1000)}s buffered)`
+            )
+          : tr(
+              'بازپخش چند لحظه قبل کلاس (تصویر + صدا)',
+              'Class instant replay buffer (video + audio)'
+            );
       case 'boss-mode':
-        return 'حالت امن اشتراک‌گذاری صفحه / کلید وحشت (F9)';
+        return tr('حالت امن اشتراک‌گذاری صفحه / کلید وحشت (F9)', 'Screen-share safe mode / Boss key (F9)');
       default:
         return meta?.label || widgetId;
     }
@@ -2953,6 +3125,10 @@ export default function App() {
   );
 
   return (
+    <LanguageProvider
+      language={language}
+      onChangeLanguage={(next) => setState((p) => ({ ...p, language: next }))}
+    >
     <div
       dir="ltr"
       className="flex h-[100dvh] w-screen overflow-hidden bg-[#F5F6F8] dark:bg-[#111318] text-slate-900 dark:text-slate-100"
@@ -3001,7 +3177,12 @@ export default function App() {
             getElectronBridge()?.sleepTab?.(id).catch(() => {});
             if (id === slideSnapperTabId && slideSnapperStatus === 'watching') {
               setSlideSnapperStatus('paused');
-              showQuickNotice('تب تحت نظر به خواب رفت؛ شکارچی اسلاید موقتاً متوقف شد.');
+              showQuickNotice(
+                tr(
+                  'تب تحت نظر به خواب رفت؛ شکارچی اسلاید موقتاً متوقف شد.',
+                  'Watched tab went to sleep; Slide-Snapper paused.'
+                )
+              );
             }
             if (id === replayTabIdRef.current) {
               handleStopReplayBuffering();
@@ -3087,7 +3268,7 @@ export default function App() {
             ? async (input: string) => {
                 const res = await getElectronBridge()?.installExtensionFromWebStore?.(input);
                 if (res?.ok) return { ok: true };
-                return { ok: false, error: res?.error || 'دانلود افزونه ناموفق بود.' };
+                return { ok: false, error: res?.error || tr('دانلود افزونه ناموفق بود.', 'Failed to download extension.') };
               }
             : undefined
         }
@@ -3096,7 +3277,7 @@ export default function App() {
             ? async () => {
                 const res = await getElectronBridge()?.installExtensionFromCrxDialog?.();
                 if (res?.ok || res?.canceled) return { ok: true };
-                return { ok: false, error: res?.error || 'نصب فایل CRX ناموفق بود.' };
+                return { ok: false, error: res?.error || tr('نصب فایل CRX ناموفق بود.', 'Failed to install CRX file.') };
               }
             : undefined
         }
@@ -3105,7 +3286,7 @@ export default function App() {
             ? async () => {
                 const res = await getElectronBridge()?.loadUnpackedExtension?.();
                 if (res?.ok || res?.canceled) return { ok: true };
-                return { ok: false, error: res?.error || 'بارگذاری پوشه افزونه ناموفق بود.' };
+                return { ok: false, error: res?.error || tr('بارگذاری پوشه افزونه ناموفق بود.', 'Failed to load unpacked extension.') };
               }
             : undefined
         }
@@ -3118,7 +3299,7 @@ export default function App() {
       />
 
       {/* Main Content Area: Top Toolbar + Viewport */}
-      <div dir="rtl" className="flex min-w-0 flex-1 flex-col">
+      <div dir={dir} className="flex min-w-0 flex-1 flex-col">
         {/* Clean Minimal Chrome-Style Top Toolbar (Mobile & Desktop Responsive) */}
         <header className="flex h-[52px] shrink-0 items-center justify-between gap-1.5 sm:gap-2.5 px-2 sm:px-3.5 bg-[#F5F6F8] dark:bg-[#111318] border-b border-slate-200/80 dark:border-slate-800/80">
           {/* Navigation Controls + Mobile Tabs Drawer Button */}
@@ -3126,12 +3307,14 @@ export default function App() {
             <button
               type="button"
               onClick={() => setMobileSidebarOpen(true)}
-              aria-label="باز کردن فهرست تب‌ها و ابزارها"
-              title="تب‌ها و ابزارهای مرورگر"
+              aria-label={tr('باز کردن فهرست تب‌ها و ابزارها', 'Open tabs and tools drawer')}
+              title={tr('تب‌ها و ابزارهای مرورگر', 'Browser tabs & tools')}
               className="relative flex md:hidden h-8 w-8 items-center justify-center rounded-lg bg-white dark:bg-[#181B22] border border-slate-200/90 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 hover:scale-105 transition-all duration-200"
             >
               <Menu className="h-4 w-4" />
-              <span className="absolute -top-1 -left-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-indigo-600 px-1 text-[9.5px] font-mono-code text-white">
+              <span
+                className={`absolute -top-1 ${isEn ? '-right-1' : '-left-1'} flex h-4 min-w-4 items-center justify-center rounded-full bg-indigo-600 px-1 text-[9.5px] font-mono-code text-white`}
+              >
                 {state.tabs.length}
               </span>
             </button>
@@ -3140,24 +3323,24 @@ export default function App() {
               type="button"
               onClick={handleGoBack}
               disabled={!canBack}
-              aria-label="بازگشت به صفحه قبل"
+              aria-label={tr('بازگشت به صفحه قبل', 'Go back')}
               className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:scale-105 disabled:opacity-35 disabled:hover:scale-100 transition-all duration-200"
             >
-              <ArrowRight className="h-4 w-4" />
+              {isEn ? <ArrowLeft className="h-4 w-4" /> : <ArrowRight className="h-4 w-4" />}
             </button>
             <button
               type="button"
               onClick={handleGoForward}
               disabled={!canForward}
-              aria-label="رفتن به صفحه بعد"
+              aria-label={tr('رفتن به صفحه بعد', 'Go forward')}
               className="hidden sm:flex h-8 w-8 items-center justify-center rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:scale-105 disabled:opacity-35 disabled:hover:scale-100 transition-all duration-200"
             >
-              <ArrowLeft className="h-4 w-4" />
+              {isEn ? <ArrowRight className="h-4 w-4" /> : <ArrowLeft className="h-4 w-4" />}
             </button>
             <button
               type="button"
               onClick={() => handleReloadTab(activeTab.id)}
-              aria-label="بارگذاری مجدد صفحه"
+              aria-label={tr('بارگذاری مجدد صفحه', 'Reload page')}
               className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:scale-105 transition-all duration-200"
             >
               <RotateCw className={`h-3.5 w-3.5 ${activeTab.loading ? 'animate-spin' : ''}`} />
@@ -3177,9 +3360,12 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setSiteInfoOpen((v) => !v)}
-                aria-label="تنظیمات و دسترسی‌های این سایت"
-                title="دسترسی‌های سایت (دوربین، میکروفون، موقعیت مکانی و...)"
-                className="ml-1.5 sm:ml-2 shrink-0 flex items-center justify-center rounded-md p-1 text-emerald-600 dark:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:scale-110 transition-all duration-200"
+                aria-label={tr('تنظیمات و دسترسی‌های این سایت', 'Site settings and permissions')}
+                title={tr(
+                  'دسترسی‌های سایت (دوربین، میکروفون، موقعیت مکانی و...)',
+                  'Site permissions (camera, microphone, location, etc.)'
+                )}
+                className={`${isEn ? 'mr-1.5 sm:mr-2' : 'ml-1.5 sm:ml-2'} shrink-0 flex items-center justify-center rounded-md p-1 text-emerald-600 dark:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:scale-110 transition-all duration-200`}
               >
                 {activeTab.url.startsWith('http://') ? (
                   <ShieldAlert className="h-3.5 w-3.5 text-amber-500" />
@@ -3193,8 +3379,8 @@ export default function App() {
                 type="text"
                 value={omniboxValue}
                 onChange={(e) => setOmniboxValue(e.target.value)}
-                placeholder="جستجو یا آدرس سایت..."
-                aria-label="نوار آدرس و جستجو"
+                placeholder={tr('جستجو یا آدرس سایت...', 'Search or enter web address...')}
+                aria-label={tr('نوار آدرس و جستجو', 'Address and search bar')}
                 dir="auto"
                 className="min-w-0 flex-1 bg-transparent text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
               />
@@ -3206,13 +3392,16 @@ export default function App() {
                     setSiteInfoOpen(false);
                     setPasswordPopoverOpen((v) => !v);
                   }}
-                  aria-label="رمزهای عبور ذخیره‌شده برای این سایت"
+                  aria-label={tr('رمزهای عبور ذخیره‌شده برای این سایت', 'Saved passwords for this site')}
                   title={
                     activeOriginPasswords.length > 0
-                      ? `${activeOriginPasswords.length} حساب ذخیره‌شده برای این سایت`
-                      : 'مدیریت رمزهای عبور'
+                      ? tr(
+                          `${activeOriginPasswords.length} حساب ذخیره‌شده برای این سایت`,
+                          `${activeOriginPasswords.length} saved account(s) for this site`
+                        )
+                      : tr('مدیریت رمزهای عبور', 'Password manager')
                   }
-                  className={`relative mr-1 p-1 rounded-md hover:scale-110 transition-all duration-200 ${
+                  className={`relative ${isEn ? 'ml-1' : 'mr-1'} p-1 rounded-md hover:scale-110 transition-all duration-200 ${
                     activeOriginPasswords.length > 0
                       ? 'text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40'
                       : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
@@ -3220,7 +3409,9 @@ export default function App() {
                 >
                   <KeyRound className="h-3.5 w-3.5" />
                   {activeOriginPasswords.length > 0 && (
-                    <span className="absolute -top-1 -left-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-indigo-600 px-0.5 text-[9px] font-mono-code text-white">
+                    <span
+                      className={`absolute -top-1 ${isEn ? '-right-1' : '-left-1'} flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-indigo-600 px-0.5 text-[9px] font-mono-code text-white`}
+                    >
                       {activeOriginPasswords.length}
                     </span>
                   )}
@@ -3228,15 +3419,15 @@ export default function App() {
 
                 {passwordPopoverOpen && (
                   <div
-                    dir="rtl"
+                    dir={dir}
                     role="dialog"
-                    aria-label="رمزهای عبور این سایت"
-                    className="animate-pop-in fixed inset-x-3 top-14 sm:inset-x-auto sm:absolute sm:top-[calc(100%+10px)] sm:left-0 z-50 sm:w-72 rounded-2xl bg-white dark:bg-[#181B22] border border-slate-200 dark:border-slate-700 shadow-2xl p-3 text-right space-y-2.5"
+                    aria-label={tr('رمزهای عبور این سایت', 'Passwords for this site')}
+                    className={`animate-pop-in fixed inset-x-3 top-14 sm:inset-x-auto sm:absolute sm:top-[calc(100%+10px)] ${isEn ? 'sm:right-0 text-left' : 'sm:left-0 text-right'} z-50 sm:w-72 rounded-2xl bg-white dark:bg-[#181B22] border border-slate-200 dark:border-slate-700 shadow-2xl p-3 space-y-2.5`}
                   >
                     <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                          رمزهای عبور این سایت
+                          {tr('رمزهای عبور این سایت', 'Passwords for this site')}
                         </div>
                         <div
                           dir="ltr"
@@ -3248,7 +3439,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setPasswordPopoverOpen(false)}
-                        aria-label="بستن"
+                        aria-label={tr('بستن', 'Close')}
                         className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                       >
                         <X className="h-3.5 w-3.5" />
@@ -3257,7 +3448,10 @@ export default function App() {
 
                     {activeOriginPasswords.length === 0 ? (
                       <p className="py-2 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                        حسابی برای این سایت ذخیره نشده است. هنگام ورود به سایت، مرورگر به‌طور خودکار پیشنهاد ذخیره می‌دهد.
+                        {tr(
+                          'حسابی برای این سایت ذخیره نشده است. هنگام ورود به سایت، مرورگر به‌طور خودکار پیشنهاد ذخیره می‌دهد.',
+                          'No saved accounts for this site yet. The browser will offer to save passwords when you sign in.'
+                        )}
                       </p>
                     ) : (
                       <div className="space-y-1.5 max-h-48 overflow-y-auto">
@@ -3269,17 +3463,17 @@ export default function App() {
                             <button
                               type="button"
                               onClick={() => handleAutofillCredential(cred)}
-                              className="min-w-0 flex-1 text-right hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
-                              title="پر کردن خودکار فرم ورود"
+                              className={`min-w-0 flex-1 ${isEn ? 'text-left' : 'text-right'} hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors`}
+                              title={tr('پر کردن خودکار فرم ورود', 'Autofill login form')}
                             >
                               <div
                                 dir="ltr"
-                                className="truncate text-xs font-medium text-slate-800 dark:text-slate-100 text-right font-mono-code"
+                                className={`truncate text-xs font-medium text-slate-800 dark:text-slate-100 ${isEn ? 'text-left' : 'text-right'} font-mono-code`}
                               >
                                 {cred.username}
                               </div>
                               <div className="text-[10.5px] text-indigo-600 dark:text-indigo-400">
-                                کلیک برای پر کردن خودکار
+                                {tr('کلیک برای پر کردن خودکار', 'Click to autofill')}
                               </div>
                             </button>
                             <button
@@ -3289,8 +3483,8 @@ export default function App() {
                                 setCopiedCredId(cred.id);
                                 window.setTimeout(() => setCopiedCredId(null), 1500);
                               }}
-                              aria-label="کپی رمز عبور"
-                              title="کپی رمز عبور"
+                              aria-label={tr('کپی رمز عبور', 'Copy password')}
+                              title={tr('کپی رمز عبور', 'Copy password')}
                               className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-200/60 dark:hover:bg-slate-800"
                             >
                               {copiedCredId === cred.id ? (
@@ -3312,7 +3506,10 @@ export default function App() {
                       }}
                       className="w-full rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
                     >
-                      مدیریت همه رمزهای عبور ({state.savedPasswords.length})
+                      {tr(
+                        `مدیریت همه رمزهای عبور (${state.savedPasswords.length})`,
+                        `Manage all passwords (${state.savedPasswords.length})`
+                      )}
                     </button>
                   </div>
                 )}
@@ -3327,13 +3524,19 @@ export default function App() {
                     setPasswordPopoverOpen(false);
                     setPowerToolsOpen((v) => !v);
                   }}
-                  aria-label="ابزارهای هوشمند این تب"
+                  aria-label={tr('ابزارهای هوشمند این تب', 'Smart tab tools')}
                   title={
                     activePowerToolsCount > 0
-                      ? `ابزارهای هوشمند تب (${activePowerToolsCount} ابزار فعال)`
-                      : 'ابزارهای هوشمند تب (آزادسازی کپی، حذف مزاحم، سرعت ویدیو، تایمر، استخراج فایل و اینترنت کُند ساختگی)'
+                      ? tr(
+                          `ابزارهای هوشمند تب (${activePowerToolsCount} ابزار فعال)`,
+                          `Smart tab tools (${activePowerToolsCount} active)`
+                        )
+                      : tr(
+                          'ابزارهای هوشمند تب (آزادسازی کپی، حذف مزاحم، سرعت ویدیو، تایمر، استخراج فایل و اینترنت کُند ساختگی)',
+                          'Smart tab tools (copy unlock, zapper, video speed, timer boost, asset grabber & simulated network)'
+                        )
                   }
-                  className={`relative mr-0.5 sm:mr-1 p-1 rounded-md hover:scale-110 transition-all duration-200 ${
+                  className={`relative ${isEn ? 'ml-0.5 sm:ml-1' : 'mr-0.5 sm:mr-1'} p-1 rounded-md hover:scale-110 transition-all duration-200 ${
                     activePowerToolsCount > 0 || powerToolsOpen
                       ? 'text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40'
                       : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
@@ -3341,7 +3544,9 @@ export default function App() {
                 >
                   <Wand2 className="h-3.5 w-3.5" />
                   {activePowerToolsCount > 0 && (
-                    <span className="absolute -top-1 -left-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-indigo-600 px-0.5 text-[9px] font-mono-code text-white">
+                    <span
+                      className={`absolute -top-1 ${isEn ? '-right-1' : '-left-1'} flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-indigo-600 px-0.5 text-[9px] font-mono-code text-white`}
+                    >
                       {activePowerToolsCount}
                     </span>
                   )}
@@ -3351,9 +3556,17 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleToggleBookmark}
-                aria-label={isBookmarked ? 'حذف از بوکمارک‌ها' : 'افزودن به بوکمارک‌ها'}
-                title={isBookmarked ? 'حذف بوکمارک' : 'افزودن بوکمارک'}
-                className={`mr-0.5 sm:mr-1 p-1 rounded-md hover:scale-110 transition-all duration-200 ${
+                aria-label={
+                  isBookmarked
+                    ? tr('حذف از بوکمارک‌ها', 'Remove bookmark')
+                    : tr('افزودن به بوکمارک‌ها', 'Add bookmark')
+                }
+                title={
+                  isBookmarked
+                    ? tr('حذف بوکمارک', 'Remove bookmark')
+                    : tr('افزودن بوکمارک', 'Add bookmark')
+                }
+                className={`${isEn ? 'ml-0.5 sm:ml-1' : 'mr-0.5 sm:mr-1'} p-1 rounded-md hover:scale-110 transition-all duration-200 ${
                   isBookmarked
                     ? 'text-amber-500'
                     : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
@@ -3427,23 +3640,44 @@ export default function App() {
 
           {/* Customizable Minimal Top Action Controls (User-Configurable via Settings Drag & Drop) */}
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                setState((p) => ({ ...p, language: p.language === 'en' ? 'fa' : 'en' }))
+              }
+              data-testid="language-toggle-btn"
+              aria-label={tr('تغییر زبان مرورگر به انگلیسی', 'Switch browser language to Persian')}
+              title={tr('تغییر زبان مرورگر (فارسی / English)', 'Switch browser language (English / فارسی)')}
+              className="flex h-8 items-center gap-1 rounded-lg border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#181B22] px-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:scale-105 transition-all duration-200 whitespace-nowrap"
+            >
+              <Globe className="h-3.5 w-3.5 shrink-0" />
+              <span className="font-mono-code tracking-tight">{isEn ? 'FA' : 'EN'}</span>
+            </button>
+
             {state.toolbarLayout.topBar
               .filter((id) => isWidgetVisibleInBossMode(id, bossModeActive))
               .map((widgetId) => {
               if (widgetId === 'camera') {
+                const activeCamMeta = getLocalizedCameraPolicyMeta(state.cameraPolicy, language);
                 return (
                   <div key="camera" ref={cameraMenuRef} className="relative flex items-center">
                     <button
                       type="button"
                       onClick={handleQuickToggleLoadingCamera}
-                      aria-label="تغییر سریع حالت لودینگ دوربین"
+                      aria-label={tr('تغییر سریع حالت لودینگ دوربین', 'Quick toggle camera loading effect')}
                       aria-pressed={isCameraEffectActive}
                       title={
                         isCameraEffectActive
-                          ? `افکت وبکم فعال است (${CAMERA_POLICY_META[state.cameraPolicy]?.label}) — کلیک برای بازگشت به تصویر عادی`
-                          : 'قرار دادن دوربین روی حالت لودینگ (فقط دایره چرخان)'
+                          ? tr(
+                              `افکت وبکم فعال است (${activeCamMeta?.label}) — کلیک برای بازگشت به تصویر عادی`,
+                              `Webcam effect active (${activeCamMeta?.label}) — click to return to normal`
+                            )
+                          : tr(
+                              'قرار دادن دوربین روی حالت لودینگ (فقط دایره چرخان)',
+                              'Set webcam to loading spinner'
+                            )
                       }
-                      className={`relative flex items-center justify-center gap-1.5 h-8 rounded-r-lg text-xs font-medium hover:scale-[1.03] transition-all duration-200 whitespace-nowrap ${
+                      className={`relative flex items-center justify-center gap-1.5 h-8 ${isEn ? 'rounded-l-lg' : 'rounded-r-lg'} text-xs font-medium hover:scale-[1.03] transition-all duration-200 whitespace-nowrap ${
                         isCameraEffectActive
                           ? 'px-2.5 bg-indigo-600 text-white shadow-2xs'
                           : state.cameraPolicy === 'deny'
@@ -3459,21 +3693,21 @@ export default function App() {
                       {(isCameraEffectActive || state.cameraPolicy === 'deny') && (
                         <span className="hidden lg:inline">
                           {isCameraEffectActive
-                            ? CAMERA_POLICY_META[state.cameraPolicy]?.shortLabel
-                            : 'مسدود'}
+                            ? activeCamMeta?.shortLabel
+                            : tr('مسدود', 'Blocked')}
                         </span>
                       )}
                     </button>
                     <button
                       type="button"
                       onClick={() => setCameraMenuOpen((v) => !v)}
-                      aria-label="انتخاب افکت تصویر دوربین"
-                      title="انتخاب حالت و افکت زنده دوربین (وبکم)"
-                      className={`flex h-8 px-1 items-center justify-center rounded-l-lg text-xs hover:scale-105 transition-all duration-200 ${
+                      aria-label={tr('انتخاب افکت تصویر دوربین', 'Choose camera effect')}
+                      title={tr('انتخاب حالت و افکت زنده دوربین (وبکم)', 'Select live webcam effect')}
+                      className={`flex h-8 px-1 items-center justify-center ${isEn ? 'rounded-r-lg' : 'rounded-l-lg'} text-xs hover:scale-105 transition-all duration-200 ${
                         isCameraEffectActive
-                          ? 'bg-indigo-700 hover:bg-indigo-800 text-white border-r border-indigo-500/50'
+                          ? `bg-indigo-700 hover:bg-indigo-800 text-white ${isEn ? 'border-l' : 'border-r'} border-indigo-500/50`
                           : state.cameraPolicy === 'deny'
-                            ? 'bg-rose-700 text-white border-r border-rose-500/50'
+                            ? `bg-rose-700 text-white ${isEn ? 'border-l' : 'border-r'} border-rose-500/50`
                             : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800'
                       }`}
                     >
@@ -3482,13 +3716,13 @@ export default function App() {
 
                     {cameraMenuOpen && (
                       <div
-                        dir="rtl"
+                        dir={dir}
                         role="menu"
-                        aria-label="منوی انتخاب افکت دوربین"
-                        className="animate-pop-in fixed inset-x-3 top-14 sm:inset-x-auto sm:absolute sm:top-[calc(100%+8px)] sm:left-0 z-50 sm:w-64 rounded-2xl bg-white dark:bg-[#181B22] border border-slate-200 dark:border-slate-700 shadow-2xl p-2 text-right space-y-1"
+                        aria-label={tr('منوی انتخاب افکت دوربین', 'Camera effects menu')}
+                        className={`animate-pop-in fixed inset-x-3 top-14 sm:inset-x-auto sm:absolute sm:top-[calc(100%+8px)] ${isEn ? 'sm:right-0 text-left' : 'sm:left-0 text-right'} z-50 sm:w-64 rounded-2xl bg-white dark:bg-[#181B22] border border-slate-200 dark:border-slate-700 shadow-2xl p-2 space-y-1`}
                       >
                         <div className="px-2.5 py-1 text-[11px] font-semibold text-slate-400 dark:text-slate-500">
-                          حالت و افکت زنده دوربین (وبکم)
+                          {tr('حالت و افکت زنده دوربین (وبکم)', 'Live webcam mode & effect')}
                         </div>
                         {(
                           [
@@ -3502,7 +3736,7 @@ export default function App() {
                             'deny',
                           ] as CameraPolicy[]
                         ).map((mode) => {
-                          const meta = CAMERA_POLICY_META[mode];
+                          const meta = getLocalizedCameraPolicyMeta(mode, language);
                           const active = state.cameraPolicy === mode;
                           return (
                             <button
@@ -3541,16 +3775,22 @@ export default function App() {
                     <button
                       type="button"
                       onClick={handleQuickToggleNoisyMic}
-                      aria-label="تغییر سریع حالت خش‌خش میکروفون"
+                      aria-label={tr('تغییر سریع حالت خش‌خش میکروفون', 'Quick toggle microphone static')}
                       aria-pressed={isMicNoisy}
                       title={
                         isMicNoisy
-                          ? 'خش‌خش صدا فعال است (برای بازگشت به صدای عادی کلیک کنید)'
-                          : 'خش انداختن روی صدای میکروفون (حتی حین تماس فعال)'
+                          ? tr(
+                              'خش‌خش صدا فعال است (برای بازگشت به صدای عادی کلیک کنید)',
+                              'Mic static active (click to return to clear audio)'
+                            )
+                          : tr(
+                              'خش انداختن روی صدای میکروفون (حتی حین تماس فعال)',
+                              'Add realistic static to microphone (works mid-call)'
+                            )
                       }
                       className={`flex items-center justify-center gap-1.5 h-8 text-xs font-medium hover:scale-[1.03] transition-all duration-200 whitespace-nowrap ${
                         isMicNoisy
-                          ? 'px-2.5 rounded-r-lg bg-amber-600 text-white shadow-2xs'
+                          ? `px-2.5 ${isEn ? 'rounded-l-lg' : 'rounded-r-lg'} bg-amber-600 text-white shadow-2xs`
                           : 'w-8 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
                       }`}
                     >
@@ -3560,18 +3800,21 @@ export default function App() {
                         <Mic className="h-4 w-4" />
                       )}
                       {isMicNoisy && (
-                        <span className="hidden xl:inline">خش صدا</span>
+                        <span className="hidden xl:inline">{tr('خش صدا', 'Static')}</span>
                       )}
                     </button>
                     {isMicNoisy && (
                       <button
                         type="button"
                         onClick={handleCycleMicIntensity}
-                        aria-label="تغییر شدت خش‌خش صدا"
-                        title="کلیک برای تغییر شدت خش‌خش (کم / متوسط / زیاد)"
-                        className="h-8 px-1.5 sm:px-2 rounded-l-lg bg-amber-700 hover:bg-amber-800 hover:scale-105 text-[11px] font-medium text-amber-50 border-r border-amber-500/50 transition-all duration-200 whitespace-nowrap"
+                        aria-label={tr('تغییر شدت خش‌خش صدا', 'Cycle mic static intensity')}
+                        title={tr(
+                          'کلیک برای تغییر شدت خش‌خش (کم / متوسط / زیاد)',
+                          'Click to cycle intensity (Low / Medium / High)'
+                        )}
+                        className={`h-8 px-1.5 sm:px-2 ${isEn ? 'rounded-r-lg border-l' : 'rounded-l-lg border-r'} bg-amber-700 hover:bg-amber-800 hover:scale-105 text-[11px] font-medium text-amber-50 border-amber-500/50 transition-all duration-200 whitespace-nowrap`}
                       >
-                        {MIC_INTENSITY_LABELS[state.micIntensity]}
+                        {isEn ? MIC_INTENSITY_EN[state.micIntensity] : MIC_INTENSITY_LABELS[state.micIntensity]}
                       </button>
                     )}
                   </div>
@@ -3589,11 +3832,11 @@ export default function App() {
                           type="button"
                           disabled={!ext.enabled}
                           onClick={() => handleOpenExtensionPopup(ext)}
-                          aria-label={`باز کردن صفحه افزونه ${ext.name}`}
+                          aria-label={tr(`باز کردن صفحه افزونه ${ext.name}`, `Open extension ${ext.name}`)}
                           title={
                             ext.enabled
-                              ? `باز کردن صفحه ${ext.name}`
-                              : `${ext.name} (غیرفعال است)`
+                              ? tr(`باز کردن صفحه ${ext.name}`, `Open ${ext.name}`)
+                              : tr(`${ext.name} (غیرفعال است)`, `${ext.name} (disabled)`)
                           }
                           className={`flex items-center gap-1.5 h-8 px-2 rounded-lg text-xs font-medium hover:scale-105 transition-all duration-200 whitespace-nowrap disabled:opacity-40 ${
                             isOpen
@@ -3614,8 +3857,8 @@ export default function App() {
                       onClick={() =>
                         setActiveUtility((cur) => (cur === 'extensions' ? null : 'extensions'))
                       }
-                      aria-label="مدیریت افزونه‌های کروم"
-                      title="افزونه‌های نصب‌شده"
+                      aria-label={tr('مدیریت افزونه‌های کروم', 'Manage extensions')}
+                      title={tr('افزونه‌های نصب‌شده', 'Installed extensions')}
                       className={`flex h-8 w-8 items-center justify-center rounded-lg hover:scale-105 transition-all duration-200 ${
                         activeUtility === 'extensions'
                           ? 'bg-indigo-600 text-white shadow-xs'
@@ -3639,8 +3882,8 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => handleAdjustActiveZoom(-0.1)}
-                      aria-label="کوچک‌نمایی صفحه"
-                      title="کوچک‌نمایی"
+                      aria-label={tr('کوچک‌نمایی صفحه', 'Zoom out')}
+                      title={tr('کوچک‌نمایی', 'Zoom out')}
                       className="flex h-full px-1.5 items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
                     >
                       <ZoomOut className="h-3 w-3" />
@@ -3648,7 +3891,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => handleAdjustActiveZoom('reset')}
-                      title="بازنشانی بزرگ‌نمایی به ۱۰۰٪"
+                      title={tr('بازنشانی بزرگ‌نمایی به ۱۰۰٪', 'Reset zoom to 100%')}
                       className="px-1.5 text-[10.5px] font-mono-code tabular-nums text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 h-full"
                     >
                       {zoomPct}%
@@ -3656,8 +3899,8 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => handleAdjustActiveZoom(0.1)}
-                      aria-label="بزرگ‌نمایی صفحه"
-                      title="بزرگ‌نمایی"
+                      aria-label={tr('بزرگ‌نمایی صفحه', 'Zoom in')}
+                      title={tr('بزرگ‌نمایی', 'Zoom in')}
                       className="flex h-full px-1.5 items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
                     >
                       <ZoomIn className="h-3 w-3" />
@@ -3674,7 +3917,7 @@ export default function App() {
                     key="screen-record"
                     type="button"
                     onClick={() => void handleToggleScreenRecording()}
-                    aria-label={TOOLBAR_WIDGET_MAP['screen-record']?.label || 'ضبط صفحه'}
+                    aria-label={getLocalizedWidgetMeta('screen-record', language)?.label || tr('ضبط صفحه', 'Screen Record')}
                     aria-pressed={recordingStatus !== 'idle'}
                     title={getWidgetTooltip('screen-record')}
                     className={`flex items-center justify-center gap-1.5 h-8 rounded-lg text-xs font-medium hover:scale-105 transition-all duration-200 whitespace-nowrap ${
@@ -3714,8 +3957,8 @@ export default function App() {
                     onClick={() =>
                       setState((p) => ({ ...p, theme: p.theme === 'dark' ? 'light' : 'dark' }))
                     }
-                    aria-label={state.theme === 'dark' ? 'تغییر به تم روز' : 'تغییر به تم شب'}
-                    title={state.theme === 'dark' ? 'تم روز' : 'تم شب'}
+                    aria-label={state.theme === 'dark' ? tr('تغییر به تم روز', 'Switch to light theme') : tr('تغییر به تم شب', 'Switch to dark theme')}
+                    title={state.theme === 'dark' ? tr('تم روز', 'Light theme') : tr('تم شب', 'Dark theme')}
                     className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:scale-105 transition-all duration-200"
                   >
                     {state.theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
@@ -3723,8 +3966,8 @@ export default function App() {
                 );
               }
 
-              // Generic customizable top-bar widget button (Find, Screenshot, Split View, Force Dark, Mute Tab, Copy URL, Home, Fullscreen, Zen Mode, Clear Cache, Passwords, Privacy Shield, Scratchpad, Timer, Translate, Downloads, Bookmarks, History)
-              const meta = TOOLBAR_WIDGET_MAP[widgetId];
+              // Generic customizable top-bar widget button
+              const meta = getLocalizedWidgetMeta(widgetId, language);
               if (!meta) return null;
               const active = isWidgetActive(widgetId);
               const Icon =
@@ -3801,8 +4044,8 @@ export default function App() {
                 autoFocus
                 value={findQuery}
                 onChange={(e) => setFindQuery(e.target.value)}
-                placeholder="جستجوی عبارت در صفحه..."
-                aria-label="جستجوی عبارت در صفحه"
+                placeholder={tr('جستجوی عبارت در صفحه...', 'Find in page...')}
+                aria-label={tr('جستجوی عبارت در صفحه', 'Find in page')}
                 className="w-56 sm:w-64 bg-transparent text-xs text-slate-900 dark:text-slate-100 focus:outline-none"
               />
             </div>
@@ -3812,7 +4055,7 @@ export default function App() {
                 setFindBarOpen(false);
                 setFindQuery('');
               }}
-              aria-label="بستن نوار جستجو"
+              aria-label={tr('بستن نوار جستجو', 'Close find bar')}
               className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
             >
               <X className="h-3.5 w-3.5" />
@@ -3823,7 +4066,7 @@ export default function App() {
         {/* Live Screen Recording Control Bar (above WebContentsView so never occluded or captured into video) */}
         {!bossModeActive && recordingStatus !== 'idle' && (
           <div
-            dir="rtl"
+            dir={dir}
             className="animate-pop-in flex flex-wrap items-center justify-between gap-2 border-b border-rose-200/90 dark:border-rose-900/50 bg-rose-50/90 dark:bg-[#221218] px-4 py-1.5 text-xs"
           >
             <div className="flex items-center gap-2.5">
@@ -3836,8 +4079,8 @@ export default function App() {
               />
               <span className="font-semibold text-rose-900 dark:text-rose-100">
                 {recordingStatus === 'recording'
-                  ? 'در حال ضبط مستقیم صفحه مرورگر'
-                  : 'ضبط صفحه در حالت مکث'}
+                  ? tr('در حال ضبط مستقیم صفحه مرورگر', 'Recording browser viewport directly')
+                  : tr('ضبط صفحه در حالت مکث', 'Screen recording paused')}
               </span>
               <span
                 dir="ltr"
@@ -3846,7 +4089,7 @@ export default function App() {
                 {formatRecordingDuration(recordingSeconds)}
               </span>
               <span className="hidden md:inline text-[11px] text-rose-700/80 dark:text-rose-300/80">
-                بدون مجوز و اطلاع سایت
+                {tr('بدون مجوز و اطلاع سایت', 'No site permission or alert')}
               </span>
             </div>
 
@@ -3859,12 +4102,12 @@ export default function App() {
                 {recordingStatus === 'paused' ? (
                   <>
                     <Play className="h-3 w-3 text-emerald-600" />
-                    <span>ادامه</span>
+                    <span>{tr('ادامه', 'Resume')}</span>
                   </>
                 ) : (
                   <>
                     <Pause className="h-3 w-3 text-amber-600" />
-                    <span>مکث</span>
+                    <span>{tr('مکث', 'Pause')}</span>
                   </>
                 )}
               </button>
@@ -3872,11 +4115,11 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleCaptureScreenshot}
-                title="ثبت عکس فوری حین ضبط"
+                title={tr('ثبت عکس فوری حین ضبط', 'Take snapshot while recording')}
                 className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181B22] px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
               >
                 <Camera className="h-3 w-3 text-indigo-600 dark:text-indigo-400" />
-                <span className="hidden sm:inline">اسکرین‌شات</span>
+                <span className="hidden sm:inline">{tr('اسکرین‌شات', 'Screenshot')}</span>
               </button>
 
               <button
@@ -3885,14 +4128,14 @@ export default function App() {
                 className="inline-flex items-center gap-1 rounded-lg bg-rose-600 hover:bg-rose-700 px-3 py-1 text-[11px] font-semibold text-white shadow-2xs transition-colors"
               >
                 <Square className="h-3 w-3 fill-current" />
-                <span>توقف و ذخیره</span>
+                <span>{tr('توقف و ذخیره', 'Stop & Save')}</span>
               </button>
 
               <button
                 type="button"
                 onClick={handleCancelRecording}
-                aria-label="لغو ضبط"
-                title="لغو ضبط بدون ذخیره"
+                aria-label={tr('لغو ضبط', 'Cancel recording')}
+                title={tr('لغو ضبط بدون ذخیره', 'Cancel recording without saving')}
                 className="p-1 rounded-lg text-slate-500 hover:text-rose-700 dark:text-slate-400 dark:hover:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/50 transition-colors"
               >
                 <X className="h-3.5 w-3.5" />
@@ -3904,7 +4147,7 @@ export default function App() {
         {/* Auto Slide-Snapper Live Watcher Bar */}
         {!bossModeActive && slideSnapperStatus !== 'idle' && (
           <div
-            dir="rtl"
+            dir={dir}
             className="animate-pop-in flex flex-wrap items-center justify-between gap-2 border-b border-indigo-200/90 dark:border-indigo-900/50 bg-indigo-50/90 dark:bg-[#13192B] px-4 py-1.5 text-xs"
           >
             <div className="flex items-center gap-2.5">
@@ -3915,11 +4158,14 @@ export default function App() {
               />
               <span className="font-semibold text-indigo-950 dark:text-indigo-100">
                 {slideSnapperStatus === 'watching'
-                  ? 'شکارچی خودکار اسلاید فعال است'
-                  : 'شکارچی اسلاید در حالت مکث'}
+                  ? tr('شکارچی خودکار اسلاید فعال است', 'Auto Slide-Snapper is watching')
+                  : tr('شکارچی اسلاید در حالت مکث', 'Auto Slide-Snapper is paused')}
               </span>
               <span className="rounded-md bg-white/80 dark:bg-black/30 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-200 border border-indigo-200/70 dark:border-indigo-800/50">
-                {snappedSlides.length} اسلاید ذخیره شده
+                {tr(
+                  `${snappedSlides.length} اسلاید ذخیره شده`,
+                  `${snappedSlides.length} slide(s) saved`
+                )}
               </span>
             </div>
 
@@ -3930,7 +4176,7 @@ export default function App() {
                 className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181B22] px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <Camera className="h-3 w-3 text-indigo-600 dark:text-indigo-400" />
-                <span>شکار فوری</span>
+                <span>{tr('شکار فوری', 'Snap now')}</span>
               </button>
 
               <button
@@ -3943,12 +4189,12 @@ export default function App() {
                 {slideSnapperStatus === 'paused' ? (
                   <>
                     <Play className="h-3 w-3 text-emerald-600" />
-                    <span>ادامه</span>
+                    <span>{tr('ادامه', 'Resume')}</span>
                   </>
                 ) : (
                   <>
                     <Pause className="h-3 w-3 text-amber-600" />
-                    <span>مکث</span>
+                    <span>{tr('مکث', 'Pause')}</span>
                   </>
                 )}
               </button>
@@ -3958,14 +4204,14 @@ export default function App() {
                 onClick={() => void handleOpenSlideSnapper()}
                 className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 px-3 py-1 text-[11px] font-semibold text-white"
               >
-                <span>گالری و PDF</span>
+                <span>{tr('گالری و PDF', 'Gallery & PDF')}</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setSlideSnapperStatus('idle')}
-                aria-label="توقف شکار اسلاید"
-                title="توقف پایش خودکار"
+                aria-label={tr('توقف شکار اسلاید', 'Stop slide watcher')}
+                title={tr('توقف پایش خودکار', 'Stop auto-watching')}
                 className="p-1 rounded-lg text-slate-500 hover:text-rose-700 dark:text-slate-400 dark:hover:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/50"
               >
                 <X className="h-3.5 w-3.5" />
@@ -4064,8 +4310,8 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => handleSelectTab(splitTab.id)}
-                    aria-label="جابه‌جایی تب اصلی و دوتایی"
-                    title="جابه‌جایی دو پنل"
+                    aria-label={tr('جابه‌جایی تب اصلی و دوتایی', 'Swap primary and split tabs')}
+                    title={tr('جابه‌جایی دو پنل', 'Swap panes')}
                     className="p-0.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700"
                   >
                     <ArrowLeftRight className="h-3.5 w-3.5" />
@@ -4073,7 +4319,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setState((p) => ({ ...p, splitTabId: null }))}
-                    aria-label="بستن نمای دوتایی"
+                    aria-label={tr('بستن نمای دوتایی', 'Close split view')}
                     className="p-0.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700"
                   >
                     <X className="h-3.5 w-3.5" />
@@ -4374,7 +4620,10 @@ export default function App() {
               setUpdateState((prev) => ({
                 ...prev,
                 status: 'error',
-                errorMessage: 'ارتباط با سرور گیت‌هاب برقرار نشد. اتصال اینترنت خود را بررسی کنید.',
+                errorMessage: tr(
+                  'ارتباط با سرور گیت‌هاب برقرار نشد. اتصال اینترنت خود را بررسی کنید.',
+                  'Could not reach GitHub servers. Please check your internet connection.'
+                ),
                 checkedAt: Date.now(),
               }));
             });
@@ -4488,7 +4737,7 @@ export default function App() {
       {/* Per-Tab Smart Power Tools Popover */}
       <PagePowerToolsPopover
         open={powerToolsOpen}
-        tabTitle={activeTab?.title || 'تب فعال'}
+        tabTitle={activeTab?.title || tr('تب فعال', 'Active Tab')}
         tools={activeTabTools}
         cameraPolicy={state.cameraPolicy}
         slideSnapperStatus={slideSnapperStatus}
@@ -4520,7 +4769,7 @@ export default function App() {
       <AssetGrabberModal
         open={assetGrabberOpen}
         loading={assetGrabberLoading}
-        pageTitle={activeTab?.title || 'تب فعال'}
+        pageTitle={activeTab?.title || tr('تب فعال', 'Active Tab')}
         assets={extractedAssets}
         onClose={() => setAssetGrabberOpen(false)}
         onRefresh={() => {
@@ -4552,7 +4801,7 @@ export default function App() {
       {/* Auto Slide-Snapper & Multi-Page PDF Album Modal */}
       <SlideSnapperModal
         open={slideSnapperOpen}
-        tabTitle={activeTab?.title || 'تب فعال'}
+        tabTitle={activeTab?.title || tr('تب فعال', 'Active Tab')}
         status={slideSnapperStatus}
         crop={slideSnapperCrop}
         intervalMs={slideSnapperIntervalMs}
@@ -4600,7 +4849,7 @@ export default function App() {
         tabTitle={
           (replayTabId && state.tabs.find((t) => t.id === replayTabId)?.title) ||
           activeTab?.title ||
-          'تب فعال'
+          tr('تب فعال', 'Active Tab')
         }
         bufferDurationSeconds={state.performance.replayDurationSeconds}
         hasLiveAudio={replayHasLiveAudio}
@@ -4621,5 +4870,6 @@ export default function App() {
         }}
       />
     </div>
+    </LanguageProvider>
   );
 }

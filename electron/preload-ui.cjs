@@ -171,4 +171,7 @@ contextBridge.exposeInMainWorld('sepanjAPI', {
   getHardwareAcceleration: () => ipcRenderer.invoke('performance:get-hw-accel'),
   setHardwareAcceleration: (enabled) =>
     ipcRenderer.invoke('performance:set-hw-accel', Boolean(enabled)),
+
+  // Offline Browser Language (Persian / English)
+  setLanguage: (lang) => ipcRenderer.invoke('browser:set-language', lang),
 });

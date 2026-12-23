@@ -1,10 +1,12 @@
 import { useState, useEffect, useRef } from 'react';
 import { Copy, Check, RefreshCw, Volume2, VolumeX } from 'lucide-react';
+import { useI18n } from '../../i18n';
 
 // ============================================================================
 // 1. STRONG PASSWORD GENERATOR
 // ============================================================================
 export function PasswordGeneratorApp() {
+  const { isEn, dir } = useI18n();
   const [length, setLength] = useState(16);
   const [useUpper, setUseUpper] = useState(true);
   const [useNums, setUseNums] = useState(true);
@@ -24,7 +26,7 @@ export function PasswordGeneratorApp() {
   const [pwd, setPwd] = useState(() => generate());
 
   return (
-    <div dir="rtl" className="max-w-md mx-auto space-y-4">
+    <div dir={dir} className="max-w-md mx-auto space-y-4">
       <div className="flex items-center gap-2 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#12151C] p-3">
         <code dir="ltr" className="flex-1 truncate font-mono-code text-base font-bold text-indigo-600 dark:text-indigo-400">
           {pwd}
@@ -51,8 +53,8 @@ export function PasswordGeneratorApp() {
 
       <div className="space-y-2 text-xs">
         <div className="flex justify-between">
-          <span>طول رمز عبور</span>
-          <strong className="font-mono-code">{length} کاراکتر</strong>
+          <span>{isEn ? 'Password Length' : 'طول رمز عبور'}</span>
+          <strong className="font-mono-code">{isEn ? `${length} chars` : `${length} کاراکتر`}</strong>
         </div>
         <input
           type="range"
@@ -70,12 +72,12 @@ export function PasswordGeneratorApp() {
 
       <div className="grid grid-cols-3 gap-2 text-xs">
         {[
-          { label: 'حروف بزرگ', v: useUpper, set: setUseUpper },
-          { label: 'اعداد', v: useNums, set: setUseNums },
-          { label: 'نمادها (!@#)', v: useSyms, set: setUseSyms },
+          { id: 'upper', label: isEn ? 'Uppercase' : 'حروف بزرگ', v: useUpper, set: setUseUpper },
+          { id: 'nums', label: isEn ? 'Numbers' : 'اعداد', v: useNums, set: setUseNums },
+          { id: 'syms', label: isEn ? 'Symbols (!@#)' : 'نمادها (!@#)', v: useSyms, set: setUseSyms },
         ].map((opt) => (
           <button
-            key={opt.label}
+            key={opt.id}
             type="button"
             onClick={() => {
               const nv = !opt.v;
@@ -83,9 +85,9 @@ export function PasswordGeneratorApp() {
               setPwd(
                 generate(
                   length,
-                  opt.label === 'حروف بزرگ' ? nv : useUpper,
-                  opt.label === 'اعداد' ? nv : useNums,
-                  opt.label === 'نمادها (!@#)' ? nv : useSyms
+                  opt.id === 'upper' ? nv : useUpper,
+                  opt.id === 'nums' ? nv : useNums,
+                  opt.id === 'syms' ? nv : useSyms
                 )
               );
             }}
@@ -137,6 +139,7 @@ function j2g(jy: number, jm: number, jd: number): [number, number, number] {
 }
 
 export function JalaliDateConverterApp() {
+  const { isEn, dir } = useI18n();
   const today = new Date();
   const [jy, setJy] = useState(1404);
   const [jm, setJm] = useState(1);
@@ -149,9 +152,9 @@ export function JalaliDateConverterApp() {
   const fromG = g2j(gy, gm, gd);
 
   return (
-    <div dir="rtl" className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+    <div dir={dir} className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-[#12151C] p-4 space-y-3">
-        <div className="font-semibold text-sm">شمسی به میلادی</div>
+        <div className="font-semibold text-sm">{isEn ? 'Jalali to Gregorian' : 'شمسی به میلادی'}</div>
         <div className="grid grid-cols-3 gap-2 font-mono-code">
           <input type="number" value={jy} onChange={(e) => setJy(Number(e.target.value))} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181B22] px-2 py-1.5" />
           <input type="number" min={1} max={12} value={jm} onChange={(e) => setJm(Number(e.target.value))} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181B22] px-2 py-1.5" />
@@ -163,7 +166,7 @@ export function JalaliDateConverterApp() {
       </div>
 
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-[#12151C] p-4 space-y-3">
-        <div className="font-semibold text-sm">میلادی به شمسی</div>
+        <div className="font-semibold text-sm">{isEn ? 'Gregorian to Jalali' : 'میلادی به شمسی'}</div>
         <div className="grid grid-cols-3 gap-2 font-mono-code">
           <input type="number" value={gy} onChange={(e) => setGy(Number(e.target.value))} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181B22] px-2 py-1.5" />
           <input type="number" min={1} max={12} value={gm} onChange={(e) => setGm(Number(e.target.value))} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181B22] px-2 py-1.5" />
@@ -195,6 +198,7 @@ function luminance(hex: string) {
 }
 
 export function ColorStudioApp() {
+  const { isEn, dir } = useI18n();
   const [fg, setFg] = useState('#FFFFFF');
   const [bg, setBg] = useState('#4F46E5');
 
@@ -204,19 +208,23 @@ export function ColorStudioApp() {
   const rgb = hexToRgb(bg);
 
   return (
-    <div dir="rtl" className="space-y-4">
+    <div dir={dir} className="space-y-4">
       <div className="rounded-2xl p-6 text-center transition-colors" style={{ backgroundColor: bg, color: fg }}>
-        <div className="text-lg font-bold">نمونه متن و کنتراست خوانایی</div>
-        <div className="mt-1 text-xs font-mono-code">نسبت کنتراست: {ratio.toFixed(2)}:1 · {ratio >= 4.5 ? 'استاندارد WCAG AA تایید' : 'کنتراست پایین'}</div>
+        <div className="text-lg font-bold">{isEn ? 'Text & Readability Contrast Preview' : 'نمونه متن و کنتراست خوانایی'}</div>
+        <div className="mt-1 text-xs font-mono-code">
+          {isEn
+            ? `Contrast ratio: ${ratio.toFixed(2)}:1 · ${ratio >= 4.5 ? 'WCAG AA Pass' : 'Low contrast'}`
+            : `نسبت کنتراست: ${ratio.toFixed(2)}:1 · ${ratio >= 4.5 ? 'استاندارد WCAG AA تایید' : 'کنتراست پایین'}`}
+        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-3 text-xs">
         <label className="flex items-center justify-between rounded-xl border border-slate-200 dark:border-slate-700 p-3">
-          <span>رنگ پس‌زمینه ({bg})</span>
+          <span>{isEn ? `Background (${bg})` : `رنگ پس‌زمینه (${bg})`}</span>
           <input type="color" value={bg} onChange={(e) => setBg(e.target.value)} className="h-7 w-10 rounded cursor-pointer" />
         </label>
         <label className="flex items-center justify-between rounded-xl border border-slate-200 dark:border-slate-700 p-3">
-          <span>رنگ متن ({fg})</span>
+          <span>{isEn ? `Text (${fg})` : `رنگ متن (${fg})`}</span>
           <input type="color" value={fg} onChange={(e) => setFg(e.target.value)} className="h-7 w-10 rounded cursor-pointer" />
         </label>
       </div>
@@ -233,6 +241,7 @@ export function ColorStudioApp() {
 // 4. OFFLINE AMBIENT FOCUS SOUND MIXER (Web Audio API)
 // ============================================================================
 export function AmbientSoundMixerApp() {
+  const { isEn, dir } = useI18n();
   const [playing, setPlaying] = useState(false);
   const [mode, setMode] = useState<'brown' | 'rain' | 'alpha'>('brown');
   const [volume, setVolume] = useState(0.25);
@@ -302,12 +311,12 @@ export function AmbientSoundMixerApp() {
   useEffect(() => () => stopAudio(), []);
 
   return (
-    <div dir="rtl" className="max-w-md mx-auto space-y-4">
+    <div dir={dir} className="max-w-md mx-auto space-y-4">
       <div className="grid grid-cols-3 gap-2 text-xs">
         {[
-          { id: 'brown' as const, label: 'نویز قهوه‌ای تمرکز' },
-          { id: 'rain' as const, label: 'باران ملایم' },
-          { id: 'alpha' as const, label: 'امواج آلفا (مطالعه)' },
+          { id: 'brown' as const, label: isEn ? 'Focus Brown Noise' : 'نویز قهوه‌ای تمرکز' },
+          { id: 'rain' as const, label: isEn ? 'Gentle Rain' : 'باران ملایم' },
+          { id: 'alpha' as const, label: isEn ? 'Alpha Waves (Study)' : 'امواج آلفا (مطالعه)' },
         ].map((item) => (
           <button
             key={item.id}
@@ -329,7 +338,7 @@ export function AmbientSoundMixerApp() {
 
       <div className="space-y-1 text-xs">
         <div className="flex justify-between">
-          <span>میزان صدا</span>
+          <span>{isEn ? 'Volume' : 'میزان صدا'}</span>
           <span className="font-mono-code">{Math.round(volume * 100)}%</span>
         </div>
         <input type="range" min={0.02} max={0.6} step={0.02} value={volume} onChange={(e) => setVolume(Number(e.target.value))} className="w-full accent-indigo-600" />
@@ -343,7 +352,7 @@ export function AmbientSoundMixerApp() {
         }`}
       >
         {playing ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-        <span>{playing ? 'توقف صدا' : 'پخش صدای آرامش‌بخش (آفلاین)'}</span>
+        <span>{playing ? (isEn ? 'Stop Sound' : 'توقف صدا') : (isEn ? 'Play Ambient Audio (Offline)' : 'پخش صدای آرامش‌بخش (آفلاین)')}</span>
       </button>
     </div>
   );

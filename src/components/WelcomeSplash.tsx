@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
+import { useI18n } from '../i18n';
 
 interface WelcomeSplashProps {
   visible: boolean;
@@ -8,6 +9,7 @@ interface WelcomeSplashProps {
 type SplashPhase = 'enter' | 'exit';
 
 export function WelcomeSplash({ visible, onFinish }: WelcomeSplashProps) {
+  const { tr, dir } = useI18n();
   const [phase, setPhase] = useState<SplashPhase>('enter');
   const [isDark, setIsDark] = useState<boolean>(() =>
     typeof document !== 'undefined'
@@ -67,9 +69,9 @@ export function WelcomeSplash({ visible, onFinish }: WelcomeSplashProps) {
 
   return (
     <div
-      dir="rtl"
+      dir={dir}
       role="dialog"
-      aria-label="صفحه خوش‌آمدگویی مرورگر سپنج"
+      aria-label={tr('صفحه خوش‌آمدگویی مرورگر سپنج', 'Sepanj Browser Welcome Screen')}
       onClick={triggerExit}
       className={`fixed inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden cursor-pointer select-none ${
         isDark
@@ -234,7 +236,7 @@ export function WelcomeSplash({ visible, onFinish }: WelcomeSplashProps) {
             {!logoError ? (
               <img
                 src="/icon.png"
-                alt="لوگوی رسمی مرورگر سپنج"
+                alt={tr('لوگوی رسمی مرورگر سپنج', 'Official Sepanj Browser Logo')}
                 draggable={false}
                 onError={() => setLogoError(true)}
                 className={`sepanj-logo-mark select-none object-contain ${
@@ -281,7 +283,7 @@ export function WelcomeSplash({ visible, onFinish }: WelcomeSplashProps) {
               isDark ? 'text-white' : 'text-slate-900'
             }`}
           >
-            سپنج
+            {tr('سپنج', 'Sepanj')}
           </h1>
         </div>
 
@@ -302,7 +304,7 @@ export function WelcomeSplash({ visible, onFinish }: WelcomeSplashProps) {
               isDark ? 'text-slate-300/85' : 'text-slate-600'
             }`}
           >
-            سرپناهی امن و آرام در هیاهوی وب
+            {tr('سرپناهی امن و آرام در هیاهوی وب', 'A calm, secure shelter in the noise of the web')}
           </p>
         </div>
       </div>
@@ -317,7 +319,7 @@ export function WelcomeSplash({ visible, onFinish }: WelcomeSplashProps) {
               : 'text-slate-400'
         }`}
       >
-        برای ورود سریع کلیک کنید
+        {tr('برای ورود سریع کلیک کنید', 'Click anywhere to enter')}
       </span>
     </div>
   );

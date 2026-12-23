@@ -36,6 +36,7 @@ import {
 } from './slideSnapper';
 import {
   BROWSER_PDF_CREDIT_TEXT,
+  BROWSER_PDF_CREDIT_TEXT_EN,
   buildSlidesPrintableHtml,
   detectReadingDirection,
   escapeHtmlText,
@@ -64,7 +65,15 @@ import {
   sanitizePerformanceSettings,
   shouldAutoSleepTab,
 } from './performanceControl';
-import type { BrowserTab, PrivacySettings } from '../types/browser';
+import {
+  getLocalizedCameraPolicyMeta,
+  getLocalizedHelpCategories,
+  getLocalizedHelpTopics,
+  getLocalizedStoreCategories,
+  getLocalizedStoreApps,
+  getLocalizedWidgetMeta,
+} from '../i18n/dictionaries/catalog';
+import type { BrowserTab, CameraPolicy, PrivacySettings } from '../types/browser';
 
 const defaultPrivacy: PrivacySettings = {
   httpsOnly: true,
@@ -826,4 +835,98 @@ test('enforces exact SafeSearch domain matching, default PDF credit, and local-h
     evaluateNetworkRequest('https://www.google.com/search?q=test', httpsCfg, 'mainFrame').redirectURL,
     'https://www.google.com/search?q=test&safe=active'
   );
+});
+
+test('bundles complete offline English translations for widgets, camera policies, help guide, store, and PDF export', () => {
+  const hasPersianScript = (str: string) => /[\u0600-\u06FF]/.test(str);
+
+  // Every toolbar widget must have non-empty English label & description with no Persian leakage
+  for (const widget of TOOLBAR_WIDGET_CATALOG) {
+    const meta = getLocalizedWidgetMeta(widget.id, 'en');
+    assert.ok(meta, `Missing EN metadata for widget ${widget.id}`);
+    assert.ok(meta.label.trim().length > 0, `Missing EN label for widget ${widget.id}`);
+    assert.ok(meta.shortLabel.trim().length > 0, `Missing EN shortLabel for widget ${widget.id}`);
+    assert.ok(meta.description.trim().length > 0, `Missing EN description for widget ${widget.id}`);
+    assert.equal(hasPersianScript(meta.label), false, `Persian leaked in EN widget label: ${widget.id}`);
+    assert.equal(hasPersianScript(meta.description), false, `Persian leaked in EN widget description: ${widget.id}`);
+  }
+
+  // Every camera policy must resolve to clean English text
+  for (const policy of Object.keys(CAMERA_POLICY_META) as CameraPolicy[]) {
+    const meta = getLocalizedCameraPolicyMeta(policy, 'en');
+    assert.ok(meta.label.trim().length > 0, `Missing EN label for camera policy ${policy}`);
+    assert.ok(meta.description.trim().length > 0, `Missing EN description for camera policy ${policy}`);
+    assert.equal(hasPersianScript(meta.label), false, `Persian leaked in EN camera policy: ${policy}`);
+  }
+
+  // Every help category & topic must have English title, summary, and steps
+  const enHelpCats = getLocalizedHelpCategories('en');
+  assert.ok(enHelpCats.length >= 6);
+  for (const cat of enHelpCats) {
+    assert.ok(cat.label.trim().length > 0);
+    assert.equal(hasPersianScript(cat.label), false, `Persian leaked in EN help category: ${cat.id}`);
+  }
+  const enHelpTopics = getLocalizedHelpTopics('en');
+  assert.equal(enHelpTopics.length, BROWSER_HELP_TOPICS.length);
+  for (const topic of enHelpTopics) {
+    assert.ok(topic.title.trim().length > 0, `Missing EN title for help topic ${topic.id}`);
+    assert.ok(topic.summary.trim().length > 0, `Missing EN summary for help topic ${topic.id}`);
+    assert.ok(topic.steps.length > 0, `Missing EN steps for help topic ${topic.id}`);
+    assert.equal(hasPersianScript(topic.title), false, `Persian leaked in EN help title: ${topic.id}`);
+    assert.equal(hasPersianScript(topic.summary), false, `Persian leaked in EN help summary: ${topic.id}`);
+  }
+
+  // Every Sepanj Web Store category & app must have English name, subtitle, and description
+  const enStoreCats = getLocalizedStoreCategories('en');
+  assert.ok(enStoreCats.length >= 5);
+  for (const cat of enStoreCats) {
+    assert.ok(cat.label.trim().length > 0);
+    assert.equal(hasPersianScript(cat.label), false, `Persian leaked in EN store category: ${cat.id}`);
+  }
+  const enStoreApps = getLocalizedStoreApps('en');
+  assert.equal(enStoreApps.length, SEPANJ_STORE_APPS.length);
+  for (const app of enStoreApps) {
+    assert.ok(app.name.trim().length > 0, `Missing EN name for store app ${app.id}`);
+    assert.ok(app.subtitle.trim().length > 0, `Missing EN subtitle for store app ${app.id}`);
+    assert.ok(app.description.trim().length > 0, `Missing EN description for store app ${app.id}`);
+    assert.equal(hasPersianScript(app.name), false, `Persian leaked in EN store app name: ${app.id}`);
+    assert.equal(hasPersianScript(app.subtitle), false, `Persian leaked in EN store app subtitle: ${app.id}`);
+  }
+
+  // English cleanReader footer & slide HTML
+  assert.equal(BROWSER_PDF_CREDIT_TEXT_EN, 'Prepared with Sepanj Browser');
+  assert.equal(
+    resolvePdfFooterParts({ includeBrowserCredit: true, customWatermark: 'Physics' }, 'en').combined,
+    'Prepared with Sepanj Browser • Physics'
+  );
+  const enSlidesHtml = buildSlidesPrintableHtml(
+    'Physics',
+    [
+      {
+        id: 's1',
+        index: 1,
+        dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+        width: 1280,
+        height: 720,
+        diffPercent: 100,
+        capturedAt: 1000,
+      },
+    ],
+    { includeBrowserCredit: true, customWatermark: '' },
+    'en'
+  );
+  assert.ok(enSlidesHtml && enSlidesHtml.includes('dir="ltr"'));
+  assert.ok(enSlidesHtml && enSlidesHtml.includes('Prepared with Sepanj Browser'));
+  assert.ok(enSlidesHtml && enSlidesHtml.includes('Slide 1 of 1'));
+
+  // English navigation & domain validation messages
+  const enBlocked = resolveNavigationInput('file:///etc/passwd', defaultPrivacy, { lang: 'en' });
+  assert.equal(enBlocked.status, 'blocked-protocol');
+  assert.equal(hasPersianScript(enBlocked.displayTitle || ''), false);
+
+  const enDomainErr = validateCustomBlockedDomain('not a domain', [], 'en');
+  assert.equal(enDomainErr.ok, false);
+  if (!enDomainErr.ok) {
+    assert.equal(hasPersianScript(enDomainErr.error), false);
+  }
 });
