@@ -1322,13 +1322,31 @@ async function openExtensionPopupWindow(idOrRuntimeId) {
 // ============================================================================
 // 5. MAIN WINDOW CREATION
 // ============================================================================
+function resolveAppIconPath() {
+  const candidates =
+    process.platform === 'win32'
+      ? [
+          path.join(__dirname, '../build/icon.ico'),
+          path.join(__dirname, '../build/icon.png'),
+          path.join(__dirname, '../dist/icon.png'),
+        ]
+      : [
+          path.join(__dirname, '../build/icon.png'),
+          path.join(__dirname, '../dist/icon.png'),
+          path.join(__dirname, '../build/icon.ico'),
+        ];
+  return candidates.find((p) => fs.existsSync(p));
+}
+
 async function createMainWindow() {
+  const appIconPath = resolveAppIconPath();
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 900,
     minWidth: 960,
     minHeight: 640,
     title: 'مرورگر سپنج — Sepanj Browser',
+    ...(appIconPath ? { icon: appIconPath } : {}),
     backgroundColor: '#F5F6F8',
     webPreferences: {
       preload: path.join(__dirname, 'preload-ui.cjs'),

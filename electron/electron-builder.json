@@ -16,6 +16,8 @@
     "electron/privacy-blocker.js",
     "electron/crx-installer.js",
     "electron/auto-updater.js",
+    "build/icon.png",
+    "build/icon.ico",
     "!electron/compile.js",
     "!electron/*.test.*"
   ],
@@ -32,6 +34,7 @@
     "main": "electron/main.js"
   },
   "win": {
+    "icon": "build/icon.ico",
     "target": [
       {
         "target": "nsis",
@@ -52,7 +55,10 @@
     "allowToChangeInstallationDirectory": true,
     "createDesktopShortcut": true,
     "createStartMenuShortcut": true,
-    "shortcutName": "مرورگر سپنج"
+    "shortcutName": "مرورگر سپنج",
+    "installerIcon": "build/icon.ico",
+    "uninstallerIcon": "build/icon.ico",
+    "installerHeaderIcon": "build/icon.ico"
   },
   "portable": {
     "artifactName": "Sepanj-Browser-Portable-${version}-${arch}.exe"

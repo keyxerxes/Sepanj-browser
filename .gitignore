@@ -1,6 +1,8 @@
 node_modules/
 electron/node_modules/
-build/
+build/*
+!build/icon.png
+!build/icon.ico
 dist/
 release/
 coverage/
