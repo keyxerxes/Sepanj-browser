@@ -418,7 +418,8 @@ test('supports Webcam Freeze-Frame policy, Clean Reader helpers, and Slide-Snapp
   });
   assert.ok(htmlWithCredit && htmlWithCredit.includes('تهیه شده توسط مرورگر سپنج'));
   assert.ok(htmlWithCredit && htmlWithCredit.includes('استاد رضایی &lt;script&gt;'));
-  assert.ok(htmlWithCredit && htmlWithCredit.includes('.img-wrap { flex: 1; min-height: 0;'));
+  assert.ok(htmlWithCredit && htmlWithCredit.includes('.img-wrap { flex: 1; min-height: 0; position: relative;'));
+  assert.ok(htmlWithCredit && htmlWithCredit.includes('break-inside: avoid;'));
 
   const htmlWithoutFooter = buildSlidesPrintableHtml('فیزیک', sampleSlides, {
     includeBrowserCredit: false,

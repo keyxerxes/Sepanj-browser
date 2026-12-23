@@ -2208,7 +2208,10 @@ export default function App() {
   const handleExportSlidesPdf = async () => {
     if (snappedSlides.length === 0) return;
     const bridge = getElectronBridge();
-    const title = activeTab?.title ? `اسلایدهای ${activeTab.title}` : 'آلبوم اسلایدهای کلاس';
+    const watchedTab = slideSnapperTabId
+      ? state.tabs.find((t) => t.id === slideSnapperTabId)
+      : activeTab;
+    const title = watchedTab?.title ? `اسلایدهای ${watchedTab.title}` : 'آلبوم اسلایدهای کلاس';
     setExportingPdf(true);
     try {
       if (bridge?.isElectron && bridge.exportCleanPdf) {

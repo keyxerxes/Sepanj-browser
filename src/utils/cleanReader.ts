@@ -274,11 +274,18 @@ function triggerHiddenIframePrint(html: string): boolean {
     document.body.appendChild(iframe);
 
     const cleanup = () => {
-      window.setTimeout(() => {
+      let cleaned = false;
+      const removeFrame = () => {
+        if (cleaned) return;
+        cleaned = true;
         try {
           iframe.remove();
         } catch {}
-      }, 1500);
+      };
+      try {
+        iframe.contentWindow?.addEventListener('afterprint', removeFrame, { once: true });
+      } catch {}
+      window.setTimeout(removeFrame, 60000);
     };
 
     iframe.onload = () => {
@@ -429,13 +436,14 @@ export function buildSlidesPrintableHtml(
 <meta charset="utf-8" />
 <title>${escapeHtmlText(title || 'اسلایدها')}</title>
 <style>
-  @page { size: A4 landscape; margin: 10mm; }
-  body { margin: 0; font-family: Vazirmatn, Tahoma, system-ui, sans-serif; background: #fff; color: #0f172a; }
-  .slide { page-break-after: always; display: flex; flex-direction: column; height: 185mm; box-sizing: border-box; }
-  .slide:last-child { page-break-after: auto; }
+  @page { size: A4 landscape; margin: 8mm; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; font-family: Vazirmatn, Tahoma, system-ui, sans-serif; background: #fff; color: #0f172a; }
+  .slide { break-inside: avoid; page-break-inside: avoid; break-after: page; page-break-after: always; display: flex; flex-direction: column; width: 277mm; height: 188mm; max-height: 188mm; overflow: hidden; }
+  .slide:last-child { break-after: auto; page-break-after: auto; }
   .head { flex-shrink: 0; display: flex; justify-content: space-between; font-size: 11px; color: #475569; margin-bottom: 6px; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; }
-  .img-wrap { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-  img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; border-radius: 4px; border: 1px solid #e5e7eb; }
+  .img-wrap { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+  img { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; border-radius: 4px; border: 1px solid #e5e7eb; }
   .pdf-footer { flex-shrink: 0; margin-top: 6px; padding-top: 5px; border-top: 1px solid #e2e8f0; display: flex; align-items: center; justify-content: ${
     footer.credit && footer.watermark ? 'space-between' : 'center'
   }; gap: 12px; font-size: 10.5px; color: #475569; }

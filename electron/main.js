@@ -2158,8 +2158,10 @@ function registerIpcHandlers() {
 
     const htmlDoc = `<!DOCTYPE html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><title>${esc(docTitle)}</title>
       <style>
-        @page { ${isSlides ? 'size: A4 landscape; margin: 10mm;' : 'margin: 16mm;'} }
-        body { font-family: Tahoma, Arial, sans-serif; color: #111827; line-height: 1.85; font-size: 13.5px; margin: 0; background: #fff; }
+        @page { ${isSlides ? 'size: A4 landscape; margin: 8mm;' : 'size: A4 portrait; margin: 16mm;'} }
+        * { box-sizing: border-box; }
+        html, body { margin: 0; padding: 0; background: #fff; color: #111827; font-family: Vazirmatn, Tahoma, Arial, sans-serif; }
+        body { line-height: 1.85; font-size: 13.5px; }
         article { max-width: 720px; margin: 0 auto; }
         h1 { font-size: 22px; line-height: 1.45; margin-bottom: 6px; }
         h2, h3, h4 { margin-top: 22px; margin-bottom: 8px; }
@@ -2171,11 +2173,11 @@ function registerIpcHandlers() {
         article img { max-width: 100%; height: auto; border-radius: 8px; margin: 10px 0; }
         ul { padding-inline-start: 22px; }
         li { margin-bottom: 6px; }
-        .slide-page { page-break-after: always; display: flex; flex-direction: column; height: 185mm; box-sizing: border-box; }
-        .slide-page:last-child { page-break-after: auto; }
+        .slide-page { display: flex; flex-direction: column; width: 277mm; height: 188mm; max-height: 188mm; overflow: hidden; break-inside: avoid; page-break-inside: avoid; break-after: page; page-break-after: always; }
+        .slide-page:last-child { break-after: auto; page-break-after: auto; }
         .slide-head { flex-shrink: 0; display: flex; justify-content: space-between; font-size: 11px; color: #4B5563; margin-bottom: 6px; border-bottom: 1px solid #E5E7EB; padding-bottom: 4px; }
-        .slide-img-wrap { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-        .slide-img-wrap img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; border-radius: 4px; border: 1px solid #E5E7EB; }
+        .slide-img-wrap { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+        .slide-img-wrap img { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; border-radius: 4px; border: 1px solid #E5E7EB; }
         .pdf-footer { flex-shrink: 0; margin-top: 6px; padding-top: 5px; border-top: 1px solid #E5E7EB; display: flex; align-items: center; justify-content: ${
           browserCredit && customWatermark ? 'space-between' : 'center'
         }; gap: 12px; font-size: 10.5px; color: #475569; }
@@ -2211,6 +2213,8 @@ function registerIpcHandlers() {
         },
       });
       await printWin.loadFile(tempHtmlPath);
+      const slideCount = isSlides && Array.isArray(payload.slides) ? payload.slides.length : 1;
+      const decodeTimeoutMs = Math.min(30000, Math.max(5000, slideCount * 500));
       await printWin.webContents
         .executeJavaScript(
           `Promise.race([
@@ -2219,7 +2223,7 @@ function registerIpcHandlers() {
                 ? (typeof img.decode === 'function' ? img.decode().catch(() => {}) : Promise.resolve())
                 : new Promise((res) => { img.addEventListener('load', res, { once: true }); img.addEventListener('error', res, { once: true }); })
             )),
-            new Promise((res) => setTimeout(res, 4000))
+            new Promise((res) => setTimeout(res, ${decodeTimeoutMs}))
           ])`,
           true
         )
@@ -2227,8 +2231,12 @@ function registerIpcHandlers() {
       const printOpts = {
         printBackground: true,
         landscape,
+        pageSize: 'A4',
+        preferCSSPageSize: true,
       };
-      if (!isSlides && hasFooter) {
+      if (isSlides) {
+        printOpts.margins = { top: 0, bottom: 0, left: 0, right: 0 };
+      } else if (hasFooter) {
         printOpts.displayHeaderFooter = true;
         printOpts.headerTemplate = '<span></span>';
         printOpts.margins = { top: 0.55, bottom: 0.78, left: 0.55, right: 0.55 };
