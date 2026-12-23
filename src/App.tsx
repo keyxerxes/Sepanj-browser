@@ -69,6 +69,7 @@ import type {
   SlideCropRect,
   CapturedSlideItem,
   PdfFooterOptions,
+  SlidePdfCompressionOptions,
   AppUpdateState,
   PerformanceSettings,
   BossModeSettings,
@@ -88,6 +89,7 @@ import {
   isLocalFileUrl,
   extractDisplayTitleFromUrl,
   localPathToFileUrl,
+  formatBytes,
 } from './utils/browserEngine';
 import {
   DEFAULT_TOOLBAR_LAYOUT,
@@ -136,7 +138,11 @@ import {
   printCleanArticleInBrowser,
   printSlidesInBrowser,
 } from './utils/cleanReader';
-import { cropCanvasAndComputeDiff } from './utils/slideSnapper';
+import {
+  DEFAULT_SLIDE_PDF_COMPRESSION,
+  cropCanvasAndComputeDiff,
+  optimizeSlidesForPdf,
+} from './utils/slideSnapper';
 import {
   DEFAULT_BOSS_MODE_SETTINGS,
   DEFAULT_PERFORMANCE_SETTINGS,
@@ -242,7 +248,13 @@ interface ElectronBridgeApi {
     slides?: CapturedSlideItem[];
     footerOptions?: PdfFooterOptions;
     lang?: BrowserLanguage;
-  }) => Promise<{ ok?: boolean; canceled?: boolean; filePath?: string; error?: string }>;
+  }) => Promise<{
+    ok?: boolean;
+    canceled?: boolean;
+    filePath?: string;
+    fileSizeBytes?: number;
+    error?: string;
+  }>;
   setLanguage?: (lang: BrowserLanguage) => Promise<unknown>;
   downloadAssetUrl?: (url: string) => Promise<{ ok?: boolean }>;
   onZapperExited?: (cb: (payload: { tabId?: string }) => void) => () => void;
@@ -563,7 +575,7 @@ export default function App() {
   const [passwordPrompt, setPasswordPrompt] = useState<PasswordPromptRequest | null>(null);
   const [updateState, setUpdateState] = useState<AppUpdateState>({
     status: 'idle',
-    currentVersion: '1.2.0',
+    currentVersion: '1.2.1',
     latestVersion: null,
     releaseNotes: '',
     isPortable: false,
@@ -612,6 +624,24 @@ export default function App() {
   const [slideSnapperPreviewUrl, setSlideSnapperPreviewUrl] = useState<string | null>(null);
   const [slideSnapperPreviewLoading, setSlideSnapperPreviewLoading] = useState(false);
   const [snappedSlides, setSnappedSlides] = useState<CapturedSlideItem[]>([]);
+  const [slidePdfProgress, setSlidePdfProgress] = useState<{ done: number; total: number } | null>(null);
+  const [slidePdfCompression, setSlidePdfCompression] = useState<SlidePdfCompressionOptions>(() => {
+    try {
+      const raw = localStorage.getItem('sepanj_slide_pdf_compression_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<SlidePdfCompressionOptions>;
+        const mode =
+          parsed.mode === 'compact' || parsed.mode === 'original' || parsed.mode === 'auto'
+            ? parsed.mode
+            : 'auto';
+        return {
+          mode,
+          dedupeSimilar: typeof parsed.dedupeSimilar === 'boolean' ? parsed.dedupeSimilar : mode !== 'original',
+        };
+      }
+    } catch {}
+    return DEFAULT_SLIDE_PDF_COMPRESSION;
+  });
   const [bossModeActive, setBossModeActive] = useState(false);
   const [replayModalOpen, setReplayModalOpen] = useState(false);
   const [replayTabId, setReplayTabId] = useState<string | null>(null);
@@ -636,6 +666,12 @@ export default function App() {
       localStorage.setItem('sepanj_pdf_footer_options_v1', JSON.stringify(pdfFooterOptions));
     } catch {}
   }, [pdfFooterOptions]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('sepanj_slide_pdf_compression_v1', JSON.stringify(slidePdfCompression));
+    } catch {}
+  }, [slidePdfCompression]);
 
   const addressInputRef = useRef<HTMLInputElement | null>(null);
   const viewportMainRef = useRef<HTMLElement | null>(null);
@@ -2514,8 +2550,10 @@ export default function App() {
           height: cropped.height,
           diffPercent: cropped.diffPercent,
           capturedAt: Date.now(),
+          signature: Array.from(cropped.signature),
+          manual: forceSave,
         };
-        setSnappedSlides((prev) => [...prev, item].slice(-200));
+        setSnappedSlides((prev) => [...prev, item].slice(-500));
         if (forceSave) {
           showQuickNotice(
             localizePair(
@@ -2593,9 +2631,14 @@ export default function App() {
   };
 
   const handleDownloadSingleSlide = (slide: CapturedSlideItem) => {
+    const ext = slide.dataUrl.startsWith('data:image/webp')
+      ? 'webp'
+      : slide.dataUrl.startsWith('data:image/jpeg')
+        ? 'jpg'
+        : 'png';
     const link = document.createElement('a');
     link.href = slide.dataUrl;
-    link.download = `sepanj-slide-${String(slide.index).padStart(2, '0')}.png`;
+    link.download = `sepanj-slide-${String(slide.index).padStart(2, '0')}.${ext}`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -2611,20 +2654,33 @@ export default function App() {
       ? tr(`اسلایدهای ${watchedTab.title}`, `${watchedTab.title} Slides`)
       : tr('آلبوم اسلایدهای کلاس', 'Class Slides Album');
     setExportingPdf(true);
+    setSlidePdfProgress({ done: 0, total: snappedSlides.length });
     try {
+      const optimized = await optimizeSlidesForPdf(
+        snappedSlides,
+        slidePdfCompression,
+        (done, total) => setSlidePdfProgress({ done, total })
+      );
+      if (optimized.slides.length === 0) return;
+
       if (bridge?.isElectron && bridge.exportCleanPdf) {
         const res = await bridge.exportCleanPdf({
           kind: 'slides',
           title,
-          slides: snappedSlides,
+          slides: optimized.slides,
           footerOptions: pdfFooterOptions,
           lang: language,
         });
         if (res?.ok) {
+          const finalBytes = res.fileSizeBytes ?? optimized.optimizedBytes;
+          const savedPct =
+            optimized.originalBytes > 0
+              ? Math.max(0, Math.round((1 - finalBytes / optimized.originalBytes) * 100))
+              : 0;
           showQuickNotice(
             tr(
-              `آلبوم PDF با ${snappedSlides.length} اسلاید ذخیره شد.`,
-              `PDF album saved with ${snappedSlides.length} slides.`
+              `آلبوم PDF با ${optimized.slides.length} اسلاید ذخیره شد (${formatBytes(finalBytes)}${savedPct >= 5 ? ` • ${savedPct}٪ کاهش حجم` : ''}).`,
+              `PDF album saved with ${optimized.slides.length} slides (${formatBytes(finalBytes)}${savedPct >= 5 ? ` • ${savedPct}% smaller` : ''}).`
             )
           );
         } else if (!res?.canceled) {
@@ -2633,14 +2689,18 @@ export default function App() {
           );
         }
       } else {
-        const ok = printSlidesInBrowser(title, snappedSlides, pdfFooterOptions, language);
+        const ok = printSlidesInBrowser(title, optimized.slides, pdfFooterOptions, language);
         if (ok) {
           showQuickNotice(
-            tr('پنجره ذخیره آلبوم PDF اسلایدها باز شد.', 'Slides PDF export window opened.')
+            tr(
+              `پنجره ذخیره آلبوم PDF با ${optimized.slides.length} اسلاید بهینه‌شده باز شد.`,
+              `Optimized slides PDF export window opened (${optimized.slides.length} slides).`
+            )
           );
         }
       }
     } finally {
+      setSlidePdfProgress(null);
       setExportingPdf(false);
     }
   };
@@ -4952,7 +5012,9 @@ export default function App() {
         previewLoading={slideSnapperPreviewLoading}
         slides={snappedSlides}
         exportingPdf={exportingPdf}
+        pdfExportProgress={slidePdfProgress}
         pdfFooterOptions={pdfFooterOptions}
+        pdfCompression={slidePdfCompression}
         onClose={() => setSlideSnapperOpen(false)}
         onRefreshPreview={() => {
           void refreshSlideSnapperPreview();
@@ -4982,6 +5044,7 @@ export default function App() {
           void handleExportSlidesPdf();
         }}
         onChangePdfFooterOptions={setPdfFooterOptions}
+        onChangePdfCompression={setSlidePdfCompression}
       />
 
       {/* Rolling Class Replay Buffer (Video + Tab Audio) Modal */}

@@ -304,6 +304,15 @@ export interface CapturedSlideItem {
   height: number;
   diffPercent: number;
   capturedAt: number;
+  signature?: number[];
+  manual?: boolean;
+}
+
+export type SlidePdfCompressionMode = 'auto' | 'compact' | 'original';
+
+export interface SlidePdfCompressionOptions {
+  mode: SlidePdfCompressionMode;
+  dedupeSimilar: boolean;
 }
 
 export interface PdfFooterOptions {

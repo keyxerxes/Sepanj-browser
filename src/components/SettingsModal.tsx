@@ -1594,7 +1594,7 @@ export function SettingsModal({
                       dir="ltr"
                       className="font-mono-code rounded-xl border border-indigo-200 dark:border-indigo-900/70 bg-white dark:bg-[#10131A] px-3 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300"
                     >
-                      v{updateState?.currentVersion || '1.2.0'}
+                      v{updateState?.currentVersion || '1.2.1'}
                     </span>
                     <span className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#10131A] px-2.5 py-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
                       {!isElectron

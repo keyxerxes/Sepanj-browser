@@ -461,7 +461,7 @@ export function buildSlidesPrintableHtml(
   .slide:last-child { break-after: auto; page-break-after: auto; }
   .head { flex-shrink: 0; display: flex; justify-content: space-between; font-size: 11px; color: #475569; margin-bottom: 6px; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; }
   .img-wrap { flex: 1; min-height: 0; position: relative; overflow: hidden; }
-  img { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; border-radius: 4px; border: 1px solid #e5e7eb; }
+  img { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; border: 1px solid #e5e7eb; }
   .pdf-footer { flex-shrink: 0; margin-top: 6px; padding-top: 5px; border-top: 1px solid #e2e8f0; display: flex; align-items: center; justify-content: ${
     footer.credit && footer.watermark ? 'space-between' : 'center'
   }; gap: 12px; font-size: 10.5px; color: #475569; }

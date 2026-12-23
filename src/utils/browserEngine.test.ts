@@ -37,7 +37,11 @@ import {
 import { CAMERA_POLICY_META } from './mediaProcessor';
 import {
   computeSignatureDiffPercent,
+  estimateCompressedSlidesPdfBytes,
+  estimateDataUrlBytes,
   normalizeSlideCropRect,
+  pruneRedundantSlides,
+  resolveAdaptiveSlidePdfProfile,
 } from './slideSnapper';
 import {
   BROWSER_PDF_CREDIT_TEXT,
@@ -1050,3 +1054,63 @@ test('opens local disk paths (Windows/UNC/POSIX/file://), detects inline media/P
   assert.equal(remoteHttpToFile.action, 'block');
   assert.equal(remoteHttpToFile.reason, 'remote-file-access');
 });
+
+test('compresses Slide-Snapper PDF decks adaptively, prunes near-duplicates while keeping latest board state, and preserves manual snaps', () => {
+  // Base64 byte size estimator handles padding accurately
+  const helloB64 = Buffer.from('Hello Sepanj!').toString('base64');
+  assert.equal(estimateDataUrlBytes(`data:text/plain;base64,${helloB64}`), 13);
+
+  // Adaptive profile tightens resolution & JPEG quality as long-class slide count rises
+  const shortAuto = resolveAdaptiveSlidePdfProfile(12, 'auto');
+  const longAuto = resolveAdaptiveSlidePdfProfile(120, 'auto');
+  const compactLong = resolveAdaptiveSlidePdfProfile(120, 'compact');
+  const original = resolveAdaptiveSlidePdfProfile(120, 'original');
+
+  assert.equal(shortAuto.reencode, true);
+  assert.ok(shortAuto.maxWidth > longAuto.maxWidth);
+  assert.ok(shortAuto.jpegQuality > longAuto.jpegQuality);
+  assert.ok(compactLong.jpegQuality < longAuto.jpegQuality);
+  assert.ok(longAuto.sharpenAmount > 0);
+  assert.equal(original.reencode, false);
+
+  // Duplicate pruning keeps the LATEST frame in a near-identical auto cluster,
+  // preserves genuinely distinct slides, and NEVER drops manual snaps
+  const sigA = [100, 100, 100, 100, 100, 100, 100, 100, 100, 100];
+  const sigA2 = [102, 100, 100, 100, 100, 100, 100, 100, 100, 100]; // 0% changed
+  const sigB = [220, 220, 220, 100, 100, 100, 100, 100, 100, 100]; // 30% changed
+  const dummyPng = `data:image/png;base64,${Buffer.alloc(180_000, 1).toString('base64')}`;
+
+  const deck = [
+    { id: 's1', index: 1, dataUrl: dummyPng, width: 1920, height: 1080, diffPercent: 100, capturedAt: 1000, signature: sigA, manual: false },
+    { id: 's2', index: 2, dataUrl: dummyPng, width: 1920, height: 1080, diffPercent: 0.5, capturedAt: 2000, signature: sigA2, manual: false },
+    { id: 's3', index: 3, dataUrl: dummyPng, width: 1920, height: 1080, diffPercent: 30, capturedAt: 3000, signature: sigB, manual: true },
+    { id: 's4', index: 4, dataUrl: dummyPng, width: 1920, height: 1080, diffPercent: 0.5, capturedAt: 4000, signature: sigB, manual: false },
+  ];
+
+  const pruned = pruneRedundantSlides(deck, 2.5);
+  assert.deepEqual(
+    pruned.kept.map((s) => s.id),
+    ['s2', 's3']
+  );
+  assert.equal(pruned.removedCount, 2);
+
+  // 120-slide 1.5h class deck shows dramatic estimated PDF reduction under 'auto' & 'compact'
+  const bigClassDeck = Array.from({ length: 120 }, (_, i) => ({
+    id: `slide-${i}`,
+    index: i + 1,
+    dataUrl: dummyPng,
+    width: 1920,
+    height: 1080,
+    diffPercent: 25,
+    capturedAt: i * 45_000,
+  }));
+
+  const autoEst = estimateCompressedSlidesPdfBytes(bigClassDeck, { mode: 'auto', dedupeSimilar: true });
+  const compactEst = estimateCompressedSlidesPdfBytes(bigClassDeck, { mode: 'compact', dedupeSimilar: true });
+  const origEst = estimateCompressedSlidesPdfBytes(bigClassDeck, { mode: 'original', dedupeSimilar: false });
+
+  assert.ok(autoEst.savingsPercent >= 40);
+  assert.ok(compactEst.estimatedPdfBytes < autoEst.estimatedPdfBytes);
+  assert.ok(autoEst.estimatedPdfBytes < origEst.estimatedPdfBytes);
+});
+

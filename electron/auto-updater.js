@@ -195,7 +195,7 @@ function formatUpdaterErrorMessage(err) {
 function createAutoUpdaterController({ app, ipcMain, shell, net, getMainWindow, beforeInstall }) {
   const isPortable = isPortableBuild(process.env);
   const currentVersion =
-    typeof app.getVersion === 'function' ? app.getVersion() : '1.2.0';
+    typeof app.getVersion === 'function' ? app.getVersion() : '1.2.1';
   const isPackaged = Boolean(app.isPackaged);
 
   let autoUpdater = null;

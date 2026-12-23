@@ -2551,7 +2551,7 @@ function registerIpcHandlers() {
         .slide-page:last-child { break-after: auto; page-break-after: auto; }
         .slide-head { flex-shrink: 0; display: flex; justify-content: space-between; font-size: 11px; color: #4B5563; margin-bottom: 6px; border-bottom: 1px solid #E5E7EB; padding-bottom: 4px; }
         .slide-img-wrap { flex: 1; min-height: 0; position: relative; overflow: hidden; }
-        .slide-img-wrap img { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; border-radius: 4px; border: 1px solid #E5E7EB; }
+        .slide-img-wrap img { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; border: 1px solid #E5E7EB; }
         .pdf-footer { flex-shrink: 0; margin-top: 6px; padding-top: 5px; border-top: 1px solid #E5E7EB; display: flex; align-items: center; justify-content: ${
           browserCredit && customWatermark ? 'space-between' : 'center'
         }; gap: 12px; font-size: 10.5px; color: #475569; }
@@ -2588,7 +2588,7 @@ function registerIpcHandlers() {
       });
       await printWin.loadFile(tempHtmlPath);
       const slideCount = isSlides ? Math.max(1, validSlideCount) : 1;
-      const decodeTimeoutMs = Math.min(30000, Math.max(5000, slideCount * 500));
+      const decodeTimeoutMs = Math.min(60000, Math.max(5000, slideCount * 500));
       await printWin.webContents
         .executeJavaScript(
           `Promise.race([
@@ -2626,7 +2626,7 @@ function registerIpcHandlers() {
       }
       const pdfBuf = await printWin.webContents.printToPDF(printOpts);
       fs.writeFileSync(saveRes.filePath, pdfBuf);
-      return { ok: true, filePath: saveRes.filePath };
+      return { ok: true, filePath: saveRes.filePath, fileSizeBytes: pdfBuf.length };
     } catch (err) {
       return { ok: false, error: err?.message || 'PDF export failed' };
     } finally {

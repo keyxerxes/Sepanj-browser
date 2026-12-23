@@ -6,6 +6,7 @@ import {
   Download,
   FileDown,
   Maximize2,
+  Minimize2,
   Pause,
   Play,
   RefreshCw,
@@ -17,9 +18,15 @@ import type {
   CapturedSlideItem,
   PdfFooterOptions,
   SlideCropRect,
+  SlidePdfCompressionMode,
+  SlidePdfCompressionOptions,
 } from '../types/browser';
 import { BROWSER_PDF_CREDIT_TEXT } from '../utils/cleanReader';
-import { normalizeSlideCropRect } from '../utils/slideSnapper';
+import { formatBytes } from '../utils/browserEngine';
+import {
+  estimateCompressedSlidesPdfBytes,
+  normalizeSlideCropRect,
+} from '../utils/slideSnapper';
 import { useI18n } from '../i18n';
 
 interface SlideSnapperModalProps {
@@ -33,7 +40,9 @@ interface SlideSnapperModalProps {
   previewLoading: boolean;
   slides: CapturedSlideItem[];
   exportingPdf: boolean;
+  pdfExportProgress?: { done: number; total: number } | null;
   pdfFooterOptions: PdfFooterOptions;
+  pdfCompression: SlidePdfCompressionOptions;
   onClose: () => void;
   onRefreshPreview: () => void;
   onChangeCrop: (crop: SlideCropRect | null) => void;
@@ -49,6 +58,7 @@ interface SlideSnapperModalProps {
   onDownloadSlide: (slide: CapturedSlideItem) => void;
   onExportSlidesPdf: () => void;
   onChangePdfFooterOptions: (next: PdfFooterOptions) => void;
+  onChangePdfCompression: (next: SlidePdfCompressionOptions) => void;
 }
 
 export function SlideSnapperModal({
@@ -62,7 +72,9 @@ export function SlideSnapperModal({
   previewLoading,
   slides,
   exportingPdf,
+  pdfExportProgress,
   pdfFooterOptions,
+  pdfCompression,
   onClose,
   onRefreshPreview,
   onChangeCrop,
@@ -78,6 +90,7 @@ export function SlideSnapperModal({
   onDownloadSlide,
   onExportSlidesPdf,
   onChangePdfFooterOptions,
+  onChangePdfCompression,
 }: SlideSnapperModalProps) {
   const { isEn, dir, locale } = useI18n();
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -161,6 +174,30 @@ export function SlideSnapperModal({
 
   const activeCrop = draftCrop || crop;
   const creditLabel = isEn ? 'Captured with Sepanj Browser' : BROWSER_PDF_CREDIT_TEXT;
+  const sizeEstimate = estimateCompressedSlidesPdfBytes(slides, pdfCompression);
+  const removedDupesEstimate = Math.max(0, sizeEstimate.rawSlideCount - sizeEstimate.estimatedSlideCount);
+
+  const COMPRESSION_PRESETS: Array<{
+    mode: SlidePdfCompressionMode;
+    label: string;
+    sub: string;
+  }> = [
+    {
+      mode: 'auto',
+      label: isEn ? 'Smart Auto' : 'هوشمند (خودکار)',
+      sub: isEn ? 'Balanced size & crisp text' : 'کاهش بالا با حفظ وضوح متن',
+    },
+    {
+      mode: 'compact',
+      label: isEn ? 'Compact (90m+)' : 'فشرده (کلاس طولانی)',
+      sub: isEn ? 'Smallest PDF size' : 'حداقل حجم برای کلاس ۱.۵ ساعته',
+    },
+    {
+      mode: 'original',
+      label: isEn ? 'Original' : 'کیفیت اصلی',
+      sub: isEn ? 'No recompression' : 'بدون فشرده‌سازی مجدد',
+    },
+  ];
 
   return (
     <div
@@ -517,15 +554,106 @@ export function SlideSnapperModal({
                       <FileDown className="h-3.5 w-3.5" />
                       <span>
                         {exportingPdf
-                          ? isEn
-                            ? 'Building...'
-                            : 'در حال ساخت...'
+                          ? pdfExportProgress && pdfExportProgress.total > 0
+                            ? isEn
+                              ? `Optimizing ${pdfExportProgress.done}/${pdfExportProgress.total}...`
+                              : `بهینه‌سازی ${pdfExportProgress.done}/${pdfExportProgress.total}...`
+                            : isEn
+                              ? 'Building PDF...'
+                              : 'در حال ساخت PDF...'
                           : isEn
                             ? 'Export PDF Album'
                             : 'خروجی PDF یکجا'}
                       </span>
                     </button>
                   </>
+                )}
+              </div>
+            </div>
+
+            {/* Automatic PDF Compression & Deduplication Bar */}
+            <div className="border-b border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-[#161922] px-3.5 py-2.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                  <Minimize2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span>
+                    {isEn ? 'Auto PDF Size Reduction' : 'کاهش حجم خودکار خروجی PDF'}
+                  </span>
+                </div>
+                {slides.length > 0 && (
+                  <div
+                    dir="ltr"
+                    className="font-mono-code rounded-md border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300"
+                  >
+                    {formatBytes(sizeEstimate.rawBytes)} → ~{formatBytes(sizeEstimate.estimatedPdfBytes)}
+                    {sizeEstimate.savingsPercent > 0 ? ` (-${sizeEstimate.savingsPercent}%)` : ''}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5">
+                {COMPRESSION_PRESETS.map((preset) => (
+                  <button
+                    key={preset.mode}
+                    type="button"
+                    title={preset.sub}
+                    onClick={() =>
+                      onChangePdfCompression({
+                        ...pdfCompression,
+                        mode: preset.mode,
+                        dedupeSimilar:
+                          preset.mode === 'original'
+                            ? false
+                            : pdfCompression.mode === 'original'
+                              ? true
+                              : pdfCompression.dedupeSimilar,
+                      })
+                    }
+                    className={`rounded-lg px-2 py-1.5 text-center transition-colors ${
+                      pdfCompression.mode === preset.mode
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'bg-slate-50 dark:bg-[#1D212C] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <div className="text-[10.5px] font-semibold leading-tight">{preset.label}</div>
+                    <div
+                      className={`mt-0.5 truncate text-[9px] ${
+                        pdfCompression.mode === preset.mode
+                          ? 'text-emerald-50'
+                          : 'text-slate-400 dark:text-slate-500'
+                      }`}
+                    >
+                      {preset.sub}
+                    </div>
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                <label className="inline-flex items-center gap-2 cursor-pointer select-none text-[10.5px] text-slate-600 dark:text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={pdfCompression.dedupeSimilar}
+                    onChange={(e) =>
+                      onChangePdfCompression({
+                        ...pdfCompression,
+                        dedupeSimilar: e.target.checked,
+                      })
+                    }
+                    className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                  />
+                  <span>
+                    {isEn
+                      ? 'Auto-skip near-duplicate frames (keeps latest board writing)'
+                      : 'حذف خودکار فریم‌های مشابه و تکراری (حفظ آخرین نوشته تخته)'}
+                  </span>
+                </label>
+                {removedDupesEstimate > 0 && (
+                  <span className="text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                    {isEn
+                      ? `-${removedDupesEstimate} duplicate(s)`
+                      : `حذف ${removedDupesEstimate} فریم تکراری`}
+                  </span>
                 )}
               </div>
             </div>
@@ -575,7 +703,7 @@ export function SlideSnapperModal({
                           <button
                             type="button"
                             onClick={() => onDownloadSlide(slide)}
-                            title={isEn ? 'Save PNG image' : 'ذخیره عکس PNG'}
+                            title={isEn ? 'Save slide image' : 'ذخیره تصویر اسلاید'}
                             className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-indigo-600 dark:text-indigo-400"
                           >
                             <Download className="h-3.5 w-3.5" />
