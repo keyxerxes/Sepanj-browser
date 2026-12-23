@@ -160,6 +160,10 @@ The included workflow in `.github/workflows/build.yml` runs two stages:
 1. **`verify`** (on `push` / `pull_request` to `main` or `master`, and `v*` tags): Executes `npm run lint`, `npm test`, and `npm run build`.
 2. **`release`** (on `workflow_dispatch` or `v*` tags, `windows-latest`): Packages the Windows installer (`Sepanj-Browser-Setup-*.exe`) and portable executable (`Sepanj-Browser-Portable-*.exe`) and uploads them as workflow artifacts.
 
+### License
+
+This project is licensed under the **GNU Affero General Public License v3.0 (`AGPL-3.0`)**. See the [LICENSE](./LICENSE) file for the full text. Copyright (C) 2026 **KeyXerxes**.
+
 ---
 
 <a id="مستندات-فارسی"></a>
@@ -241,6 +245,12 @@ npm run electron:dev
 # بیلد نسخه نهایی ویندوز (Setup و Portable x64)
 npm run electron:build:win
 ```
+
+---
+
+### لایسنس
+
+این پروژه تحت لایسنس **GNU Affero General Public License v3.0 (`AGPL-3.0`)** منتشر شده است. متن کامل در فایل [LICENSE](./LICENSE) قرار دارد. حق نشر © 2026 **KeyXerxes**.
 
 ---
 

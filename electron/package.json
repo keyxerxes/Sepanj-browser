@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "مرورگر دسکتاپ امن، مدرن و مینیمال سپنج مبتنی بر Electron — سرپناهی امن در هیاهوی وب",
   "author": "طراحی و توسعه توسط KeyXerxes",
+  "license": "AGPL-3.0",
   "homepage": "https://github.com/keyxerxes/sepanj-browser",
   "repository": {
     "type": "git",
