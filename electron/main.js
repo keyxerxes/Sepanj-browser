@@ -1327,13 +1327,17 @@ function resolveAppIconPath() {
     process.platform === 'win32'
       ? [
           path.join(__dirname, '../build/icon.ico'),
+          path.join(__dirname, 'assets/icon.ico'),
           path.join(__dirname, '../build/icon.png'),
+          path.join(__dirname, 'assets/icon.png'),
           path.join(__dirname, '../dist/icon.png'),
         ]
       : [
           path.join(__dirname, '../build/icon.png'),
+          path.join(__dirname, 'assets/icon.png'),
           path.join(__dirname, '../dist/icon.png'),
           path.join(__dirname, '../build/icon.ico'),
+          path.join(__dirname, 'assets/icon.ico'),
         ];
   return candidates.find((p) => fs.existsSync(p));
 }

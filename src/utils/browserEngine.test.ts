@@ -611,3 +611,23 @@ test('handles auto-updater semver, patch auto-bump, portable detection, and rele
   assert.equal(rootPkg.version, electronPkg.version);
 });
 
+test('generates a valid multi-size Windows .ico (16..256) from icon.png in pure Node.js', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { buildIcoFromPngBuffer } = await import('../../scripts/ensure-icons.mjs');
+  const pngBuf = fs.readFileSync(path.resolve(process.cwd(), 'public/icon.png'));
+  const icoBuf = buildIcoFromPngBuffer(pngBuf);
+
+  // ICO header: reserved=0, type=1, count=6
+  assert.equal(icoBuf.readUInt16LE(0), 0);
+  assert.equal(icoBuf.readUInt16LE(2), 1);
+  assert.equal(icoBuf.readUInt16LE(4), 6);
+  // First entry is 256x256 (encoded as 0, 0 in ICO dir entry)
+  assert.equal(icoBuf[6], 0);
+  assert.equal(icoBuf[7], 0);
+  // Last entry is 16x16
+  assert.equal(icoBuf[6 + 5 * 16], 16);
+  assert.equal(icoBuf[6 + 5 * 16 + 1], 16);
+});
+
+

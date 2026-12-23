@@ -16,6 +16,8 @@
     "electron/privacy-blocker.js",
     "electron/crx-installer.js",
     "electron/auto-updater.js",
+    "electron/assets/icon.png",
+    "electron/assets/icon.ico",
     "build/icon.png",
     "build/icon.ico",
     "!electron/compile.js",
