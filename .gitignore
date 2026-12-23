@@ -4,6 +4,7 @@ dist/
 release/
 coverage/
 .aistudio/
+public/assets/aistudio/
 .vscode/
 .idea/
 .DS_Store
