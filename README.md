@@ -1,16 +1,14 @@
 <div align="center">
 
-<img src="./docs/media/hero-banner.jpg" alt="Sepanj Browser — Hero Banner" width="100%" />
+<br />
 
-<br /><br />
-
-<img src="./public/icon.png" alt="Sepanj Browser Logo" width="84" height="84" />
+<img src="./public/icon.png" alt="Sepanj Browser Logo" width="88" height="88" />
 
 # Sepanj Browser — مرورگر سپنج
 
 **Your quiet shelter in a loud web · سرپناهی امن در هیاهوی وب**
 
-*A privacy-first, 100% offline bilingual (FA / EN), lightweight desktop browser engineered for distraction-free study, everyday browsing, and online classrooms.*
+*A privacy-first, 100% offline bilingual (FA / EN) desktop browser built on Electron 35 + Chromium `WebContentsView` for distraction-free study, everyday browsing, and online classrooms.*
 
 <br />
 
@@ -25,9 +23,15 @@
 
 <br />
 
-**[Download Latest Release](https://github.com/keyxerxes/sepanj-browser/releases/latest)** &nbsp;·&nbsp; **[Visual Showcase](#showcase)** &nbsp;·&nbsp; **[English Docs](#english-documentation)** &nbsp;·&nbsp; **[مستندات فارسی](#مستندات-فارسی)** &nbsp;·&nbsp; **[Architecture](#architecture)** &nbsp;·&nbsp; **[Report Bug](https://github.com/keyxerxes/sepanj-browser/issues)**
+**[Download Latest Release](https://github.com/keyxerxes/sepanj-browser/releases/latest)** &nbsp;·&nbsp; **[Live GIF Demos](#showcase)** &nbsp;·&nbsp; **[Screenshots](#screenshots)** &nbsp;·&nbsp; **[English Docs](#english-documentation)** &nbsp;·&nbsp; **[مستندات فارسی](#مستندات-فارسی)** &nbsp;·&nbsp; **[Architecture](#architecture)**
 
 *Crafted by **[KeyXerxes](https://github.com/keyxerxes)** · طراحی و توسعه توسط **[KeyXerxes](https://github.com/keyxerxes)***
+
+<br />
+
+<img src="./docs/media/screen-home-en-dark.png" alt="Sepanj Browser — Dark Workspace, Vertical Tabs & Omar Khayyam Rubaiyat" width="100%" />
+
+<sub><i>Minimal vertical workspace in Dark Mode (English LTR) with live Omar Khayyam Rubaiyat, quick tools, and zero visual clutter.</i></sub>
 
 </div>
 
@@ -35,66 +39,88 @@
 
 <a id="showcase"></a>
 
-## Visual Showcase · نمایش زنده قابلیت‌ها
+## Live Demos · دموی واقعی مرورگر
+
+> Real, unedited screen captures recorded directly from **Sepanj Browser v1.1.0**.
 
 <div align="center">
 
-<img src="./docs/media/demo-live-features.svg" alt="Sepanj Browser Live Workflow Preview" width="100%" />
+### 1. Instant Offline Bilingual Toggle (FA ↔ EN), Themes & 8-Mode Live Camera Lab
+<img src="./docs/media/demo-tour.gif" alt="Sepanj Browser Live Demo — Offline FA/EN Toggle, Dark/Light Themes & 8-Mode Camera Lab" width="100%" />
+<sub><i>Flipping between Light/Dark and Persian (RTL) / English (LTR) completely offline, then switching live webcam modes inside <code>sepanj://media-lab</code>.</i></sub>
 
-<sub><i>Zero-detection live Z-order tabs · Rolling 60s video+audio replay ring · Voice Clarity EQ (400% boost) · Instant offline FA ↔ EN toggle</i></sub>
+<br /><br />
+
+### 2. Offline App Store (32 Apps), Smart Tab Tools, Clean Reader & RAM/CPU Control
+<img src="./docs/media/demo-workspace.gif" alt="Sepanj Browser Live Demo — Web Store, Periodic Table, Power Tools, Clean Reader & RAM Control" width="100%" />
+<sub><i>Launching Sepanj Web Store apps, opening per-tab classroom power tools, stripping clutter in Clean Reader PDF export, and tuning RAM/CPU presets.</i></sub>
 
 </div>
 
-<br />
+---
+
+<a id="screenshots"></a>
+
+## Screenshots Gallery · گالری تصاویر واقعی
 
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="./docs/media/bilingual-showcase.jpg" alt="Instant Offline FA/EN RTL & LTR Workspace" width="100%" />
+      <img src="./docs/media/screen-home-fa-light.png" alt="Sepanj Browser Persian RTL Light Mode" width="100%" />
       <br />
-      <b>100% Offline Bilingual (FA ↔ EN)</b><br />
-      <sub>Instant RTL/LTR workspace flip, bundled dictionaries &amp; native Electron menus</sub>
+      <b>100% Offline Persian (RTL) &amp; Light Workspace</b><br />
+      <sub>Instant RTL/LTR layout, Jalali date, bundled dictionaries &amp; native Electron menus</sub>
     </td>
     <td width="50%" align="center">
-      <img src="./docs/media/classroom-tools.jpg" alt="Online Classroom Tools — Replay, Audio EQ & Slide Snapper" width="100%" />
+      <img src="./docs/media/screen-camera-lab.png" alt="Smart Webcam and Microphone Lab with 8 Live Modes" width="100%" />
       <br />
-      <b>Smart Classroom Suite</b><br />
-      <sub>Rolling video+audio replay, 400% Voice Clarity EQ &amp; auto Slide Snapper PDF</sub>
+      <b>Live-Switchable 8-Mode Camera &amp; Mic Lab</b><br />
+      <sub>Switch mid-call between Normal, Loading Spinner, Low-Res, Pixelated, Noisy, Glitch, Freeze &amp; Deny</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="./docs/media/camera-lab.jpg" alt="8 Live-Switchable Camera Modes" width="100%" />
+      <img src="./docs/media/screen-power-tools.png" alt="Smart Tools for This Tab — 400% Volume Boost, Voice EQ, Replay & Boss Key" width="100%" />
       <br />
-      <b>8 Live-Switchable Camera Modes</b><br />
-      <sub>Switch mid-call between crystal video, spinner, blur, pixel, glitch, freeze &amp; deny</sub>
+      <b>Smart Tab Power Tools &amp; Classroom Suite</b><br />
+      <sub>400% Volume Boost, Voice Clarity EQ, Auto Slide Snapper, 30–120s Class Replay &amp; Boss Key (<code>F9</code>)</sub>
     </td>
     <td width="50%" align="center">
-      <img src="./docs/media/web-store.jpg" alt="Sepanj Web Store — 32 Built-In Offline Apps" width="100%" />
+      <img src="./docs/media/screen-clean-reader.png" alt="Clean Article Reader and Custom PDF Export" width="100%" />
       <br />
-      <b>32 Offline Apps &amp; 3D Worlds</b><br />
-      <sub>Study tools, 3D solar system, polyhedra, classic puzzles &amp; Chrome MV3 extensions</sub>
+      <b>Clean Article Reader &amp; PDF Exporter</b><br />
+      <sub>Distraction-free Light / Sepia / Dark themes with toggleable credit &amp; custom PDF watermark footer</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/media/screen-web-store.png" alt="Sepanj Web Store — 32 Offline Study, 3D & Utility Apps" width="100%" />
+      <br />
+      <b>Sepanj Web Store (32 Offline Apps + Chrome MV3)</b><br />
+      <sub>14 study apps, 5 3D worlds, 9 brain games, 4 utilities + real Chrome Web Store &amp; <code>.crx</code>/<code>.zip</code> support</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/media/screen-3d-solar.png" alt="Built-in Interactive 3D Solar System App" width="100%" />
+      <br />
+      <b>Interactive 3D Solar System (Built-In)</b><br />
+      <sub>Offline 3D astronomy simulator with orbit camera controls, speed slider &amp; planet cards</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/media/screen-periodic-table.png" alt="Built-in Interactive Periodic Table — 118 Elements" width="100%" />
+      <br />
+      <b>Interactive Periodic Table (118 Elements)</b><br />
+      <sub>Bilingual element search, molar mass, electron shells &amp; group filtering offline</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/media/screen-settings-perf.png" alt="Browser Settings — RAM and CPU Control" width="100%" />
+      <br />
+      <b>RAM / CPU Control &amp; Auto Tab Sleeping</b><br />
+      <sub>Eco / Balanced / Turbo profiles, idle tab sleep timers, instant RAM reclaim &amp; replay buffer caps</sub>
     </td>
   </tr>
 </table>
-
-<div align="center">
-
-<img src="./docs/media/demo-camera-modes.svg" alt="Animated 8 Camera Modes Pipeline" width="100%" />
-
-</div>
-
-<br />
-
-<div align="center">
-  <img src="./docs/media/performance-shield.jpg" alt="RAM/CPU Control, Tab Sleep & Privacy Shield" width="88%" />
-  <br />
-  <sub><b>Performance Control &amp; Privacy Shield</b> — Eco / Balanced / Turbo presets, smart inactive tab sleep, Boss Key (<code>F9</code>), HTTPS-Only &amp; Data Saver</sub>
-</div>
-
-<br />
-
-> **Note:** Visuals above are custom design renders and animated SVG previews showcasing Sepanj Browser's architecture and features. You can also drop real desktop screen captures or `.gif` clips into `docs/media/` anytime.
 
 ---
 
