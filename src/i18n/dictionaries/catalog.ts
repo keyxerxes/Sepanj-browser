@@ -228,6 +228,11 @@ export const TOOLBAR_WIDGET_EN: Record<
     shortLabel: 'Mini Float',
     description: 'Shrink browser into a compact always-on-top floating window that stays visible over every app',
   },
+  'time-mirror': {
+    label: 'Split-Time Mirror & Before-Erase Strip (Alt+Shift+M)',
+    shortLabel: 'Time Mirror',
+    description: 'Freeze past moments right before a board clears or slide changes and view them live side-by-side',
+  },
 };
 
 export function getLocalizedWidgetMeta(

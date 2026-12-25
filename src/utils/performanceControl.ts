@@ -169,6 +169,7 @@ const BOSS_HIDDEN_WIDGETS = new Set<ToolbarWidgetId>([
   'class-replay',
   'boss-mode',
   'slide-snapper',
+  'time-mirror',
   'unlock-copy',
   'element-zapper',
   'video-booster',

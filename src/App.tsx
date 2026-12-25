@@ -143,6 +143,8 @@ import { AssetGrabberModal } from './components/AssetGrabberModal';
 import { CleanReaderModal } from './components/CleanReaderModal';
 import { SlideSnapperModal } from './components/SlideSnapperModal';
 import { ClassReplayModal } from './components/ClassReplayModal';
+import { TimeMirrorPane } from './components/TimeMirrorPane';
+import { BeforeEraseStrip } from './components/BeforeEraseStrip';
 import {
   createExtensionFromStoreApp,
   type SepanjStoreApp,
@@ -164,8 +166,25 @@ import {
 import {
   DEFAULT_SLIDE_PDF_COMPRESSION,
   cropCanvasAndComputeDiff,
+  encodeCanvasEfficiently,
+  extractLumaSignatureFromCanvas,
   optimizeSlidesForPdf,
 } from './utils/slideSnapper';
+import {
+  SENSITIVITY_THRESHOLDS,
+  appendManualMirrorFrame,
+  buildCompactThumbnailDataUrl,
+  clearUnpinnedBeforeEraseFrames,
+  createInitialBeforeEraseState,
+  processBeforeEraseFrame,
+  removeBeforeEraseFrame,
+  togglePinBeforeEraseFrame,
+  type BeforeEraseEngineState,
+  type BeforeEraseSensitivity,
+  type BeforeEraseSnapshot,
+  type MirrorSplitLayout,
+  type PendingStableFrame,
+} from './utils/timeMirrorEngine';
 import {
   DEFAULT_BOSS_MODE_SETTINGS,
   DEFAULT_PERFORMANCE_SETTINGS,
@@ -750,6 +769,18 @@ export default function App() {
   const [bossModeActive, setBossModeActive] = useState(false);
   const [miniModeActive, setMiniModeActive] = useState(false);
   const [alwaysOnTop, setAlwaysOnTop] = useState(false);
+  const [timeMirrorOpen, setTimeMirrorOpen] = useState(false);
+  const [beforeEraseOpen, setBeforeEraseOpen] = useState(false);
+  const [beforeEraseWatching, setBeforeEraseWatching] = useState(false);
+  const [beforeEraseSensitivity, setBeforeEraseSensitivity] =
+    useState<BeforeEraseSensitivity>('medium');
+  const [beforeEraseState, setBeforeEraseState] = useState<BeforeEraseEngineState>(() =>
+    createInitialBeforeEraseState()
+  );
+  const [selectedMirrorFrameId, setSelectedMirrorFrameId] = useState<string | null>(null);
+  const [mirrorLayout, setMirrorLayout] = useState<MirrorSplitLayout>('side');
+  const [mirrorCapturing, setMirrorCapturing] = useState(false);
+  const [beforeEraseTabId, setBeforeEraseTabId] = useState<string | null>(null);
   const [replayModalOpen, setReplayModalOpen] = useState(false);
   const [replayTabId, setReplayTabId] = useState<string | null>(null);
   const [replaySegments, setReplaySegments] = useState<ReplaySegmentItem[]>([]);
@@ -1020,6 +1051,9 @@ export default function App() {
     miniModeActive,
     recordingStatus !== 'idle',
     slideSnapperStatus !== 'idle',
+    timeMirrorOpen,
+    beforeEraseOpen,
+    mirrorLayout,
   ]);
 
   const updateBannerVisible =
@@ -1920,6 +1954,7 @@ export default function App() {
   handleReopenClosedTabEntryRef.current = handleReopenClosedTabEntry;
   const handleToggleMiniFloatingModeRef = useRef(handleToggleMiniFloatingMode);
   handleToggleMiniFloatingModeRef.current = handleToggleMiniFloatingMode;
+  const handleToggleTimeMirrorRef = useRef<() => Promise<void>>(async () => {});
 
   // Keyboard Shortcuts: F9, Alt+Shift+B/S/R/P, Ctrl+T, Ctrl+Shift+T, Ctrl+W, Ctrl+F, Ctrl+L, Ctrl+=/-/0, Ctrl+B, Ctrl+H
   useEffect(() => {
@@ -1949,6 +1984,15 @@ export default function App() {
         if (lower === 'p') {
           e.preventDefault();
           void handleToggleMiniFloatingModeRef.current();
+          return;
+        }
+        if (lower === 'm') {
+          const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+          if (tag === 'input' || tag === 'textarea' || (e.target as HTMLElement | null)?.isContentEditable) {
+            return;
+          }
+          e.preventDefault();
+          void handleToggleTimeMirrorRef.current();
           return;
         }
       }
@@ -3251,6 +3295,206 @@ export default function App() {
     link.remove();
   };
 
+  // --- Split-Time Mirror & Before-Erase Strip (100% local in-memory study tools) ---
+  const captureBeforeEraseSample = useCallback(
+    async (targetTabId: string): Promise<PendingStableFrame | null> => {
+      const bridge = getElectronBridge() as CaptureBridge | undefined;
+      const canvas = await captureViewportToCanvas({
+        tabId: targetTabId,
+        bridge,
+        viewportEl: viewportMainRef.current,
+        preferTabWebContents: true,
+        maxWidth: 1600,
+      });
+      if (!canvas) return null;
+      const signature = extractLumaSignatureFromCanvas(canvas);
+      const dataUrl = encodeCanvasEfficiently(canvas);
+      const thumbUrl = buildCompactThumbnailDataUrl(canvas, 240);
+      return {
+        dataUrl,
+        thumbUrl: thumbUrl || dataUrl,
+        width: canvas.width,
+        height: canvas.height,
+        capturedAt: Date.now(),
+        signature,
+      };
+    },
+    []
+  );
+
+  // Background watcher: advances `pending` on incremental writing, rescues `pending` on sudden erase/slide jump
+  useEffect(() => {
+    if (!beforeEraseWatching || bossModeActive) return;
+    let cancelled = false;
+    let timerId: number | null = null;
+
+    const runStep = async () => {
+      if (cancelled) return;
+      const targetTabId = beforeEraseTabId || activeTabIdRef.current;
+      if (targetTabId) {
+        try {
+          const sample = await captureBeforeEraseSample(targetTabId);
+          if (!cancelled && sample) {
+            const threshold = SENSITIVITY_THRESHOLDS[beforeEraseSensitivity];
+            setBeforeEraseState((prev) => {
+              const { state: nextState } = processBeforeEraseFrame(prev, sample, {
+                eraseThresholdPercent: threshold,
+              });
+              return nextState;
+            });
+          }
+        } catch {
+          // Ignore transient capture errors
+        }
+      }
+      if (!cancelled) {
+        timerId = window.setTimeout(runStep, 2200);
+      }
+    };
+
+    void runStep();
+
+    return () => {
+      cancelled = true;
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
+  }, [
+    beforeEraseWatching,
+    bossModeActive,
+    beforeEraseTabId,
+    beforeEraseSensitivity,
+    captureBeforeEraseSample,
+  ]);
+
+  const handleFreezeTimeMirrorNow = useCallback(async () => {
+    const targetTabId = beforeEraseTabId || activeTabIdRef.current;
+    if (!targetTabId || mirrorCapturing) return;
+    setMirrorCapturing(true);
+    try {
+      const sample = await captureBeforeEraseSample(targetTabId);
+      if (!sample) return;
+      let addedId: string | null = null;
+      setBeforeEraseState((prev) => {
+        const { state: nextState, added } = appendManualMirrorFrame(prev, sample);
+        addedId = added.id;
+        return nextState;
+      });
+      if (addedId) setSelectedMirrorFrameId(addedId);
+      setTimeMirrorOpen(true);
+      setBeforeEraseOpen(true);
+    } finally {
+      setMirrorCapturing(false);
+    }
+  }, [beforeEraseTabId, mirrorCapturing, captureBeforeEraseSample]);
+
+  const handleToggleTimeMirror = useCallback(async () => {
+    setPowerToolsOpen(false);
+    if (timeMirrorOpen && beforeEraseOpen) {
+      setTimeMirrorOpen(false);
+      setBeforeEraseOpen(false);
+      return;
+    }
+    const targetTabId = activeTabIdRef.current;
+    if (!beforeEraseTabId && targetTabId) {
+      setBeforeEraseTabId(targetTabId);
+    }
+    setBeforeEraseOpen(true);
+    setTimeMirrorOpen(true);
+    setBeforeEraseWatching(true);
+    if (beforeEraseState.frames.length === 0 && targetTabId) {
+      setMirrorCapturing(true);
+      try {
+        const sample = await captureBeforeEraseSample(targetTabId);
+        if (sample) {
+          let addedId: string | null = null;
+          setBeforeEraseState((prev) => {
+            if (prev.frames.length > 0) return { ...prev, pending: sample };
+            const { state: nextState, added } = appendManualMirrorFrame(prev, sample);
+            addedId = added.id;
+            return nextState;
+          });
+          if (addedId) setSelectedMirrorFrameId(addedId);
+        }
+      } finally {
+        setMirrorCapturing(false);
+      }
+    }
+  }, [
+    timeMirrorOpen,
+    beforeEraseOpen,
+    beforeEraseTabId,
+    beforeEraseState.frames.length,
+    captureBeforeEraseSample,
+  ]);
+  handleToggleTimeMirrorRef.current = handleToggleTimeMirror;
+
+  const handleToggleBeforeErasePin = useCallback((id: string) => {
+    setBeforeEraseState((prev) => ({
+      ...prev,
+      frames: togglePinBeforeEraseFrame(prev.frames, id),
+    }));
+  }, []);
+
+  const handleDeleteBeforeEraseFrame = useCallback((id: string) => {
+    setBeforeEraseState((prev) => ({
+      ...prev,
+      frames: removeBeforeEraseFrame(prev.frames, id),
+    }));
+    setSelectedMirrorFrameId((cur) => (cur === id ? null : cur));
+  }, []);
+
+  const handleClearUnpinnedBeforeErase = useCallback(() => {
+    setBeforeEraseState((prev) => {
+      const kept = clearUnpinnedBeforeEraseFrames(prev.frames);
+      setSelectedMirrorFrameId((cur) =>
+        cur && kept.some((f) => f.id === cur) ? cur : kept[kept.length - 1]?.id || null
+      );
+      return { ...prev, frames: kept };
+    });
+  }, []);
+
+  const handleDownloadBeforeEraseFrame = useCallback((frame: BeforeEraseSnapshot) => {
+    const ext = frame.dataUrl.startsWith('data:image/webp')
+      ? 'webp'
+      : frame.dataUrl.startsWith('data:image/jpeg')
+        ? 'jpg'
+        : 'png';
+    const d = new Date(frame.capturedAt);
+    const stamp = `${String(d.getHours()).padStart(2, '0')}-${String(d.getMinutes()).padStart(2, '0')}-${String(d.getSeconds()).padStart(2, '0')}`;
+    const link = document.createElement('a');
+    link.href = frame.dataUrl;
+    link.download = `sepanj-board-${stamp}.${ext}`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }, []);
+
+  const handleSendBeforeEraseToSlideSnapper = useCallback(
+    (frame: BeforeEraseSnapshot) => {
+      slideCounterRef.current += 1;
+      const item: CapturedSlideItem = {
+        id: `slide-${Date.now()}-${slideCounterRef.current}`,
+        index: slideCounterRef.current,
+        dataUrl: frame.dataUrl,
+        width: frame.width,
+        height: frame.height,
+        diffPercent: frame.diffPercent,
+        capturedAt: frame.capturedAt,
+        signature: frame.signature,
+        manual: true,
+      };
+      setSnappedSlides((prev) => [...prev, item].slice(-500));
+      showQuickNotice(
+        localizePair(
+          `تصویر تخته به عنوان اسلاید #${item.index} به شکارچی اسلاید ارسال شد.`,
+          `Board frame sent to Slide Snapper as slide #${item.index}.`,
+          languageRef.current
+        )
+      );
+    },
+    []
+  );
+
   const handleExportSlidesPdf = async () => {
     if (snappedSlides.length === 0) return;
     const bridge = getElectronBridge();
@@ -3700,6 +3944,9 @@ export default function App() {
       case 'slide-snapper':
         void handleOpenSlideSnapper();
         break;
+      case 'time-mirror':
+        void handleToggleTimeMirror();
+        break;
       case 'class-replay':
         void handleOpenClassReplay();
         break;
@@ -3770,6 +4017,8 @@ export default function App() {
         return readerOpen;
       case 'slide-snapper':
         return slideSnapperStatus !== 'idle' || slideSnapperOpen;
+      case 'time-mirror':
+        return timeMirrorOpen || beforeEraseWatching;
       case 'class-replay':
         return Boolean(replayTabId) || replayModalOpen;
       case 'boss-mode':
@@ -3875,6 +4124,16 @@ export default function App() {
               'شکارچی خودکار اسلاید و تخته استاد + خروجی PDF',
               'Auto Slide-Snapper + PDF album export'
             );
+      case 'time-mirror':
+        return beforeEraseWatching
+          ? tr(
+              `آینه زمان و نجات تخته قبل از پاک شدن (${beforeEraseState.frames.length} فریم)`,
+              `Split-Time Mirror & Before-Erase (${beforeEraseState.frames.length} frames)`
+            )
+          : tr(
+              'آینه زمان روی یک تب و تاریخچه قبل از پاک شدن تخته (Alt+Shift+M)',
+              'Split-Time Mirror & Before-Erase Strip (Alt+Shift+M)'
+            );
       case 'class-replay':
         return replayTabId
           ? tr(
@@ -3912,6 +4171,7 @@ export default function App() {
   const activePowerToolsCount =
     countActivePowerTools(activeTabTools) +
     (slideSnapperStatus !== 'idle' ? 1 : 0) +
+    (timeMirrorOpen || beforeEraseWatching ? 1 : 0) +
     (replayTabId ? 1 : 0);
   const activeOriginPasswords = state.savedPasswords.filter((p) => p.origin === activeOriginKey);
   const pinnedExtensions = state.extensions.filter((e) => e.pinned);
@@ -5133,11 +5393,19 @@ export default function App() {
           </div>
         )}
 
-        {/* Active Web Content / Split View Container */}
-        <main
-          ref={viewportMainRef}
-          className="relative flex flex-col md:flex-row min-h-0 flex-1 overflow-hidden p-1.5 sm:p-2 pt-1 sm:pt-1.5 gap-2"
-        >
+        {/* Active Web Content / Split View + Time Mirror & Before-Erase Strip */}
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div
+            className={`flex min-h-0 flex-1 overflow-hidden ${
+              !bossModeActive && timeMirrorOpen && mirrorLayout === 'stack'
+                ? 'flex-col'
+                : 'flex-col md:flex-row'
+            }`}
+          >
+            <main
+              ref={viewportMainRef}
+              className="relative flex flex-col md:flex-row min-h-0 min-w-0 flex-1 overflow-hidden p-1.5 sm:p-2 pt-1 sm:pt-1.5 gap-2"
+            >
           <div className="relative min-w-0 flex-1 overflow-hidden rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#14171F] shadow-2xs">
             {primaryStackTabs.map((tab) => {
               const isCurrent = tab.id === activeTab.id;
@@ -5353,7 +5621,70 @@ export default function App() {
               </div>
             </div>
           )}
-        </main>
+            </main>
+
+            {!bossModeActive && timeMirrorOpen && (
+              <div
+                className={
+                  mirrorLayout === 'stack'
+                    ? 'min-h-0 flex-1 p-1.5 pt-0 sm:p-2 sm:pt-0 flex'
+                    : 'min-h-0 min-w-0 md:w-[44%] md:max-w-[580px] md:min-w-[300px] p-1.5 pt-0 sm:p-2 sm:pt-0 md:pt-1.5 md:ps-0 flex'
+                }
+              >
+                <TimeMirrorPane
+                  frames={beforeEraseState.frames}
+                  selectedFrameId={selectedMirrorFrameId}
+                  layout={mirrorLayout}
+                  stripOpen={beforeEraseOpen}
+                  capturing={mirrorCapturing}
+                  onSelectFrame={(id) => setSelectedMirrorFrameId(id)}
+                  onFreezeNow={() => {
+                    void handleFreezeTimeMirrorNow();
+                  }}
+                  onTogglePin={handleToggleBeforeErasePin}
+                  onDownloadFrame={handleDownloadBeforeEraseFrame}
+                  onSendToSlideSnapper={handleSendBeforeEraseToSlideSnapper}
+                  onToggleLayout={() =>
+                    setMirrorLayout((prev) => (prev === 'side' ? 'stack' : 'side'))
+                  }
+                  onToggleStrip={() => setBeforeEraseOpen((prev) => !prev)}
+                  onClose={() => setTimeMirrorOpen(false)}
+                />
+              </div>
+            )}
+          </div>
+
+          {!bossModeActive && beforeEraseOpen && (
+            <BeforeEraseStrip
+              frames={beforeEraseState.frames}
+              selectedFrameId={selectedMirrorFrameId}
+              watching={beforeEraseWatching}
+              sensitivity={beforeEraseSensitivity}
+              mirrorOpen={timeMirrorOpen}
+              capturing={mirrorCapturing}
+              onSelectFrame={(id) => {
+                setSelectedMirrorFrameId(id);
+                setTimeMirrorOpen(true);
+              }}
+              onToggleWatching={() => {
+                if (!beforeEraseTabId && activeTab) {
+                  setBeforeEraseTabId(activeTab.id);
+                }
+                setBeforeEraseWatching((prev) => !prev);
+              }}
+              onChangeSensitivity={setBeforeEraseSensitivity}
+              onCaptureNow={() => {
+                void handleFreezeTimeMirrorNow();
+              }}
+              onTogglePin={handleToggleBeforeErasePin}
+              onDownloadFrame={handleDownloadBeforeEraseFrame}
+              onDeleteFrame={handleDeleteBeforeEraseFrame}
+              onClearUnpinned={handleClearUnpinnedBeforeErase}
+              onToggleMirror={() => setTimeMirrorOpen((prev) => !prev)}
+              onClose={() => setBeforeEraseOpen(false)}
+            />
+          )}
+        </div>
       </div>
 
       {/* Universal Chrome-Style Permission Prompt Modal */}
@@ -5705,6 +6036,9 @@ export default function App() {
         cameraPolicy={state.cameraPolicy}
         slideSnapperStatus={slideSnapperStatus}
         slideCount={snappedSlides.length}
+        timeMirrorOpen={timeMirrorOpen}
+        beforeEraseWatching={beforeEraseWatching}
+        beforeEraseCount={beforeEraseState.frames.length}
         replayBuffering={Boolean(replayTabId)}
         replayBufferedSeconds={Math.round(sumReplayDurationMs(replaySegments) / 1000)}
         onClose={() => setPowerToolsOpen(false)}
@@ -5720,6 +6054,9 @@ export default function App() {
         }}
         onOpenSlideSnapper={() => {
           void handleOpenSlideSnapper();
+        }}
+        onToggleTimeMirror={() => {
+          void handleToggleTimeMirror();
         }}
         onOpenClassReplay={() => {
           void handleOpenClassReplay();

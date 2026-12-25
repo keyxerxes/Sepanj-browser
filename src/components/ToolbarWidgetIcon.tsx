@@ -38,6 +38,7 @@ import {
   EyeOff,
   ArchiveRestore,
   PictureInPicture2,
+  FlipHorizontal2,
 } from 'lucide-react';
 import type { ToolbarWidgetId } from '../types/browser';
 
@@ -121,5 +122,7 @@ export function getToolbarWidgetIcon(id: ToolbarWidgetId) {
       return ArchiveRestore;
     case 'always-on-top':
       return PictureInPicture2;
+    case 'time-mirror':
+      return FlipHorizontal2;
   }
 }

@@ -74,6 +74,17 @@ import {
   resolveAdaptiveSlidePdfProfile,
 } from './slideSnapper';
 import {
+  appendManualMirrorFrame,
+  clearUnpinnedBeforeEraseFrames,
+  createInitialBeforeEraseState,
+  formatRelativeAge,
+  processBeforeEraseFrame,
+  pruneBeforeEraseFrames,
+  removeBeforeEraseFrame,
+  togglePinBeforeEraseFrame,
+  type PendingStableFrame,
+} from './timeMirrorEngine';
+import {
   BROWSER_PDF_CREDIT_TEXT,
   BROWSER_PDF_CREDIT_TEXT_EN,
   buildSlidesPrintableHtml,
@@ -1796,4 +1807,124 @@ test('aggregates catch-up releases, round-trips bilingual markdown safely, and r
   assert.ok(normalized.includes('### New Features'));
 });
 
+test('Before-Erase engine rescues the completed frame before sudden clears, respects cooldown/dedupe, and preserves pinned snapshots', () => {
+  const makeSig = (fill: number, changedCells = 0, changedVal = 250): Uint8Array => {
+    const arr = new Uint8Array(100);
+    arr.fill(fill);
+    for (let i = 0; i < changedCells; i += 1) arr[i] = changedVal;
+    return arr;
+  };
+  const makeFrame = (
+    label: string,
+    capturedAt: number,
+    signature: Uint8Array
+  ): PendingStableFrame => ({
+    dataUrl: `data:image/png;base64,${label}`,
+    thumbUrl: `data:image/webp;base64,${label}`,
+    width: 1280,
+    height: 720,
+    capturedAt,
+    signature,
+  });
 
+  let state = createInitialBeforeEraseState();
+
+  // First frame seeds `pending` without rescuing anything
+  const step1 = processBeforeEraseFrame(state, makeFrame('EMPTY', 1000, makeSig(240)), {
+    eraseThresholdPercent: 12,
+    minGapMs: 2500,
+    dedupeThresholdPercent: 3.5,
+  });
+  assert.equal(step1.rescued, null);
+  assert.equal(step1.state.frames.length, 0);
+  state = step1.state;
+
+  // Incremental writes (5% then +10%, both < 12% diff) advance `pending` so it holds the fullest board
+  const step2 = processBeforeEraseFrame(state, makeFrame('PARTIAL', 2000, makeSig(240, 5, 20)), {
+    eraseThresholdPercent: 12,
+    minGapMs: 2500,
+    dedupeThresholdPercent: 3.5,
+  });
+  assert.equal(step2.rescued, null);
+  assert.equal(step2.state.pending?.dataUrl, 'data:image/png;base64,PARTIAL');
+  state = step2.state;
+
+  const step3 = processBeforeEraseFrame(state, makeFrame('COMPLETE', 3000, makeSig(240, 15, 20)), {
+    eraseThresholdPercent: 12,
+    minGapMs: 2500,
+    dedupeThresholdPercent: 3.5,
+  });
+  assert.equal(step3.rescued, null);
+  assert.equal(step3.state.pending?.dataUrl, 'data:image/png;base64,COMPLETE');
+  state = step3.state;
+
+  // Sudden board clear (15% >= 12% diff) rescues COMPLETE — NOT the cleared blank frame
+  const step4 = processBeforeEraseFrame(state, makeFrame('CLEARED', 6000, makeSig(240, 0, 20)), {
+    eraseThresholdPercent: 12,
+    minGapMs: 2500,
+    dedupeThresholdPercent: 3.5,
+  });
+  assert.ok(step4.rescued);
+  assert.equal(step4.rescued?.dataUrl, 'data:image/png;base64,COMPLETE');
+  assert.equal(step4.rescued?.kind, 'erase');
+  assert.equal(step4.state.frames.length, 1);
+  assert.equal(step4.state.pending?.dataUrl, 'data:image/png;base64,CLEARED');
+  state = step4.state;
+
+  // Cooldown suppresses immediate rapid jump spam (< minGapMs)
+  const stepCooldown = processBeforeEraseFrame(
+    state,
+    makeFrame('RAPID', 7000, makeSig(40, 0, 200)),
+    { eraseThresholdPercent: 12, minGapMs: 2500, dedupeThresholdPercent: 3.5 }
+  );
+  assert.equal(stepCooldown.rescued, null);
+  state = stepCooldown.state;
+
+  // Dedupe suppresses re-saving a frame virtually identical to the last saved frame (1% diff < 3.5%)
+  const stepDup = processBeforeEraseFrame(
+    { ...state, pending: makeFrame('COMPLETE_DUP', 9500, makeSig(240, 16, 20)) },
+    makeFrame('AFTER_DUP', 10000, makeSig(240, 0, 20)),
+    { eraseThresholdPercent: 12, minGapMs: 2500, dedupeThresholdPercent: 3.5 }
+  );
+  assert.equal(stepDup.rescued, null);
+
+  // Manual capture, pin, clearUnpinned, remove, and pruning behavior
+  let manState = createInitialBeforeEraseState();
+  for (let i = 1; i <= 4; i += 1) {
+    manState = appendManualMirrorFrame(
+      manState,
+      makeFrame(`M${i}`, i * 1000, makeSig(i * 40)),
+      10,
+      () => `m-${i}`
+    ).state;
+  }
+  assert.equal(manState.frames.length, 4);
+
+  // Pin m-1 (oldest) and prune to cap 2 -> m-1 (pinned) + m-4 (newest unpinned) survive
+  const withPin = togglePinBeforeEraseFrame(manState.frames, 'm-1');
+  const pruned = pruneBeforeEraseFrames(withPin, 2);
+  assert.deepEqual(
+    pruned.map((f) => f.id),
+    ['m-1', 'm-4']
+  );
+
+  // clearUnpinned keeps only pinned frames; remove drops by id
+  const pinnedOnly = clearUnpinnedBeforeEraseFrames(pruned);
+  assert.deepEqual(
+    pinnedOnly.map((f) => f.id),
+    ['m-1']
+  );
+  assert.equal(removeBeforeEraseFrame(pinnedOnly, 'm-1').length, 0);
+
+  // Relative age formatter (FA & EN)
+  assert.equal(formatRelativeAge(1000, 5000, 'en'), 'Just now');
+  assert.equal(formatRelativeAge(1000, 5000, 'fa'), 'لحظاتی پیش');
+  assert.equal(formatRelativeAge(0, 45_000, 'en'), '45s ago');
+  assert.equal(formatRelativeAge(0, 125_000, 'en'), '2m ago');
+  assert.equal(formatRelativeAge(0, 7_200_000, 'fa'), '2 ساعت پیش');
+
+  // Widget registered in catalog and hidden during Boss Mode
+  assert.ok(TOOLBAR_WIDGET_CATALOG.some((w) => w.id === 'time-mirror'));
+  assert.equal(isWidgetVisibleInBossMode('time-mirror', true), false);
+  assert.equal(isWidgetVisibleInBossMode('time-mirror', false), true);
+});

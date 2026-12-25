@@ -326,7 +326,8 @@ export type ToolbarWidgetId =
   | 'class-replay'
   | 'boss-mode'
   | 'sessions'
-  | 'always-on-top';
+  | 'always-on-top'
+  | 'time-mirror';
 
 export type NetworkStutterMode = 'off' | 'slow-2g' | 'unstable' | 'offline';
 

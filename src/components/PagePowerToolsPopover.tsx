@@ -4,6 +4,7 @@ import {
   BookOpen,
   EyeOff,
   FastForward,
+  FlipHorizontal2,
   FolderDown,
   History,
   PauseCircle,
@@ -30,6 +31,9 @@ interface PagePowerToolsPopoverProps {
   cameraPolicy: CameraPolicy;
   slideSnapperStatus: 'idle' | 'watching' | 'paused';
   slideCount: number;
+  timeMirrorOpen?: boolean;
+  beforeEraseWatching?: boolean;
+  beforeEraseCount?: number;
   replayBuffering: boolean;
   replayBufferedSeconds: number;
   onClose: () => void;
@@ -38,6 +42,7 @@ interface PagePowerToolsPopoverProps {
   onOpenAssetGrabber: () => void;
   onOpenCleanReader: () => void;
   onOpenSlideSnapper: () => void;
+  onToggleTimeMirror?: () => void;
   onOpenClassReplay: () => void;
   onToggleBossMode: () => void;
   onToggleFreezeCamera: () => void;
@@ -54,6 +59,9 @@ export function PagePowerToolsPopover({
   cameraPolicy,
   slideSnapperStatus,
   slideCount,
+  timeMirrorOpen = false,
+  beforeEraseWatching = false,
+  beforeEraseCount = 0,
   replayBuffering,
   replayBufferedSeconds,
   onClose,
@@ -62,6 +70,7 @@ export function PagePowerToolsPopover({
   onOpenAssetGrabber,
   onOpenCleanReader,
   onOpenSlideSnapper,
+  onToggleTimeMirror,
   onOpenClassReplay,
   onToggleBossMode,
   onToggleFreezeCamera,
@@ -263,6 +272,55 @@ export function PagePowerToolsPopover({
             </span>
           )}
         </button>
+
+        {onToggleTimeMirror && (
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onToggleTimeMirror();
+            }}
+            className={`flex w-full items-center justify-between gap-2 rounded-xl border p-2.5 ${alignClass} transition-all ${
+              timeMirrorOpen || beforeEraseWatching
+                ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30'
+                : 'border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#14171F] hover:border-indigo-400'
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              <div
+                className={`flex h-8 w-8 items-center justify-center rounded-lg ${
+                  timeMirrorOpen || beforeEraseWatching
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400'
+                }`}
+              >
+                <FlipHorizontal2 className="h-4 w-4" />
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  {isEn
+                    ? 'Split-Time Mirror & Before-Erase Strip'
+                    : 'آینه زمان و تاریخچه قبل از پاک شدن تخته'}
+                </div>
+                <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                  {isEn
+                    ? 'Lock past board beside live class + auto-rescue before erases'
+                    : 'مقایسه تخته قبلی کنار کلاس زنده + نجات خودکار قبل از پاک شدن'}
+                </div>
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {(beforeEraseWatching || beforeEraseCount > 0) && (
+                <span className="text-[10.5px] font-mono-code font-semibold text-emerald-700 dark:text-emerald-300">
+                  {beforeEraseCount}
+                </span>
+              )}
+              <kbd className="rounded-md bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-mono-code text-slate-600 dark:text-slate-300">
+                Alt+Shift+M
+              </kbd>
+            </div>
+          </button>
+        )}
 
         <button
           type="button"

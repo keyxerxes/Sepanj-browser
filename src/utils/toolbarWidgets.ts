@@ -289,6 +289,13 @@ export const TOOLBAR_WIDGET_CATALOG: ToolbarWidgetMeta[] = [
     description: 'تبدیل مرورگر به پنجره کوچک و جمع‌وجور که روی تمام برنامه‌ها شناور و همیشه در دید می‌ماند',
     category: 'core',
   },
+  {
+    id: 'time-mirror',
+    label: 'آینه زمان و تاریخچه تخته (Alt+Shift+M)',
+    shortLabel: 'آینه زمان',
+    description: 'نگهداری لحظه قبل از پاک شدن تخته یا عوض شدن اسلاید و مقایسه زنده کنار هم روی یک تب',
+    category: 'extra',
+  },
 ];
 
 export const TOOLBAR_WIDGET_MAP: Record<ToolbarWidgetId, ToolbarWidgetMeta> =
