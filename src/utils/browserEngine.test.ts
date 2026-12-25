@@ -1567,6 +1567,36 @@ test('supports PDF annotation undo/redo history and exports valid annotated PDF 
   const reloaded = await PDFDocument.load(outBytes);
   assert.equal(reloaded.getPageCount(), 1);
   assert.equal(reloaded.getPage(0).getRotation().angle, degrees(90).angle);
+
+  // Verify PdfViewer uses pdfjs-dist/legacy/build (bundled toHex/getOrInsert polyfills for Electron 35 / Chromium 134)
+  const fs = await import('node:fs');
+  const pdfViewerSrc = fs.readFileSync(new URL('../components/PdfViewer.tsx', import.meta.url), 'utf8');
+  assert.ok(pdfViewerSrc.includes("from 'pdfjs-dist/legacy/build/pdf.mjs'"));
+  assert.ok(pdfViewerSrc.includes("from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'"));
+
+  const origToHex = Object.getOwnPropertyDescriptor(Uint8Array.prototype, 'toHex');
+  const origGetOrInsertComputed = Object.getOwnPropertyDescriptor(Map.prototype, 'getOrInsertComputed');
+  try {
+    // @ts-expect-error simulating Chromium 134 without ES2025 Uint8Array.prototype.toHex
+    delete Uint8Array.prototype.toHex;
+    // @ts-expect-error simulating Chromium 134 without Map.prototype.getOrInsertComputed
+    delete Map.prototype.getOrInsertComputed;
+
+    const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const legacyWorkerPath = 'pdfjs-dist/legacy/build/pdf.worker.min.mjs';
+    const pdfWorker = (await import(legacyWorkerPath)) as Record<string, unknown>;
+    (globalThis as Record<string, unknown>).pdfjsWorker = pdfWorker;
+
+    const loadingTask = pdfjs.getDocument({ data: outBytes, verbosity: 0 });
+    const parsedDoc = await loadingTask.promise;
+    assert.equal(parsedDoc.numPages, 1);
+    assert.ok(Array.isArray(parsedDoc.fingerprints) && typeof parsedDoc.fingerprints[0] === 'string');
+    await parsedDoc.cleanup();
+    await loadingTask.destroy();
+  } finally {
+    if (origToHex) Object.defineProperty(Uint8Array.prototype, 'toHex', origToHex);
+    if (origGetOrInsertComputed) Object.defineProperty(Map.prototype, 'getOrInsertComputed', origGetOrInsertComputed);
+  }
 });
 
 function buildTestBrowserState(): BrowserPersistedState {
