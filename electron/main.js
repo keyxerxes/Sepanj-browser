@@ -1374,6 +1374,7 @@ let persistentSettings = {
   disabledExtensions: [],
   hardwareAcceleration: true,
   language: 'fa',
+  theme: 'light',
   nationalInternetMode: false,
   nationalSearchEngine: 'zarebin',
 };
@@ -1393,6 +1394,7 @@ function loadPersistentSettings() {
     const raw = JSON.parse(fs.readFileSync(file, 'utf-8'));
     if (raw && typeof raw === 'object') {
       const savedLang = raw.language === 'en' ? 'en' : 'fa';
+      const savedTheme = raw.theme === 'dark' ? 'dark' : 'light';
       const validEngines = ['zarebin', 'parsijoo', 'gerdoo', 'local'];
       const savedEngine = validEngines.includes(raw.nationalSearchEngine)
         ? raw.nationalSearchEngine
@@ -1402,6 +1404,7 @@ function loadPersistentSettings() {
         disabledExtensions: Array.isArray(raw.disabledExtensions) ? raw.disabledExtensions : [],
         hardwareAcceleration: raw.hardwareAcceleration !== false,
         language: savedLang,
+        theme: savedTheme,
         nationalInternetMode: savedNationalMode,
         nationalSearchEngine: savedEngine,
       };
@@ -1731,6 +1734,7 @@ async function openExtensionPopupWindow(idOrRuntimeId) {
   const popupY = Math.max(40, parentBounds.y + 84);
 
   extensionPopupTargetId = record.id;
+  const popupTheme = normalizeWindowTheme(persistentSettings.theme);
   extensionPopupWindow = new BrowserWindow({
     width: popupWidth,
     height: popupHeight,
@@ -1741,7 +1745,7 @@ async function openExtensionPopupWindow(idOrRuntimeId) {
     parent: mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,
     title: record.name || (browserLanguage === 'en' ? 'Chrome Extension' : 'افزونه کروم'),
     autoHideMenuBar: true,
-    backgroundColor: '#111318',
+    backgroundColor: THEME_WINDOW_COLORS[popupTheme].background,
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -1749,6 +1753,10 @@ async function openExtensionPopupWindow(idOrRuntimeId) {
       webSecurity: true,
     },
   });
+  try {
+    extensionPopupWindow.setMenu(null);
+    extensionPopupWindow.setMenuBarVisibility(false);
+  } catch {}
 
   try {
     extensionPopupWindow.webContents.setUserAgent(getActiveUserAgent());
@@ -1793,8 +1801,53 @@ function resolveAppIconPath() {
   return candidates.find((p) => fs.existsSync(p));
 }
 
+const THEME_WINDOW_COLORS = {
+  light: {
+    background: '#F5F6F8',
+    symbol: '#334155',
+  },
+  dark: {
+    background: '#111318',
+    symbol: '#CBD5E1',
+  },
+};
+const TITLE_BAR_OVERLAY_HEIGHT = 36;
+
+function normalizeWindowTheme(theme) {
+  return theme === 'dark' ? 'dark' : 'light';
+}
+
+function getTitleBarOverlayOptions(theme) {
+  const palette = THEME_WINDOW_COLORS[normalizeWindowTheme(theme)];
+  return {
+    color: palette.background,
+    symbolColor: palette.symbol,
+    height: TITLE_BAR_OVERLAY_HEIGHT,
+  };
+}
+
+function applyMainWindowTheme(theme) {
+  const nextTheme = normalizeWindowTheme(theme);
+  persistentSettings.theme = nextTheme;
+  const palette = THEME_WINDOW_COLORS[nextTheme];
+  if (!mainWindow || mainWindow.isDestroyed()) return nextTheme;
+  try {
+    mainWindow.setBackgroundColor(palette.background);
+  } catch {}
+  if (process.platform === 'win32' || process.platform === 'linux') {
+    try {
+      if (typeof mainWindow.setTitleBarOverlay === 'function') {
+        mainWindow.setTitleBarOverlay(getTitleBarOverlayOptions(nextTheme));
+      }
+    } catch {}
+  }
+  return nextTheme;
+}
+
 async function createMainWindow() {
   const appIconPath = resolveAppIconPath();
+  const initialTheme = normalizeWindowTheme(persistentSettings.theme);
+  const initialPalette = THEME_WINDOW_COLORS[initialTheme];
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -1802,7 +1855,12 @@ async function createMainWindow() {
     minHeight: 640,
     title: browserLanguage === 'en' ? 'Sepanj Browser' : 'مرورگر سپنج — Sepanj Browser',
     ...(appIconPath ? { icon: appIconPath } : {}),
-    backgroundColor: '#F5F6F8',
+    backgroundColor: initialPalette.background,
+    autoHideMenuBar: true,
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
+    ...(process.platform === 'win32' || process.platform === 'linux'
+      ? { titleBarOverlay: getTitleBarOverlayOptions(initialTheme) }
+      : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload-ui.cjs'),
       contextIsolation: true,
@@ -1812,6 +1870,10 @@ async function createMainWindow() {
       backgroundThrottling: false,
     },
   });
+  try {
+    mainWindow.setMenu(null);
+    mainWindow.setMenuBarVisibility(false);
+  } catch {}
 
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (isDangerousProtocol(url)) {
@@ -3807,6 +3869,14 @@ function registerIpcHandlers() {
       alwaysOnTop: miniWindowState.alwaysOnTop,
     };
   });
+
+  ipcMain.handle('window:set-theme', (event, theme) => {
+    if (!isMainUiSender(event)) return { ok: false };
+    if (theme !== 'light' && theme !== 'dark') return { ok: false };
+    const nextTheme = applyMainWindowTheme(theme);
+    savePersistentSettings();
+    return { ok: true, theme: nextTheme };
+  });
 }
 
 // ============================================================================
@@ -3814,6 +3884,9 @@ function registerIpcHandlers() {
 // ============================================================================
 app.whenReady().then(async () => {
   loadPersistentSettings();
+  try {
+    Menu.setApplicationMenu(null);
+  } catch {}
   configureBrowserSession();
   registerIpcHandlers();
 

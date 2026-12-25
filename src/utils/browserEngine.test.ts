@@ -2094,3 +2094,71 @@ test('prevents PDF Studio infinite reload loop, stabilizes callbacks, and guards
   assert.ok(preloadSrc.includes('onPrintPreviewShortcut:'));
 });
 
+test('configures unified theme-matched title bar, removes OS menu bar, shrinks updates, and installs silently in-app', async () => {
+  const fs = await import('node:fs');
+  const mainSrc = fs.readFileSync(new URL('../../electron/main.js', import.meta.url), 'utf8');
+  const preloadSrc = fs.readFileSync(new URL('../../electron/preload-ui.cjs', import.meta.url), 'utf8');
+  const updaterSrc = fs.readFileSync(new URL('../../electron/auto-updater.js', import.meta.url), 'utf8');
+  const builderCfg = JSON.parse(
+    fs.readFileSync(new URL('../../electron/electron-builder.json', import.meta.url), 'utf8')
+  ) as {
+    compression?: string;
+    removePackageScripts?: boolean;
+    files?: string[];
+    nsis?: {
+      oneClick?: boolean;
+      allowToChangeInstallationDirectory?: boolean;
+      differentialPackage?: boolean;
+      runAfterFinish?: boolean;
+      deleteAppDataOnUninstall?: boolean;
+    };
+  };
+  const appSrc = fs.readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+  const cssSrc = fs.readFileSync(new URL('../index.css', import.meta.url), 'utf8');
+
+  // OS menu bar removed globally and per-window
+  assert.ok(mainSrc.includes('Menu.setApplicationMenu(null)'));
+  assert.ok(mainSrc.includes('mainWindow.setMenu(null)'));
+  assert.ok(mainSrc.includes('mainWindow.setMenuBarVisibility(false)'));
+  assert.ok(mainSrc.includes('extensionPopupWindow.setMenu(null)'));
+  assert.ok(mainSrc.includes('autoHideMenuBar: true'));
+
+  // Unified theme-matched titleBarOverlay & drag bar
+  assert.ok(mainSrc.includes("titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden'"));
+  assert.ok(mainSrc.includes('titleBarOverlay: getTitleBarOverlayOptions(initialTheme)'));
+  assert.ok(mainSrc.includes("ipcMain.handle('window:set-theme'"));
+  assert.ok(preloadSrc.includes('platform: process.platform'));
+  assert.ok(preloadSrc.includes("setWindowTheme: (theme) => ipcRenderer.invoke('window:set-theme', theme)"));
+  assert.ok(appSrc.includes('setWindowTheme?.(state.theme)'));
+  assert.ok(appSrc.includes('app-region-drag'));
+  assert.ok(appSrc.includes('app-region-no-drag'));
+  assert.ok(appSrc.includes('pr-[140px]'));
+  assert.ok(cssSrc.includes('-webkit-app-region: drag'));
+  assert.ok(cssSrc.includes('-webkit-app-region: no-drag'));
+
+  // Silent Discord-style background delta updates
+  assert.ok(updaterSrc.includes('autoUpdater.autoDownload = true'));
+  assert.ok(updaterSrc.includes('autoUpdater.autoInstallOnAppQuit = true'));
+  assert.ok(updaterSrc.includes('autoUpdater.disableDifferentialDownload = false'));
+  assert.ok(updaterSrc.includes("emitState({ status: 'installing'"));
+  assert.ok(updaterSrc.includes('autoUpdater.quitAndInstall(true, true)'));
+  assert.ok(!updaterSrc.includes('autoUpdater.quitAndInstall(false, true)'));
+
+  // Smaller compressed differential builds
+  assert.equal(builderCfg.compression, 'maximum');
+  assert.equal(builderCfg.removePackageScripts, true);
+  assert.equal(builderCfg.nsis?.oneClick, true);
+  assert.equal(builderCfg.nsis?.allowToChangeInstallationDirectory, false);
+  assert.equal(builderCfg.nsis?.differentialPackage, true);
+  assert.equal(builderCfg.nsis?.runAfterFinish, true);
+  assert.equal(builderCfg.nsis?.deleteAppDataOnUninstall, false);
+  assert.ok(Array.isArray(builderCfg.files));
+  assert.ok(builderCfg.files.includes('dist/**/*'));
+  assert.ok(builderCfg.files.includes('!node_modules/vite/**'));
+  assert.ok(builderCfg.files.includes('!node_modules/pdfjs-dist/**'));
+  assert.ok(builderCfg.files.includes('!node_modules/@google/**'));
+  assert.ok(!builderCfg.files.includes('electron/assets/icon.ico'));
+  assert.ok(!builderCfg.files.includes('electron/assets/icon.png'));
+});
+
+

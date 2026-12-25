@@ -84,6 +84,7 @@ import type {
   TabGroupColor,
   TabGroupItem,
   StartupSessionMode,
+  ThemeMode,
 } from './types/browser';
 import {
   SPOOF_PRESETS,
@@ -231,6 +232,7 @@ interface ElectronTabUpdatePayload {
 
 interface ElectronBridgeApi {
   isElectron?: boolean;
+  platform?: string;
   ensureTab?: (tabId: string, url: string, partition?: string) => Promise<unknown>;
   closeTab?: (tabId: string) => Promise<unknown>;
   selectTab?: (tabId: string) => Promise<unknown>;
@@ -323,6 +325,7 @@ interface ElectronBridgeApi {
     error?: string;
   }>;
   setLanguage?: (lang: BrowserLanguage) => Promise<unknown>;
+  setWindowTheme?: (theme: ThemeMode) => Promise<unknown>;
   downloadAssetUrl?: (url: string) => Promise<{ ok?: boolean }>;
   onZapperExited?: (cb: (payload: { tabId?: string }) => void) => () => void;
 
@@ -900,6 +903,8 @@ export default function App() {
       : null;
 
   const isElectron = Boolean(getElectronBridge()?.isElectron);
+  const isWindowOverlayPlatform =
+    isElectron && getElectronBridge()?.platform !== 'darwin';
   const workspaces = state.workspaces || [];
   const activeWorkspaceId = state.activeWorkspaceId || DEFAULT_WORKSPACE_ID;
   const activeWorkspace =
@@ -928,7 +933,7 @@ export default function App() {
     [shouldRenderPdfStudio]
   );
 
-  // Sync HTML .dark and .reduce-effects classes with UI & CPU settings
+  // Sync HTML .dark and Electron unified titleBarOverlay with UI theme
   useEffect(() => {
     const root = document.documentElement;
     if (state.theme === 'dark') {
@@ -936,6 +941,7 @@ export default function App() {
     } else {
       root.classList.remove('dark');
     }
+    getElectronBridge()?.setWindowTheme?.(state.theme)?.catch(() => {});
   }, [state.theme]);
 
   useEffect(() => {
@@ -1067,7 +1073,8 @@ export default function App() {
     !settingsOpen &&
     (updateState.status === 'available' ||
       updateState.status === 'downloading' ||
-      updateState.status === 'downloaded');
+      updateState.status === 'downloaded' ||
+      updateState.status === 'installing');
 
   // Slide WebContentsViews cleanly off-screen (still visible & full-sized!) when React UI modals/drawers open
   useEffect(() => {
@@ -4516,10 +4523,16 @@ export default function App() {
 
       {/* Main Content Area: Top Toolbar + Viewport */}
       <div dir={dir} className="flex min-w-0 flex-1 flex-col">
-        {/* Clean Minimal Chrome-Style Top Toolbar (Mobile & Desktop Responsive) */}
-        <header className="flex h-[52px] shrink-0 items-center justify-between gap-1.5 sm:gap-2.5 px-2 sm:px-3.5 bg-[#F5F6F8] dark:bg-[#111318] border-b border-slate-200/80 dark:border-slate-800/80">
+        {/* Clean Minimal Chrome-Style Top Toolbar (Unified Draggable Title Bar in Electron) */}
+        <header
+          className={`app-region-drag flex h-[52px] shrink-0 items-center justify-between gap-1.5 sm:gap-2.5 bg-[#F5F6F8] dark:bg-[#111318] border-b border-slate-200/80 dark:border-slate-800/80 ${
+            isWindowOverlayPlatform
+              ? 'pl-2 sm:pl-3.5 pr-[140px]'
+              : 'px-2 sm:px-3.5'
+          }`}
+        >
           {/* Navigation Controls + Mobile Tabs Drawer Button */}
-          <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+          <div className="app-region-no-drag flex items-center gap-0.5 sm:gap-1 shrink-0">
             <button
               type="button"
               onClick={() => setMobileSidebarOpen(true)}
@@ -4564,7 +4577,7 @@ export default function App() {
           </div>
 
           {/* Omnibox Address / Search Bar */}
-          <div className="relative flex min-w-0 max-w-2xl flex-1">
+          <div className="app-region-no-drag relative flex min-w-0 max-w-2xl flex-1">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -4875,7 +4888,7 @@ export default function App() {
           </div>
 
           {/* Customizable Minimal Top Action Controls (Or Compact Mini Floating Controls) */}
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          <div className="app-region-no-drag flex items-center gap-1 sm:gap-1.5 shrink-0">
             {miniModeActive ? (
               <>
                 <button

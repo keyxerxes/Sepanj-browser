@@ -493,14 +493,21 @@ export function Sidebar({
           isCollapsed ? 'md:w-[62px]' : 'md:w-[258px]'
         }`}
       >
-        {/* Top Brand + Collapse Control */}
-        <div className="flex items-center justify-between gap-2 px-3 pt-3 pb-1.5">
+        {/* Top Brand + Collapse Control (Draggable in Electron unified title bar) */}
+        <div
+          className={`app-region-drag flex items-center justify-between gap-2 px-3 pb-1.5 ${
+            typeof window !== 'undefined' &&
+            (window as unknown as { sepanjAPI?: { platform?: string } }).sepanjAPI?.platform === 'darwin'
+              ? 'pt-8'
+              : 'pt-3'
+          }`}
+        >
           {!isCollapsed && (
             <span className="text-sm font-semibold tracking-tight text-slate-800 dark:text-slate-100 whitespace-nowrap truncate">
               {tr('مرورگر سپنج', 'Sepanj Browser')}
             </span>
           )}
-          <div className="flex items-center gap-1">
+          <div className="app-region-no-drag flex items-center gap-1">
             <button
               type="button"
               onClick={onToggleCollapse}

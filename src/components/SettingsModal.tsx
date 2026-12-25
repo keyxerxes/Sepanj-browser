@@ -1898,8 +1898,8 @@ export function SettingsModal({
                               'On portable builds, a direct download link appears whenever a new release is found.'
                             )
                           : tr(
-                              'نسخه‌های جدید در پس‌زمینه بررسی شده و فقط با تایید شما دانلود و نصب می‌شوند.',
-                              'New versions are checked in the background and only downloaded or installed with your approval.'
+                              'فقط تغییرات نسخه جدید به‌صورت کم‌حجم در پس‌زمینه دانلود و بی‌صدا درون مرورگر اعمال می‌شود.',
+                              'Only changed blocks download automatically in the background and apply silently inside the browser.'
                             )}
                       </p>
                     </div>
@@ -1908,14 +1908,15 @@ export function SettingsModal({
                       disabled={
                         Boolean(privacy.nationalInternetMode) ||
                         updateState?.status === 'checking' ||
-                        updateState?.status === 'downloading'
+                        updateState?.status === 'downloading' ||
+                        updateState?.status === 'installing'
                       }
                       onClick={() => onCheckForUpdates?.()}
                       className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed px-4 py-2 text-xs font-medium text-white shadow-xs transition-colors"
                     >
                       <RefreshCw
                         className={`h-3.5 w-3.5 ${
-                          updateState?.status === 'checking' ? 'animate-spin' : ''
+                          updateState?.status === 'checking' || updateState?.status === 'installing' ? 'animate-spin' : ''
                         }`}
                       />
                       <span>
@@ -2063,8 +2064,8 @@ export function SettingsModal({
                             v{updateState.latestVersion}
                           </span>{' '}
                           {tr(
-                            'با موفقیت دانلود و اعتبارسنجی شد و آماده نصب است.',
-                            'has been downloaded, verified, and is ready to install.'
+                            'دانلود و اعتبارسنجی شد — با یک کلیک بی‌صدا جایگزین و باز راه‌اندازی می‌شود.',
+                            'is downloaded and verified — click once to apply silently and restart.'
                           )}
                         </div>
                         <button
@@ -2073,7 +2074,7 @@ export function SettingsModal({
                           className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 text-xs font-medium text-white transition-colors"
                         >
                           <RefreshCw className="h-3.5 w-3.5" />
-                          <span>{tr('راه‌اندازی مجدد و نصب', 'Restart & Install')}</span>
+                          <span>{tr('راه‌اندازی مجدد و اعمال', 'Restart & Apply')}</span>
                         </button>
                       </div>
                       {updateState.releaseNotes && (
@@ -2087,6 +2088,18 @@ export function SettingsModal({
                           />
                         </div>
                       )}
+                    </div>
+                  )}
+
+                  {updateState?.status === 'installing' && (
+                    <div className="flex items-center gap-2.5 rounded-xl border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/70 dark:bg-emerald-950/25 px-3.5 py-3 text-xs text-emerald-900 dark:text-emerald-200">
+                      <RefreshCw className="h-4 w-4 shrink-0 animate-spin text-emerald-600 dark:text-emerald-400" />
+                      <span>
+                        {tr(
+                          'در حال اعمال بی‌صدای به‌روزرسانی و بازگشایی مجدد مرورگر سپنج...',
+                          'Applying update silently and reopening Sepanj Browser...'
+                        )}
+                      </span>
                     </div>
                   )}
                 </div>

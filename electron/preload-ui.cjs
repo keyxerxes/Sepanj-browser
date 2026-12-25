@@ -10,6 +10,7 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('sepanjAPI', {
   isElectron: true,
+  platform: process.platform,
 
   // Ganjoor Khayyam API & Translate API (fetched in main.js via Electron net.fetch to bypass CORS)
   getRandomRubai: () => ipcRenderer.invoke('ganjoor:random-rubai'),
@@ -190,8 +191,9 @@ contextBridge.exposeInMainWorld('sepanjAPI', {
   setHardwareAcceleration: (enabled) =>
     ipcRenderer.invoke('performance:set-hw-accel', Boolean(enabled)),
 
-  // Offline Browser Language (Persian / English)
+  // Offline Browser Language (Persian / English) & Unified Window Theme
   setLanguage: (lang) => ipcRenderer.invoke('browser:set-language', lang),
+  setWindowTheme: (theme) => ipcRenderer.invoke('window:set-theme', theme),
 
   // Always-on-Top Mini Floating Window & Global Tab Trash Shortcut
   setMiniFloatingMode: (opts) => ipcRenderer.invoke('window:set-mini-mode', opts),

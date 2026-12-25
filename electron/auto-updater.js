@@ -256,9 +256,11 @@ function createAutoUpdaterController({
   }
 
   if (autoUpdater) {
-    autoUpdater.autoDownload = false;
-    autoUpdater.autoInstallOnAppQuit = false;
+    autoUpdater.autoDownload = true;
+    autoUpdater.autoInstallOnAppQuit = true;
     autoUpdater.allowPrerelease = false;
+    autoUpdater.allowDowngrade = false;
+    autoUpdater.disableDifferentialDownload = false;
     autoUpdater.disableWebInstaller = false;
     autoUpdater.logger = null;
 
@@ -282,6 +284,9 @@ function createAutoUpdaterController({
       const releaseUrl = nextVer
         ? `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/tag/v${nextVer}`
         : RELEASES_PAGE_URL;
+      if (autoUpdater.autoDownload) {
+        inFlightDownload = true;
+      }
       emitState({
         status: 'available',
         latestVersion: nextVer,
@@ -297,6 +302,7 @@ function createAutoUpdaterController({
     });
 
     autoUpdater.on('update-not-available', () => {
+      inFlightDownload = false;
       emitState({
         status: 'not-available',
         errorMessage: '',
@@ -305,6 +311,7 @@ function createAutoUpdaterController({
     });
 
     autoUpdater.on('download-progress', (progress) => {
+      inFlightDownload = true;
       const pct = Math.max(0, Math.min(100, Number((progress && progress.percent) || 0)));
       emitState({
         status: 'downloading',
@@ -484,6 +491,7 @@ function createAutoUpdaterController({
     if (isPortable || !autoUpdater || state.status !== 'downloaded') {
       return { ok: false, error: 'به‌روزرسانی دانلودشده‌ای برای نصب آماده نیست.' };
     }
+    emitState({ status: 'installing', percent: 100, errorMessage: '' });
     if (typeof beforeInstall === 'function') {
       try {
         beforeInstall();
@@ -491,9 +499,12 @@ function createAutoUpdaterController({
         // Proceed with quitAndInstall even if cleanup throws
       }
     }
-    setImmediate(() => {
-      autoUpdater.quitAndInstall(false, true);
-    });
+    const timer = setTimeout(() => {
+      autoUpdater.quitAndInstall(true, true);
+    }, 120);
+    if (typeof timer.unref === 'function') {
+      timer.unref();
+    }
     return { ok: true };
   }
 
