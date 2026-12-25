@@ -175,6 +175,16 @@ contextBridge.exposeInMainWorld('sepanjAPI', {
     return () => ipcRenderer.removeListener('updater:status', handler);
   },
 
+  // Remote Global Announcements (GitHub Raw / allowlisted HTTPS, paused in National Mode)
+  getAnnouncementsState: () => ipcRenderer.invoke('announcements:get-state'),
+  refreshAnnouncements: (force) => ipcRenderer.invoke('announcements:refresh', { force: Boolean(force) }),
+  openAnnouncementUrl: (url) => ipcRenderer.invoke('announcements:open-url', url),
+  onAnnouncementsUpdated: (cb) => {
+    const handler = (_e, payload) => cb(payload);
+    ipcRenderer.on('announcements:updated', handler);
+    return () => ipcRenderer.removeListener('announcements:updated', handler);
+  },
+
   // Rolling Class Replay Audio Stream & RAM/CPU Controls + Boss Key Shortcut
   onReplayAudioChunk: (cb) => {
     const handler = (_e, payload) => cb(payload);

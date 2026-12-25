@@ -24,6 +24,15 @@ import {
 } from './browserEngine';
 import { PDFDocument, degrees } from 'pdf-lib';
 import {
+  sanitizeAnnouncementFeed,
+  sanitizeAnnouncementUrl,
+  sanitizeAnnouncementImageUrl,
+  filterActiveAnnouncements,
+  recordAnnouncementDismiss,
+  recordAnnouncementSnooze,
+  parseAnnouncementDismissMap,
+} from './announcementEngine';
+import {
   DEFAULT_WORKSPACE_ID,
   GUEST_WORKSPACE_ID,
   createDefaultWorkspaces,
@@ -2160,5 +2169,163 @@ test('configures unified theme-matched title bar, removes OS menu bar, shrinks u
   assert.ok(!builderCfg.files.includes('electron/assets/icon.ico'));
   assert.ok(!builderCfg.files.includes('electron/assets/icon.png'));
 });
+
+test('sanitizes, targets, schedules, and gates remote global announcements safely (including National Mode)', async () => {
+  const fs = await import('node:fs');
+  const req = createRequire(import.meta.url);
+  const {
+    isAllowedFeedUrl,
+    isAllowedExternalActionUrl,
+    createAnnouncementsController,
+  } = req('../../electron/announcements.js') as {
+    isAllowedFeedUrl: (u: string) => boolean;
+    isAllowedExternalActionUrl: (u: string) => boolean;
+    createAnnouncementsController: (opts: Record<string, unknown>) => {
+      refresh: (opts?: { force?: boolean }) => Promise<{ status: string }>;
+    };
+  };
+
+  // URL allowlists block dangerous schemes, credentials, and untrusted feed hosts
+  assert.equal(
+    isAllowedFeedUrl('https://raw.githubusercontent.com/keyxerxes/sepanj-browser/main/announcements.json'),
+    true
+  );
+  assert.equal(isAllowedFeedUrl('https://evil.example/announcements.json'), false);
+  assert.equal(isAllowedFeedUrl('http://raw.githubusercontent.com/keyxerxes/sepanj-browser/main/announcements.json'), false);
+  assert.equal(isAllowedExternalActionUrl('https://github.com/keyxerxes/sepanj-browser'), true);
+  assert.equal(isAllowedExternalActionUrl('javascript:alert(1)'), false);
+  assert.equal(isAllowedExternalActionUrl('file:///etc/passwd'), false);
+  assert.equal(sanitizeAnnouncementUrl('javascript:alert(1)'), '');
+  assert.equal(sanitizeAnnouncementUrl('data:text/html,<script>alert(1)</script>'), '');
+  assert.equal(sanitizeAnnouncementUrl('sepanj://whats-new'), 'sepanj://whats-new');
+  assert.equal(sanitizeAnnouncementImageUrl('http://insecure.example/a.png'), '');
+  assert.equal(sanitizeAnnouncementImageUrl('https://cdn.example/a.png'), 'https://cdn.example/a.png');
+
+  // Feed sanitization, targeting, scheduling, and dismiss/snooze
+  const now = Date.parse('2026-12-25T12:00:00Z');
+  const rawFeed = {
+    schemaVersion: 1,
+    announcements: [
+      {
+        id: 'active-fa-win',
+        enabled: true,
+        priority: 20,
+        style: 'modal',
+        tone: 'celebration',
+        accent: 'violet',
+        minVersion: '1.2.0',
+        maxVersion: '1.4.0',
+        targetLanguages: ['fa'],
+        targetBuilds: ['installed'],
+        targetPlatforms: ['win32'],
+        startsAt: '2026-12-24T00:00:00Z',
+        expiresAt: '2026-12-30T00:00:00Z',
+        title: { fa: 'خبر مهم', en: 'Big news' },
+        message: { fa: 'متن آزمایشی', en: 'Test copy' },
+        primaryAction: { type: 'open-url', label: { fa: 'باز کردن', en: 'Open' }, target: 'javascript:alert(1)' },
+        secondaryAction: { type: 'open-settings', label: { fa: 'تنظیمات', en: 'Settings' }, target: 'national' },
+      },
+      {
+        id: 'expired-item',
+        enabled: true,
+        priority: 99,
+        expiresAt: '2026-12-01T00:00:00Z',
+        title: { fa: 'منقضی', en: 'Expired' },
+      },
+      {
+        id: 'reshow-toast',
+        enabled: true,
+        priority: 10,
+        style: 'toast',
+        frequency: 'reshow-hours',
+        reshowEveryHours: 2,
+        title: { fa: 'یادآوری', en: 'Reminder' },
+      },
+    ],
+  };
+  const feed = sanitizeAnnouncementFeed(rawFeed);
+  assert.equal(feed.announcements.length, 3);
+  const targeted = feed.announcements.find((a) => a.id === 'active-fa-win')!;
+  // Unsafe action URL was dropped automatically
+  assert.equal(targeted.primaryAction, null);
+  assert.equal(targeted.secondaryAction?.target, 'national');
+
+  const winFaActive = filterActiveAnnouncements(
+    feed,
+    { currentVersion: '1.3.0', language: 'fa', isPortable: false, platform: 'win32', now },
+    {}
+  );
+  assert.deepEqual(
+    winFaActive.map((a) => a.id),
+    ['active-fa-win', 'reshow-toast']
+  );
+
+  // Version / language filter excludes targeted modal for English users
+  const enActive = filterActiveAnnouncements(
+    feed,
+    { currentVersion: '1.3.0', language: 'en', isPortable: false, platform: 'win32', now },
+    {}
+  );
+  assert.deepEqual(enActive.map((a) => a.id), ['reshow-toast']);
+
+  // Dismiss & snooze round-trip
+  let dismissMap = recordAnnouncementDismiss({}, 'active-fa-win', now);
+  dismissMap = recordAnnouncementSnooze(dismissMap, 'reshow-toast', 6, now);
+  const parsedMap = parseAnnouncementDismissMap(JSON.stringify(dismissMap));
+  assert.equal(
+    filterActiveAnnouncements(
+      feed,
+      { currentVersion: '1.3.0', language: 'fa', isPortable: false, platform: 'win32', now: now + 60_000 },
+      parsedMap
+    ).length,
+    0
+  );
+  assert.deepEqual(
+    filterActiveAnnouncements(
+      feed,
+      {
+        currentVersion: '1.3.0',
+        language: 'fa',
+        isPortable: false,
+        platform: 'win32',
+        now: now + 7 * 60 * 60 * 1000,
+      },
+      parsedMap
+    ).map((a) => a.id),
+    ['reshow-toast']
+  );
+
+  // National Mode stops all outbound announcements fetches
+  let fetchCalled = false;
+  const controller = createAnnouncementsController({
+    app: { getPath: () => '/tmp' },
+    ipcMain: { handle: () => {} },
+    shell: { openExternal: async () => {} },
+    net: {
+      fetch: async () => {
+        fetchCalled = true;
+        throw new Error('Should not fetch in National Mode');
+      },
+    },
+    getMainWindow: () => null,
+    isMainUiSender: () => true,
+    isNationalMode: () => true,
+  });
+  const natRes = await controller.refresh({ force: true });
+  assert.equal(fetchCalled, false);
+  assert.equal(natRes.status, 'paused-national');
+
+  // Verify root announcements.json and builder config
+  const repoFeed = JSON.parse(
+    fs.readFileSync(new URL('../../announcements.json', import.meta.url), 'utf8')
+  ) as { schemaVersion?: number; announcements?: unknown[] };
+  assert.equal(repoFeed.schemaVersion, 1);
+  assert.ok(Array.isArray(repoFeed.announcements));
+  const builderCfg = JSON.parse(
+    fs.readFileSync(new URL('../../electron/electron-builder.json', import.meta.url), 'utf8')
+  ) as { files?: string[] };
+  assert.ok(builderCfg.files?.includes('electron/announcements.js'));
+});
+
 
 

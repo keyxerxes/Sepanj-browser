@@ -43,6 +43,7 @@ const {
   extractChromeExtensionId,
 } = require('./crx-installer');
 const { createAutoUpdaterController } = require('./auto-updater');
+const { createAnnouncementsController } = require('./announcements');
 
 if (typeof app.setAppUserModelId === 'function') {
   app.setAppUserModelId('com.sepanj.browser');
@@ -56,6 +57,7 @@ const DIST_FILE_URL_PREFIX = pathToFileURL(DIST_DIR + path.sep).href;
 let isQuitting = false;
 let isInstallingUpdate = false;
 let autoUpdaterController = null;
+let announcementsController = null;
 
 // Prevent Chromium from pausing, throttling, or marking background tabs as occluded
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
@@ -3907,6 +3909,17 @@ app.whenReady().then(async () => {
   });
   autoUpdaterController.registerIpc();
 
+  announcementsController = createAnnouncementsController({
+    app,
+    ipcMain,
+    shell,
+    net,
+    getMainWindow: () => mainWindow,
+    isMainUiSender,
+    isNationalMode: () => Boolean(browserConfig.nationalInternetMode),
+  });
+  announcementsController.registerIpc();
+
   await createMainWindow();
   for (const arg of process.argv.slice(1)) {
     const fileUrl = resolveLaunchArgToFileUrl(arg);
@@ -3925,6 +3938,7 @@ app.whenReady().then(async () => {
   bootstrapExtensionsOnStartup().catch(() => {});
   if (!browserConfig.nationalInternetMode) {
     autoUpdaterController.scheduleBackgroundCheck(7000);
+    announcementsController.scheduleBackgroundSync(4500);
   }
 });
 

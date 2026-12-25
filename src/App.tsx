@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   ArrowRight,
   ArrowLeft,
@@ -148,6 +148,20 @@ import { ClassReplayModal } from './components/ClassReplayModal';
 import { TimeMirrorPane } from './components/TimeMirrorPane';
 import { BeforeEraseStrip } from './components/BeforeEraseStrip';
 import { PrintPreviewModal } from './components/PrintPreviewModal';
+import { AnnouncementBanner, AnnouncementOverlays } from './components/AnnouncementCenter';
+import {
+  ANNOUNCEMENTS_STORAGE_KEY,
+  EMPTY_ANNOUNCEMENT_FEED,
+  filterActiveAnnouncements,
+  parseAnnouncementDismissMap,
+  recordAnnouncementDismiss,
+  recordAnnouncementSnooze,
+  type AnnouncementAction,
+  type AnnouncementDismissMap,
+  type AnnouncementFeed,
+  type AnnouncementItem,
+  type AnnouncementStatePayload,
+} from './utils/announcementEngine';
 import type { PrintPreviewPayload } from './utils/printEngine';
 import {
   createExtensionFromStoreApp,
@@ -403,6 +417,12 @@ interface ElectronBridgeApi {
   installUpdate?: () => Promise<{ ok?: boolean; error?: string }>;
   openReleaseUrl?: (url?: string) => Promise<{ ok?: boolean; url?: string }>;
   onUpdateStatus?: (cb: (state: AppUpdateState) => void) => () => void;
+
+  // Remote Global Announcements (GitHub Raw, paused in National Mode)
+  getAnnouncementsState?: () => Promise<AnnouncementStatePayload>;
+  refreshAnnouncements?: (force?: boolean) => Promise<AnnouncementStatePayload>;
+  openAnnouncementUrl?: (url: string) => Promise<{ ok?: boolean; url?: string; error?: string }>;
+  onAnnouncementsUpdated?: (cb: (state: AnnouncementStatePayload) => void) => () => void;
 
   // Rolling Class Replay Audio Stream, Boss Key & RAM/CPU Controls
   onReplayAudioChunk?: (
@@ -721,6 +741,14 @@ export default function App() {
     isPackaged: false,
   });
   const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
+  const [announcementFeed, setAnnouncementFeed] = useState<AnnouncementFeed>(EMPTY_ANNOUNCEMENT_FEED);
+  const [announcementDismissMap, setAnnouncementDismissMap] = useState<AnnouncementDismissMap>(() => {
+    try {
+      return parseAnnouncementDismissMap(localStorage.getItem(ANNOUNCEMENTS_STORAGE_KEY));
+    } catch {
+      return {};
+    }
+  });
   const [passwordPopoverOpen, setPasswordPopoverOpen] = useState(false);
   const [copiedCredId, setCopiedCredId] = useState<string | null>(null);
   const [activeExtensionPopup, setActiveExtensionPopup] = useState<ExtensionItem | null>(null);
@@ -1066,7 +1094,44 @@ export default function App() {
     timeMirrorOpen,
     beforeEraseOpen,
     mirrorLayout,
+    announcementFeed,
+    announcementDismissMap,
+    state.language,
   ]);
+
+  const activeAnnouncements = useMemo(
+    () =>
+      filterActiveAnnouncements(
+        announcementFeed,
+        {
+          currentVersion: updateState.currentVersion || '1.3.0',
+          language: state.language === 'en' ? 'en' : 'fa',
+          isPortable: Boolean(updateState.isPortable),
+          platform: getElectronBridge()?.platform || '',
+        },
+        announcementDismissMap
+      ),
+    [
+      announcementFeed,
+      announcementDismissMap,
+      updateState.currentVersion,
+      updateState.isPortable,
+      state.language,
+    ]
+  );
+
+  const activeAnnouncementBanner = useMemo(
+    () => activeAnnouncements.find((a) => a.style === 'banner') || null,
+    [activeAnnouncements]
+  );
+  const activeAnnouncementModal = useMemo(
+    () => activeAnnouncements.find((a) => a.style === 'modal') || null,
+    [activeAnnouncements]
+  );
+  const activeAnnouncementToast = useMemo(
+    () => activeAnnouncements.find((a) => a.style === 'toast') || null,
+    [activeAnnouncements]
+  );
 
   const updateBannerVisible =
     !updateBannerDismissed &&
@@ -1100,7 +1165,8 @@ export default function App() {
         readerOpen ||
         slideSnapperOpen ||
         replayModalOpen ||
-        printPreviewOpen
+        printPreviewOpen ||
+        (!bossModeActive && Boolean(activeAnnouncementModal || (activeAnnouncementToast && !updateBannerVisible)))
     );
     bridge.setOverlayActive?.(overlayOpen).catch(() => {});
   }, [
@@ -1125,6 +1191,8 @@ export default function App() {
     slideSnapperOpen,
     replayModalOpen,
     printPreviewOpen,
+    activeAnnouncementModal,
+    activeAnnouncementToast,
   ]);
 
   // Sync active tab + split view selection to Electron WebContentsView stack (workspace-partition & PDF-Studio aware)
@@ -1339,6 +1407,17 @@ export default function App() {
     });
 
     bridge
+      .getAnnouncementsState?.()
+      .then((payload) => {
+        if (payload?.feed) setAnnouncementFeed(payload.feed);
+      })
+      .catch(() => {});
+
+    const unsubAnnouncements = bridge.onAnnouncementsUpdated?.((payload) => {
+      if (payload?.feed) setAnnouncementFeed(payload.feed);
+    });
+
+    bridge
       .getHardwareAcceleration?.()
       .then((res) => {
         if (typeof res?.enabled === 'boolean') {
@@ -1409,6 +1488,7 @@ export default function App() {
       unsubDownloads?.();
       unsubZapperExited?.();
       unsubUpdater?.();
+      unsubAnnouncements?.();
       unsubReplayAudio?.();
       unsubBossShortcut?.();
       unsubMiniState?.();
@@ -2685,6 +2765,92 @@ export default function App() {
     setSettingsInitialTab(tab);
     setSettingsOpen(true);
   };
+
+  const persistAnnouncementDismissMap = useCallback((next: AnnouncementDismissMap) => {
+    setAnnouncementDismissMap(next);
+    try {
+      localStorage.setItem(ANNOUNCEMENTS_STORAGE_KEY, JSON.stringify(next));
+    } catch {}
+  }, []);
+
+  const handleDismissAnnouncement = useCallback(
+    (id: string) => {
+      persistAnnouncementDismissMap(recordAnnouncementDismiss(announcementDismissMap, id));
+    },
+    [announcementDismissMap, persistAnnouncementDismissMap]
+  );
+
+  const handleSnoozeAnnouncement = useCallback(
+    (id: string, hours = 6) => {
+      persistAnnouncementDismissMap(recordAnnouncementSnooze(announcementDismissMap, id, hours));
+    },
+    [announcementDismissMap, persistAnnouncementDismissMap]
+  );
+
+  const handleAnnouncementAction = useCallback(
+    (item: AnnouncementItem, action: AnnouncementAction) => {
+      const bridge = getElectronBridge();
+      if (action.type === 'dismiss') {
+        handleDismissAnnouncement(item.id);
+        return;
+      }
+      if (action.type === 'open-url' && action.target) {
+        if (bridge?.isElectron && bridge.openAnnouncementUrl) {
+          bridge.openAnnouncementUrl(action.target).catch(() => {});
+        } else {
+          handleNavigate(activeTab.id, action.target);
+        }
+        handleDismissAnnouncement(item.id);
+        return;
+      }
+      if (action.type === 'open-internal' && action.target) {
+        if (action.target === 'sepanj://whats-new') {
+          handleOpenWhatsNew(null);
+        } else if (action.target === 'sepanj://settings') {
+          handleOpenSettingsTab('about');
+        } else if (action.target === 'sepanj://store') {
+          setSepanjStoreTab('store');
+          setSepanjStoreOpen(true);
+        } else if (action.target === 'sepanj://help') {
+          setHelpModalOpen(true);
+        } else {
+          handleNavigate(activeTab.id, action.target);
+        }
+        handleDismissAnnouncement(item.id);
+        return;
+      }
+      if (action.type === 'open-settings') {
+        const validTabs: SettingsTab[] = [
+          'toolbar',
+          'media',
+          'datasaver',
+          'performance',
+          'passwords',
+          'appearance',
+          'national',
+          'privacy',
+          'spoof',
+          'about',
+        ];
+        const targetTab = validTabs.includes(action.target as SettingsTab)
+          ? (action.target as SettingsTab)
+          : 'about';
+        handleOpenSettingsTab(targetTab);
+        handleDismissAnnouncement(item.id);
+        return;
+      }
+      if (action.type === 'check-update') {
+        handleOpenSettingsTab('about');
+        bridge?.checkForUpdates?.().catch(() => {});
+        handleDismissAnnouncement(item.id);
+        return;
+      }
+      if (action.type === 'copy-text' && action.target) {
+        navigator.clipboard?.writeText(action.target).catch(() => {});
+      }
+    },
+    [activeTab?.id, handleDismissAnnouncement, handleOpenWhatsNew]
+  );
 
   // Password Manager Handlers (works in Electron encrypted vault + Web Preview local state)
   const handleSavePassword = async (payload: {
@@ -5511,6 +5677,16 @@ export default function App() {
           </div>
         )}
 
+        {/* Remote Global Announcement Slim Banner */}
+        {!bossModeActive && activeAnnouncementBanner && (
+          <AnnouncementBanner
+            item={activeAnnouncementBanner}
+            onAction={handleAnnouncementAction}
+            onDismiss={handleDismissAnnouncement}
+            onSnooze={handleSnoozeAnnouncement}
+          />
+        )}
+
         {/* Active Web Content / Split View + Time Mirror & Before-Erase Strip */}
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <div
@@ -5892,6 +6068,18 @@ export default function App() {
         }}
         onDismiss={() => setUpdateBannerDismissed(true)}
       />
+
+      {/* Remote Global Announcements (Toast & Modal Popup) */}
+      {!bossModeActive && (
+        <AnnouncementOverlays
+          toastItem={activeAnnouncementToast}
+          modalItem={activeAnnouncementModal}
+          hideToast={updateBannerVisible}
+          onAction={handleAnnouncementAction}
+          onDismiss={handleDismissAnnouncement}
+          onSnooze={handleSnoozeAnnouncement}
+        />
+      )}
 
       {/* Chrome-Style Extension Action Popup (Web Preview & Electron Download Fallback) */}
       <ExtensionPopupPopover
