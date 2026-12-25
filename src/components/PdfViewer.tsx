@@ -41,6 +41,7 @@ import {
   PenTool,
   Printer,
   Redo2,
+  RefreshCw,
   RotateCw,
   Save,
   Search,
@@ -80,6 +81,7 @@ import {
   type PdfAnnotationHistoryState,
 } from '../utils/pdfAnnotator';
 import { useI18n } from '../i18n';
+import type { PrintPreviewPayload } from '../utils/printEngine';
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -137,6 +139,7 @@ export interface PdfViewerProps {
   onQuickTranslate?: (text: string) => void;
   onForceNativeView?: (tabId: string) => void;
   onTitleDetected?: (tabId: string, detectedTitle: string) => void;
+  onRequestPrintPreview?: (payload: PrintPreviewPayload) => void;
 }
 
 interface PageCardProps {
@@ -234,6 +237,9 @@ function PdfPageCard({
     origY: number;
   } | null>(null);
 
+  const onPageDimensionsRef = useRef(onPageDimensions);
+  onPageDimensionsRef.current = onPageDimensions;
+
   const activeDrawRef = useRef<{
     mode: 'highlight-box' | 'pen' | 'eraser' | null;
     startX: number;
@@ -276,7 +282,7 @@ function PdfPageCard({
           rotation: ((page.rotate || 0) + userRotation) % 360,
         });
         if (pageNumber === 1) {
-          onPageDimensions?.(baseViewport.width, baseViewport.height);
+          onPageDimensionsRef.current?.(baseViewport.width, baseViewport.height);
         }
 
         const viewport = page.getViewport({
@@ -337,7 +343,7 @@ function PdfPageCard({
         textLayerInstance?.cancel();
       } catch {}
     };
-  }, [inView, onPageDimensions, pageNumber, pdfDoc, scale, userRotation]);
+  }, [inView, pageNumber, pdfDoc, scale, userRotation]);
 
   const getNormalizedCoords = (clientX: number, clientY: number): PdfNormalizedPoint => {
     const rect = surfaceRef.current?.getBoundingClientRect();
@@ -902,6 +908,8 @@ function PdfThumbnailTile({
   useEffect(() => {
     const el = tileRef.current;
     if (!el || rendered) return;
+    let cancelled = false;
+    let renderTask: { cancel: () => void; promise: Promise<void> } | null = null;
     const io = new IntersectionObserver(
       (entries) => {
         if (!entries.some((e) => e.isIntersecting)) return;
@@ -909,6 +917,7 @@ function PdfThumbnailTile({
         pdfDoc
           .getPage(pageNumber)
           .then(async (page) => {
+            if (cancelled) return;
             const canvas = canvasRef.current;
             if (!canvas) return;
             const vp = page.getViewport({ scale: 0.24 });
@@ -916,15 +925,22 @@ function PdfThumbnailTile({
             canvas.height = Math.max(50, Math.floor(vp.height));
             const ctx = canvas.getContext('2d');
             if (!ctx) return;
-            await page.render({ canvasContext: ctx, canvas, viewport: vp }).promise;
-            setRendered(true);
+            renderTask = page.render({ canvasContext: ctx, canvas, viewport: vp });
+            await renderTask.promise;
+            if (!cancelled) setRendered(true);
           })
           .catch(() => {});
       },
       { rootMargin: '180px 0px' }
     );
     io.observe(el);
-    return () => io.disconnect();
+    return () => {
+      cancelled = true;
+      io.disconnect();
+      try {
+        renderTask?.cancel();
+      } catch {}
+    };
   }, [pageNumber, pdfDoc, rendered]);
 
   return (
@@ -962,6 +978,7 @@ export function PdfViewer({
   onQuickTranslate,
   onForceNativeView,
   onTitleDetected,
+  onRequestPrintPreview,
 }: PdfViewerProps) {
   const { dir, tr } = useI18n();
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -969,7 +986,18 @@ export function PdfViewer({
   const visibleRatiosRef = useRef<Map<number, number>>(new Map());
   const rawBytesRef = useRef<Uint8Array | null>(null);
   const textCacheRef = useRef<Map<number, string>>(new Map());
+  const toastTimerRef = useRef<number | null>(null);
 
+  const onTitleDetectedRef = useRef(onTitleDetected);
+  onTitleDetectedRef.current = onTitleDetected;
+  const titleRef = useRef(title);
+  titleRef.current = title;
+  const trRef = useRef(tr);
+  trRef.current = tr;
+  const onRequestPrintPreviewRef = useRef(onRequestPrintPreview);
+  onRequestPrintPreviewRef.current = onRequestPrintPreview;
+
+  const [localRetryNonce, setLocalRetryNonce] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string>('');
   const [notPdfFallback, setNotPdfFallback] = useState(false);
@@ -1001,7 +1029,11 @@ export function PdfViewer({
   const [textColor, setTextColor] = useState<string>('#1E293B');
   const [textFontSize, setTextFontSize] = useState<number>(14);
 
-  const draftKey = useMemo(() => getPdfDraftStorageKey(url, title), [url, title]);
+  // Keep draftKey pinned strictly to the document URL so title detection never resets annotation history
+  const draftKey = useMemo(
+    () => getPdfDraftStorageKey(url, url ? '' : titleRef.current),
+    [url]
+  );
   const [historyState, setHistoryState] = useState<PdfAnnotationHistoryState>(() =>
     createAnnotationHistoryState(loadPdfAnnotationsDraft(draftKey))
   );
@@ -1027,9 +1059,21 @@ export function PdfViewer({
 
   const notify = useCallback((msg: string) => {
     setStatusToast(msg);
-    window.setTimeout(() => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
       setStatusToast((cur) => (cur === msg ? null : cur));
     }, 2600);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
   }, []);
 
   // Reload annotation draft when switching tabs/URLs
@@ -1059,15 +1103,26 @@ export function PdfViewer({
   );
 
   // Load PDF bytes (local file://, blob:, data:, or remote URL) & initialize pdfjs-dist
+  // Strictly keyed to document identity (url, partition, reloadNonce, localRetryNonce, tabId)
+  // so tab title updates or parent callback re-creations NEVER trigger an infinite reload loop.
   useEffect(() => {
     let active = true;
     let activeDoc: PDFDocumentProxy | null = null;
+    let currentLoadingTask: ReturnType<typeof getDocument> | null = null;
+    const t = (fa: string, en: string) => trRef.current(fa, en);
+
     textCacheRef.current.clear();
+    visibleRatiosRef.current.clear();
+    rawBytesRef.current = null;
+    passwordCallbackRef.current = null;
+    setPdfDoc(null);
+    setNumPages(0);
     setLoading(true);
     setLoadError('');
     setNotPdfFallback(false);
     setPasswordPromptOpen(false);
     setPasswordError('');
+    setPdfPassword('');
     setOutline([]);
     setCurrentPage(1);
     setPageInput('1');
@@ -1076,50 +1131,55 @@ export function PdfViewer({
       try {
         const bridge = (window as unknown as { sepanjAPI?: PdfBridgeSubset }).sepanjAPI;
         let bytes: Uint8Array | null = null;
-        let detectedName = title || 'document.pdf';
+        let detectedName = titleRef.current || 'document.pdf';
 
         if (url.startsWith('file://')) {
           if (!bridge?.readPdfFile) {
-            throw new Error(tr('باز کردن مستقیم فایل دیسک نیازمند نسخه دسکتاپ است.', 'Direct disk access requires Desktop mode.'));
+            throw new Error(t('باز کردن مستقیم فایل دیسک نیازمند نسخه دسکتاپ است.', 'Direct disk access requires Desktop mode.'));
           }
           const res = await bridge.readPdfFile(url);
+          if (!active) return;
           if (!res?.ok || !res.bytes) {
             if (res?.notPdf) {
               setNotPdfFallback(true);
             }
-            throw new Error(res?.error || tr('امکان خواندن فایل PDF وجود نداشت.', 'Failed to read PDF file.'));
+            throw new Error(res?.error || t('امکان خواندن فایل PDF وجود نداشت.', 'Failed to read PDF file.'));
           }
           bytes = toUint8Array(res.bytes);
           if (res.filename) detectedName = res.filename;
         } else if (url.startsWith('blob:') || url.startsWith('data:')) {
           const resp = await fetch(url);
+          if (!active) return;
           const buf = await resp.arrayBuffer();
           bytes = new Uint8Array(buf);
         } else if (url.startsWith('http://') || url.startsWith('https://')) {
           if (bridge?.isElectron && bridge.fetchPdfUrl) {
             const res = await bridge.fetchPdfUrl(url, partition);
+            if (!active) return;
             if (!res?.ok || !res.bytes) {
               if (res?.notPdf) {
                 setNotPdfFallback(true);
               }
-              throw new Error(res?.error || tr('دریافت فایل PDF از این آدرس ناموفق بود.', 'Failed to fetch PDF from URL.'));
+              throw new Error(res?.error || t('دریافت فایل PDF از این آدرس ناموفق بود.', 'Failed to fetch PDF from URL.'));
             }
             bytes = toUint8Array(res.bytes);
             if (res.filename) detectedName = res.filename;
           } else {
             const proxyUrl = `/api/proxy?url=${encodeURIComponent(url)}`;
             const resp = await fetch(proxyUrl);
+            if (!active) return;
             if (!resp.ok) {
               throw new Error(`HTTP ${resp.status}`);
             }
             const ctype = (resp.headers.get('content-type') || '').toLowerCase();
             const buf = await resp.arrayBuffer();
+            if (!active) return;
             const arr = new Uint8Array(buf);
             const sig = String.fromCharCode(...arr.subarray(0, 8));
             if (!sig.includes('%PDF-') && !ctype.includes('application/pdf')) {
               setNotPdfFallback(true);
               throw new Error(
-                tr('این لینک خروجی مستقیم PDF نیست و یک صفحه وب ارسال کرده است.', 'This link returned HTML instead of raw PDF bytes.')
+                t('این لینک خروجی مستقیم PDF نیست و یک صفحه وب ارسال کرده است.', 'This link returned HTML instead of raw PDF bytes.')
               );
             }
             bytes = arr;
@@ -1130,11 +1190,13 @@ export function PdfViewer({
         rawBytesRef.current = new Uint8Array(bytes);
 
         const loadingTask = getDocument({ data: bytes.slice() });
+        currentLoadingTask = loadingTask;
         loadingTask.onPassword = (callback: (pw: string) => void, reason: number) => {
+          if (!active) return;
           passwordCallbackRef.current = callback;
           setPasswordError(
             reason === 2
-              ? tr('رمز عبور اشتباه است، دوباره تلاش کنید.', 'Incorrect password, please try again.')
+              ? t('رمز عبور اشتباه است، دوباره تلاش کنید.', 'Incorrect password, please try again.')
               : ''
           );
           setPasswordPromptOpen(true);
@@ -1142,7 +1204,7 @@ export function PdfViewer({
 
         const loadedDoc = await loadingTask.promise;
         if (!active) {
-          await loadedDoc.cleanup();
+          await loadedDoc.cleanup().catch(() => {});
           await loadingTask.destroy().catch(() => {});
           return;
         }
@@ -1150,7 +1212,9 @@ export function PdfViewer({
         setPdfDoc(loadedDoc);
         setNumPages(loadedDoc.numPages);
         setDocFilename(detectedName);
-        onTitleDetected?.(tabId, detectedName);
+        if (detectedName && detectedName !== titleRef.current) {
+          onTitleDetectedRef.current?.(tabId, detectedName);
+        }
         setPasswordPromptOpen(false);
         setLoading(false);
 
@@ -1177,7 +1241,7 @@ export function PdfViewer({
                   Array.isArray(item.items) && item.items.length > 0
                     ? await resolveOutlineNodes(item.items)
                     : [];
-                out.push({ title: item.title || tr('بخش بدون عنوان', 'Untitled'), pageNumber, items: children });
+                out.push({ title: item.title || t('بخش بدون عنوان', 'Untitled'), pageNumber, items: children });
               }
               return out;
             };
@@ -1187,7 +1251,7 @@ export function PdfViewer({
           .catch(() => {});
       } catch (err) {
         if (!active) return;
-        setLoadError(err instanceof Error ? err.message : tr('خطا در بارگذاری PDF', 'Failed to load PDF'));
+        setLoadError(err instanceof Error ? err.message : t('خطا در بارگذاری PDF', 'Failed to load PDF'));
         setLoading(false);
       }
     };
@@ -1196,21 +1260,33 @@ export function PdfViewer({
 
     return () => {
       active = false;
-      activeDoc?.cleanup();
+      passwordCallbackRef.current = null;
+      const taskToDestroy = currentLoadingTask;
+      const docToDestroy = activeDoc;
+      if (docToDestroy) {
+        void docToDestroy.cleanup().catch(() => {});
+      }
+      if (taskToDestroy) {
+        void taskToDestroy.destroy().catch(() => {});
+      }
     };
-  }, [onTitleDetected, partition, reloadNonce, tabId, title, tr, url]);
+  }, [localRetryNonce, partition, reloadNonce, tabId, url]);
+
+  const handlePageDimensions = useCallback((w: number, h: number) => {
+    setBasePageSizePt((cur) => (cur.w === w && cur.h === h ? cur : { w, h }));
+  }, []);
 
   // Fit-width auto-scale responsive to container width
   const recomputeFitWidth = useCallback(() => {
     const scroller = scrollContainerRef.current;
     if (!scroller || fitMode !== 'fit-width') return;
-    const availW = scroller.clientWidth - (sidebarOpen ? 0 : 0) - 56;
+    const availW = scroller.clientWidth - 56;
     if (availW <= 100) return;
     const divisor = twoPageSpread ? 2 : 1;
     const perPageW = Math.max(240, (availW - (twoPageSpread ? 24 : 0)) / divisor);
     const next = Math.max(0.55, Math.min(2.2, Number((perPageW / basePageSizePt.w).toFixed(2))));
-    setScale(next);
-  }, [basePageSizePt.w, fitMode, sidebarOpen, twoPageSpread]);
+    setScale((cur) => (Math.abs(cur - next) < 0.01 ? cur : next));
+  }, [basePageSizePt.w, fitMode, twoPageSpread]);
 
   useEffect(() => {
     if (fitMode !== 'fit-width') return;
@@ -1419,7 +1495,22 @@ export function PdfViewer({
   );
 
   const handlePrintPdf = useCallback(async () => {
-    if (!rawBytesRef.current) return;
+    if (!rawBytesRef.current || numPages <= 0) {
+      notify(tr('ابتدا صبر کنید تا فایل PDF کامل بارگذاری شود.', 'Please wait for the PDF to finish loading.'));
+      return;
+    }
+    if (onRequestPrintPreviewRef.current) {
+      onRequestPrintPreviewRef.current({
+        kind: 'pdf',
+        title: docFilename,
+        url,
+        currentPage,
+        numPages,
+        rawBytes: rawBytesRef.current,
+        annotations,
+      });
+      return;
+    }
     try {
       const bytes = hasAnyPdfAnnotations(annotations)
         ? await exportAnnotatedPdfBytes(rawBytesRef.current, annotations)
@@ -1448,33 +1539,43 @@ export function PdfViewer({
     } catch {
       notify(tr('خطا در آماده‌سازی چاپ PDF.', 'Failed to prepare PDF print preview.'));
     }
-  }, [annotations, notify, tr]);
+  }, [annotations, currentPage, docFilename, notify, numPages, tr, url]);
 
-  // Scoped shortcuts: Ctrl+Z / Ctrl+Y / Ctrl+S
+  // Scoped shortcuts: Ctrl+Z / Ctrl+Y / Ctrl+S / Ctrl+F / Ctrl+P
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
       const mod = e.ctrlKey || e.metaKey;
       if (!mod) return;
+      const k = e.key.toLowerCase();
+      if (k === 'p' && !e.shiftKey && !e.altKey) {
+        if (e.repeat) return;
+        e.preventDefault();
+        e.stopPropagation();
+        void handlePrintPdf();
+        return;
+      }
       const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea') return;
-      const k = e.key.toLowerCase();
       if (k === 'z' && !e.shiftKey) {
         e.preventDefault();
         setHistoryState((h) => undoAnnotationHistory(h));
       } else if ((k === 'y' && !e.shiftKey) || (k === 'z' && e.shiftKey)) {
         e.preventDefault();
         setHistoryState((h) => redoAnnotationHistory(h));
-      } else if (k === 's') {
+      } else if (k === 's' && !e.shiftKey && !e.altKey) {
+        if (e.repeat) return;
         e.preventDefault();
         void handleSavePdf(false);
-      } else if (k === 'f') {
+      } else if (k === 'f' && !e.shiftKey && !e.altKey) {
         e.preventDefault();
+        e.stopPropagation();
         setSearchOpen(true);
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleSavePdf]);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [handlePrintPdf, handleSavePdf]);
 
   // Erase hit tester (checks highlights, strokes, text notes, sticky notes on page)
   const handleEraseHit = useCallback(
@@ -1586,16 +1687,26 @@ export function PdfViewer({
             </h3>
             <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">{loadError}</p>
           </div>
-          {onForceNativeView && (
+          <div className="flex flex-wrap items-center justify-center gap-2">
             <button
               type="button"
-              onClick={() => onForceNativeView(tabId)}
-              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-xs font-semibold text-white"
+              onClick={() => setLocalRetryNonce((n) => n + 1)}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#111318] hover:bg-slate-100 dark:hover:bg-slate-800 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200"
             >
-              <ExternalLink className="h-3.5 w-3.5" />
-              <span>{tr('باز کردن در نمای وب کرومیوم', 'Open in Web / Chromium View')}</span>
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>{tr('تلاش مجدد', 'Retry')}</span>
             </button>
-          )}
+            {onForceNativeView && (
+              <button
+                type="button"
+                onClick={() => onForceNativeView(tabId)}
+                className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-xs font-semibold text-white"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                <span>{tr('باز کردن در نمای وب کرومیوم', 'Open in Web / Chromium View')}</span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -2470,11 +2581,7 @@ export function PdfViewer({
                     onEraseHit={handleEraseHit}
                     onPageVisible={handlePageVisible}
                     registerPageEl={registerPageEl}
-                    onPageDimensions={(w, h) =>
-                      setBasePageSizePt((cur) =>
-                        cur.w === w && cur.h === h ? cur : { w, h }
-                      )
-                    }
+                    onPageDimensions={handlePageDimensions}
                   />
                 ))}
               </div>

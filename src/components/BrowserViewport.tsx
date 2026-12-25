@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { Component, useState, useEffect, useMemo, useRef, useCallback, type ReactNode } from 'react';
 import {
   BedDouble,
   ShieldAlert,
@@ -43,6 +43,72 @@ import {
 import { WhatsNewPage } from './WhatsNewPage';
 import { parseWhatsNewUrl, WHATS_NEW_URL } from '../utils/releaseNotes';
 import { useI18n } from '../i18n';
+import type { PrintPreviewPayload } from '../utils/printEngine';
+
+class PdfViewerErrorBoundary extends Component<
+  {
+    resetKey: string;
+    onFallback?: () => void;
+    labels: { title: string; retry: string; native: string };
+    children: ReactNode;
+  },
+  { hasError: boolean; message: string }
+> {
+  state = { hasError: false, message: '' };
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'PDF rendering error' };
+  }
+
+  componentDidUpdate(prevProps: { resetKey: string }) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false, message: '' });
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="flex h-full w-full items-center justify-center bg-[#EEF1F5] dark:bg-[#101319] p-6 text-center">
+          <div className="max-w-md w-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#181B22] p-6 shadow-md space-y-4">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50 dark:bg-amber-950/30 text-amber-600 dark:text-amber-400">
+              <FileText className="h-6 w-6" />
+            </div>
+            <div className="space-y-1.5">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                {this.props.labels.title}
+              </h3>
+              <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                {this.state.message}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => this.setState({ hasError: false, message: '' })}
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#111318] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>{this.props.labels.retry}</span>
+              </button>
+              {this.props.onFallback && (
+                <button
+                  type="button"
+                  onClick={this.props.onFallback}
+                  className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-xs font-semibold text-white"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span>{this.props.labels.native}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 interface BrowserViewportProps {
   tab: BrowserTab;
@@ -83,6 +149,7 @@ interface BrowserViewportProps {
   onOpenLocalFiles?: (files: FileList | File[], targetTabId?: string) => void;
   onForceNativeView?: (tabId: string) => void;
   onTitleDetected?: (tabId: string, detectedTitle: string) => void;
+  onRequestPrintPreview?: (payload: PrintPreviewPayload) => void;
   previousSession?: PreviousSessionSnapshot | null;
   onRestorePreviousSession?: () => void;
   onDismissPreviousSession?: () => void;
@@ -100,7 +167,8 @@ function TextPreviewViewer({ url, title }: { url: string; title: string }) {
 
   useEffect(() => {
     let active = true;
-    fetch(url)
+    const controller = new AbortController();
+    fetch(url, { signal: controller.signal })
       .then((r) => r.text())
       .then((txt) => {
         if (active) {
@@ -108,11 +176,12 @@ function TextPreviewViewer({ url, title }: { url: string; title: string }) {
           setFailed(false);
         }
       })
-      .catch(() => {
-        if (active) setFailed(true);
+      .catch((err) => {
+        if (active && err?.name !== 'AbortError') setFailed(true);
       });
     return () => {
       active = false;
+      controller.abort();
     };
   }, [url]);
 
@@ -186,6 +255,7 @@ export function BrowserViewport({
   onOpenLocalFiles,
   onForceNativeView,
   onTitleDetected,
+  onRequestPrintPreview,
   previousSession,
   onRestorePreviousSession,
   onDismissPreviousSession,
@@ -513,17 +583,28 @@ export function BrowserViewport({
 
     if (usePdfStudio) {
       return (
-        <PdfViewer
-          tabId={tab.id}
-          url={tab.url}
-          title={localFileMeta?.name || tab.title}
-          partition={workspacePartition}
-          reloadNonce={reloadNonce}
-          findQuery={isPrimary ? findQuery : ''}
-          onQuickTranslate={onQuickTranslate}
-          onForceNativeView={onForceNativeView}
-          onTitleDetected={onTitleDetected}
-        />
+        <PdfViewerErrorBoundary
+          resetKey={`${tab.id}:${tab.url}:${reloadNonce}`}
+          onFallback={onForceNativeView ? () => onForceNativeView(tab.id) : undefined}
+          labels={{
+            title: tr('خطای غیرمنتظره در نمایشگر PDF', 'Unexpected PDF Viewer error'),
+            retry: tr('تلاش مجدد', 'Retry'),
+            native: tr('باز کردن در نمای وب کرومیوم', 'Open in Web / Chromium View'),
+          }}
+        >
+          <PdfViewer
+            tabId={tab.id}
+            url={tab.url}
+            title={localFileMeta?.name || tab.title}
+            partition={workspacePartition}
+            reloadNonce={reloadNonce}
+            findQuery={isPrimary ? findQuery : ''}
+            onQuickTranslate={onQuickTranslate}
+            onForceNativeView={onForceNativeView}
+            onTitleDetected={onTitleDetected}
+            onRequestPrintPreview={onRequestPrintPreview}
+          />
+        </PdfViewerErrorBoundary>
       );
     }
 

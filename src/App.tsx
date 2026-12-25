@@ -45,6 +45,7 @@ import {
   FileText,
   Pin,
   PinOff,
+  Printer,
 } from 'lucide-react';
 import type {
   BrowserPersistedState,
@@ -145,6 +146,8 @@ import { SlideSnapperModal } from './components/SlideSnapperModal';
 import { ClassReplayModal } from './components/ClassReplayModal';
 import { TimeMirrorPane } from './components/TimeMirrorPane';
 import { BeforeEraseStrip } from './components/BeforeEraseStrip';
+import { PrintPreviewModal } from './components/PrintPreviewModal';
+import type { PrintPreviewPayload } from './utils/printEngine';
 import {
   createExtensionFromStoreApp,
   type SepanjStoreApp,
@@ -422,6 +425,7 @@ interface ElectronBridgeApi {
   ) => () => void;
   onReopenClosedShortcut?: (cb: () => void) => () => void;
   onToggleMiniShortcut?: (cb: () => void) => () => void;
+  onPrintPreviewShortcut?: (cb: () => void) => () => void;
 }
 
 function getElectronBridge(): ElectronBridgeApi | undefined {
@@ -782,6 +786,8 @@ export default function App() {
   const [mirrorCapturing, setMirrorCapturing] = useState(false);
   const [beforeEraseTabId, setBeforeEraseTabId] = useState<string | null>(null);
   const [replayModalOpen, setReplayModalOpen] = useState(false);
+  const [printPreviewOpen, setPrintPreviewOpen] = useState(false);
+  const [printPreviewSource, setPrintPreviewSource] = useState<PrintPreviewPayload | null>(null);
   const [replayTabId, setReplayTabId] = useState<string | null>(null);
   const [replaySegments, setReplaySegments] = useState<ReplaySegmentItem[]>([]);
   const [replayHasLiveAudio, setReplayHasLiveAudio] = useState(false);
@@ -1086,7 +1092,8 @@ export default function App() {
         assetGrabberOpen ||
         readerOpen ||
         slideSnapperOpen ||
-        replayModalOpen
+        replayModalOpen ||
+        printPreviewOpen
     );
     bridge.setOverlayActive?.(overlayOpen).catch(() => {});
   }, [
@@ -1110,6 +1117,7 @@ export default function App() {
     readerOpen,
     slideSnapperOpen,
     replayModalOpen,
+    printPreviewOpen,
   ]);
 
   // Sync active tab + split view selection to Electron WebContentsView stack (workspace-partition & PDF-Studio aware)
@@ -1380,6 +1388,10 @@ export default function App() {
       void handleToggleMiniFloatingModeRef.current();
     });
 
+    const unsubPrintShortcut = bridge.onPrintPreviewShortcut?.(() => {
+      handleOpenPrintPreviewRef.current();
+    });
+
     return () => {
       unsubTabUpdate?.();
       unsubExternalOpen?.();
@@ -1395,6 +1407,7 @@ export default function App() {
       unsubMiniState?.();
       unsubReopenClosed?.();
       unsubToggleMini?.();
+      unsubPrintShortcut?.();
     };
   }, []);
 
@@ -1950,21 +1963,84 @@ export default function App() {
     setAlwaysOnTop(nextPinned);
   }, [alwaysOnTop]);
 
+  const handleRequestPrintPreview = useCallback((payload: PrintPreviewPayload) => {
+    setSiteInfoOpen(false);
+    setPasswordPopoverOpen(false);
+    setPowerToolsOpen(false);
+    setPrintPreviewSource(payload);
+    setPrintPreviewOpen(true);
+  }, []);
+
+  const printPreviewOpenRef = useRef(printPreviewOpen);
+  printPreviewOpenRef.current = printPreviewOpen;
+
+  const handleOpenActiveTabPrintPreview = useCallback(() => {
+    if (printPreviewOpenRef.current) return;
+    const curState = stateRef.current;
+    const curTab =
+      curState.tabs.find((t) => t.id === curState.activeTabId) || curState.tabs[0];
+    if (!curTab) return;
+    if (shouldRenderPdfStudio(curTab)) {
+      // Let PdfViewer's capture-phase Ctrl+P listener provide rawBytes + annotations
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'p', ctrlKey: true, cancelable: true })
+      );
+      return;
+    }
+    const bridge = getElectronBridge();
+    handleRequestPrintPreview({
+      kind: 'web',
+      tabId: curTab.id,
+      title: curTab.title || curTab.url,
+      url: curTab.url,
+      isNativeElectronTab: Boolean(bridge?.isElectron && usesNativeWebView(curTab)),
+    });
+  }, [handleRequestPrintPreview, shouldRenderPdfStudio, usesNativeWebView]);
+
+  const handleTabTitleDetected = useCallback((targetId: string, detectedTitle: string) => {
+    const clean = detectedTitle.trim();
+    if (!clean) return;
+    setState((p) => {
+      let changed = false;
+      const nextTabs = p.tabs.map((t) => {
+        if (t.id === targetId && t.title !== clean) {
+          changed = true;
+          return { ...t, title: clean };
+        }
+        return t;
+      });
+      return changed ? { ...p, tabs: nextTabs } : p;
+    });
+  }, []);
+
+  const handleForceNativePdfView = useCallback((targetId: string) => {
+    setNativePdfFallbackTabs((prev) => (prev[targetId] ? prev : { ...prev, [targetId]: true }));
+  }, []);
+
   const handleReopenClosedTabEntryRef = useRef(handleReopenClosedTabEntry);
   handleReopenClosedTabEntryRef.current = handleReopenClosedTabEntry;
   const handleToggleMiniFloatingModeRef = useRef(handleToggleMiniFloatingMode);
   handleToggleMiniFloatingModeRef.current = handleToggleMiniFloatingMode;
   const handleToggleTimeMirrorRef = useRef<() => Promise<void>>(async () => {});
+  const handleOpenPrintPreviewRef = useRef(handleOpenActiveTabPrintPreview);
+  handleOpenPrintPreviewRef.current = handleOpenActiveTabPrintPreview;
+  const handleCloseTabRef = useRef(handleCloseTab);
+  handleCloseTabRef.current = handleCloseTab;
+  const handleNewTabRef = useRef(handleNewTab);
+  handleNewTabRef.current = handleNewTab;
 
-  // Keyboard Shortcuts: F9, Alt+Shift+B/S/R/P, Ctrl+T, Ctrl+Shift+T, Ctrl+W, Ctrl+F, Ctrl+L, Ctrl+=/-/0, Ctrl+B, Ctrl+H
+  // Keyboard Shortcuts: F9, Alt+Shift+B/S/R/P/M, Ctrl+O, Ctrl+P, Ctrl+T, Ctrl+Shift+T, Ctrl+W, Ctrl+F, Ctrl+L, Ctrl+=/-/0, Ctrl+B, Ctrl+H
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
       if (e.key === 'F9' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.repeat) return;
         e.preventDefault();
         handleToggleBossModeRef.current();
         return;
       }
       if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey) {
+        if (e.repeat) return;
         const lower = e.key.toLowerCase();
         if (lower === 's') {
           e.preventDefault();
@@ -2000,7 +2076,12 @@ export default function App() {
       const mod = e.ctrlKey || e.metaKey;
       if (!mod) return;
       const key = e.key.toLowerCase();
+      const curState = stateRef.current;
+      const curTab =
+        curState.tabs.find((t) => t.id === curState.activeTabId) || curState.tabs[0];
+
       if (key === 'o' && !e.shiftKey && !e.altKey) {
+        if (e.repeat) return;
         e.preventDefault();
         const bridge = getElectronBridge();
         if (bridge?.isElectron && bridge.openLocalFileDialog) {
@@ -2034,56 +2115,67 @@ export default function App() {
         } else {
           filePickerInputRef.current?.click();
         }
+      } else if (key === 'p' && !e.shiftKey && !e.altKey) {
+        if (e.repeat) return;
+        e.preventDefault();
+        handleOpenPrintPreviewRef.current();
       } else if (key === 't' && e.shiftKey && !e.altKey) {
+        if (e.repeat) return;
         e.preventDefault();
         handleReopenClosedTabEntryRef.current();
       } else if (key === 't' && !e.shiftKey && !e.altKey) {
+        if (e.repeat) return;
         e.preventDefault();
-        handleNewTab();
-      } else if (key === 'w') {
+        handleNewTabRef.current();
+      } else if (key === 'w' && !e.shiftKey && !e.altKey) {
+        if (e.repeat) return;
         e.preventDefault();
-        if (activeTab) handleCloseTab(activeTab.id);
-      } else if (key === 'f') {
+        if (curTab) handleCloseTabRef.current(curTab.id);
+      } else if (key === 'f' && !e.shiftKey && !e.altKey) {
         e.preventDefault();
         setFindBarOpen(true);
-      } else if (key === 'l') {
+      } else if (key === 'l' && !e.shiftKey && !e.altKey) {
         e.preventDefault();
         addressInputRef.current?.focus();
         addressInputRef.current?.select();
-      } else if (key === 'b') {
+      } else if (key === 'b' && !e.shiftKey && !e.altKey) {
+        const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+        if (tag === 'input' || tag === 'textarea' || (e.target as HTMLElement | null)?.isContentEditable) return;
         e.preventDefault();
         setActiveUtility((cur) => (cur === 'bookmarks' ? null : 'bookmarks'));
-      } else if (key === 'h') {
+      } else if (key === 'h' && !e.shiftKey && !e.altKey) {
+        const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+        if (tag === 'input' || tag === 'textarea' || (e.target as HTMLElement | null)?.isContentEditable) return;
         e.preventDefault();
         setActiveUtility((cur) => (cur === 'history' ? null : 'history'));
-      } else if ((key === '=' || key === '+') && activeTab) {
+      } else if ((key === '=' || key === '+') && curTab) {
         e.preventDefault();
-        const nextZoom = Math.min(1.6, Number((activeTab.zoom + 0.1).toFixed(1)));
-        getElectronBridge()?.setZoomFactor?.(activeTab.id, nextZoom).catch(() => {});
+        const nextZoom = Math.min(1.6, Number((curTab.zoom + 0.1).toFixed(1)));
+        getElectronBridge()?.setZoomFactor?.(curTab.id, nextZoom).catch(() => {});
         setState((p) => ({
           ...p,
-          tabs: p.tabs.map((t) => (t.id === activeTab.id ? { ...t, zoom: nextZoom } : t)),
+          tabs: p.tabs.map((t) => (t.id === curTab.id ? { ...t, zoom: nextZoom } : t)),
         }));
-      } else if (key === '-' && activeTab) {
+      } else if (key === '-' && curTab) {
         e.preventDefault();
-        const nextZoom = Math.max(0.7, Number((activeTab.zoom - 0.1).toFixed(1)));
-        getElectronBridge()?.setZoomFactor?.(activeTab.id, nextZoom).catch(() => {});
+        const nextZoom = Math.max(0.7, Number((curTab.zoom - 0.1).toFixed(1)));
+        getElectronBridge()?.setZoomFactor?.(curTab.id, nextZoom).catch(() => {});
         setState((p) => ({
           ...p,
-          tabs: p.tabs.map((t) => (t.id === activeTab.id ? { ...t, zoom: nextZoom } : t)),
+          tabs: p.tabs.map((t) => (t.id === curTab.id ? { ...t, zoom: nextZoom } : t)),
         }));
-      } else if (key === '0' && activeTab) {
+      } else if (key === '0' && curTab) {
         e.preventDefault();
-        getElectronBridge()?.setZoomFactor?.(activeTab.id, 1).catch(() => {});
+        getElectronBridge()?.setZoomFactor?.(curTab.id, 1).catch(() => {});
         setState((p) => ({
           ...p,
-          tabs: p.tabs.map((t) => (t.id === activeTab.id ? { ...t, zoom: 1 } : t)),
+          tabs: p.tabs.map((t) => (t.id === curTab.id ? { ...t, zoom: 1 } : t)),
         }));
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTab, handleCloseTab, handleNewTab]);
+  }, []);
 
   const handleSelectTab = useCallback((id: string) => {
     setState((p) => {
@@ -4684,6 +4776,19 @@ export default function App() {
                 </button>
               )}
 
+              {!bossModeActive && (
+                <button
+                  type="button"
+                  data-print-trigger="true"
+                  onClick={handleOpenActiveTabPrintPreview}
+                  aria-label={tr('چاپ صفحه و پیش‌نمایش', 'Print page and preview')}
+                  title={tr('چاپ صفحه و پیش‌نمایش (Ctrl+P)', 'Print page and preview (Ctrl+P)')}
+                  className={`${isEn ? 'ml-0.5 sm:ml-1' : 'mr-0.5 sm:mr-1'} p-1 rounded-md text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:scale-110 transition-all duration-200`}
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={handleToggleBookmark}
@@ -5467,20 +5572,9 @@ export default function App() {
                     tabTools={getTabTools(tab.id)}
                     localFileMeta={localBlobFiles[tab.url]}
                     onOpenLocalFiles={handleOpenLocalFiles}
-                    onForceNativeView={(targetId) =>
-                      setNativePdfFallbackTabs((prev) => ({ ...prev, [targetId]: true }))
-                    }
-                    onTitleDetected={(targetId, detectedTitle) => {
-                      if (!detectedTitle.trim()) return;
-                      setState((p) => ({
-                        ...p,
-                        tabs: p.tabs.map((t) =>
-                          t.id === targetId && t.title !== detectedTitle
-                            ? { ...t, title: detectedTitle }
-                            : t
-                        ),
-                      }));
-                    }}
+                    onForceNativeView={handleForceNativePdfView}
+                    onTitleDetected={handleTabTitleDetected}
+                    onRequestPrintPreview={handleRequestPrintPreview}
                     onZapperExited={(exitedTabId) => {
                       setTabToolsById((prev) => {
                         const cur = prev[exitedTabId];
@@ -5582,20 +5676,9 @@ export default function App() {
                   tabTools={getTabTools(splitTab.id)}
                   localFileMeta={localBlobFiles[splitTab.url]}
                   onOpenLocalFiles={handleOpenLocalFiles}
-                  onForceNativeView={(targetId) =>
-                    setNativePdfFallbackTabs((prev) => ({ ...prev, [targetId]: true }))
-                  }
-                  onTitleDetected={(targetId, detectedTitle) => {
-                    if (!detectedTitle.trim()) return;
-                    setState((p) => ({
-                      ...p,
-                      tabs: p.tabs.map((t) =>
-                        t.id === targetId && t.title !== detectedTitle
-                          ? { ...t, title: detectedTitle }
-                          : t
-                      ),
-                    }));
-                  }}
+                  onForceNativeView={handleForceNativePdfView}
+                  onTitleDetected={handleTabTitleDetected}
+                  onRequestPrintPreview={handleRequestPrintPreview}
                   onZapperExited={(exitedTabId) => {
                     setTabToolsById((prev) => {
                       const cur = prev[exitedTabId];
@@ -6171,6 +6254,12 @@ export default function App() {
           setReplayModalOpen(false);
           handleOpenSettingsTab('performance');
         }}
+      />
+      {/* Dedicated In-App Print Preview & Settings Overlay */}
+      <PrintPreviewModal
+        open={printPreviewOpen}
+        source={printPreviewSource}
+        onClose={() => setPrintPreviewOpen(false)}
       />
     </div>
     </LanguageProvider>

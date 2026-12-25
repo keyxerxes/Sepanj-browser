@@ -85,6 +85,17 @@ import {
   type PendingStableFrame,
 } from './timeMirrorEngine';
 import {
+  DEFAULT_PRINT_SETTINGS,
+  SAVE_AS_PDF_PRINTER_ID,
+  buildElectronPrintOptions,
+  estimatePhysicalSheets,
+  getPaperDimensionsMm,
+  parsePrintPageRanges,
+  resolveMarginsMm,
+  resolveSelectedPages,
+  sanitizePrintFilename,
+} from './printEngine';
+import {
   BROWSER_PDF_CREDIT_TEXT,
   BROWSER_PDF_CREDIT_TEXT_EN,
   buildSlidesPrintableHtml,
@@ -1958,3 +1969,128 @@ test('Before-Erase engine rescues the completed frame before sudden clears, resp
   assert.equal(isWidgetVisibleInBossMode('time-mirror', true), false);
   assert.equal(isWidgetVisibleInBossMode('time-mirror', false), true);
 });
+
+test('validates print page ranges (including Persian digits), geometry, duplex sheet count, and Electron print options', () => {
+  // Persian / Arabic digits and Arabic comma normalization + dedup + sort
+  const persian = parsePrintPageRanges('۵، ۱-۳، ۲', 10, 'fa');
+  assert.equal(persian.ok, true);
+  assert.deepEqual(persian.pages, [1, 2, 3, 5]);
+
+  // Invalid cases
+  assert.equal(parsePrintPageRanges('', 5, 'en').ok, false);
+  assert.equal(parsePrintPageRanges('4-2', 5, 'en').ok, false);
+  assert.equal(parsePrintPageRanges('1-9', 5, 'en').ok, false);
+  assert.equal(parsePrintPageRanges('abc', 5, 'en').ok, false);
+  assert.equal(parsePrintPageRanges('1, , 3', 5, 'en').ok, false);
+
+  // resolveSelectedPages modes
+  assert.deepEqual(
+    resolveSelectedPages({ pageRangeMode: 'all', customPageRange: '' }, 4, 2, 'en').pages,
+    [1, 2, 3, 4]
+  );
+  assert.deepEqual(
+    resolveSelectedPages({ pageRangeMode: 'current', customPageRange: '' }, 4, 3, 'en').pages,
+    [3]
+  );
+  assert.deepEqual(
+    resolveSelectedPages({ pageRangeMode: 'custom', customPageRange: '2, 4' }, 4, 1, 'en').pages,
+    [2, 4]
+  );
+
+  // Paper dimensions & margins
+  assert.deepEqual(getPaperDimensionsMm('A4', 'portrait'), { widthMm: 210, heightMm: 297 });
+  assert.deepEqual(getPaperDimensionsMm('A4', 'landscape'), { widthMm: 297, heightMm: 210 });
+  assert.deepEqual(
+    resolveMarginsMm({ marginMode: 'none', customMarginsMm: { top: 9, right: 9, bottom: 9, left: 9 } }),
+    { top: 0, right: 0, bottom: 0, left: 0 }
+  );
+  assert.deepEqual(
+    resolveMarginsMm({ marginMode: 'custom', customMarginsMm: { top: 99, right: -5, bottom: 15, left: 8 } }),
+    { top: 50, right: 0, bottom: 15, left: 8 }
+  );
+
+  // Physical sheet estimates (duplex + copies + save as PDF)
+  assert.equal(estimatePhysicalSheets(5, 2, 'simplex', false), 10);
+  assert.equal(estimatePhysicalSheets(5, 2, 'longEdge', false), 6);
+  assert.equal(estimatePhysicalSheets(5, 4, 'simplex', true), 5);
+
+  // Electron print options clamping & mapping
+  const opts = buildElectronPrintOptions(
+    {
+      ...DEFAULT_PRINT_SETTINGS,
+      destination: 'HP LaserJet',
+      copies: 150,
+      scalePercent: 300,
+      colorMode: 'grayscale',
+      orientation: 'landscape',
+      paperSize: 'Letter',
+      duplexMode: 'shortEdge',
+      headersFooters: true,
+      backgroundGraphics: false,
+      pageRangeMode: 'custom',
+      customPageRange: '1-2, 5',
+    },
+    8,
+    1,
+    { title: 'Exam Notes', url: 'https://example.edu/notes' }
+  );
+  assert.equal(opts.deviceName, 'HP LaserJet');
+  assert.equal(opts.copies, 99);
+  assert.equal(opts.scaleFactor, 200);
+  assert.equal(opts.color, false);
+  assert.equal(opts.landscape, true);
+  assert.equal(opts.pageSize, 'Letter');
+  assert.equal(opts.duplexMode, 'shortEdge');
+  assert.equal(opts.displayHeaderFooter, true);
+  assert.equal(opts.printBackground, false);
+  assert.deepEqual(opts.pageRanges, [
+    { from: 0, to: 1 },
+    { from: 4, to: 4 },
+  ]);
+
+  const pdfOpts = buildElectronPrintOptions(
+    { ...DEFAULT_PRINT_SETTINGS, destination: SAVE_AS_PDF_PRINTER_ID },
+    4,
+    1
+  );
+  assert.equal(pdfOpts.deviceName, undefined);
+
+  // Filename sanitization
+  assert.equal(sanitizePrintFilename('  My:File/Name?.pdf  '), 'My_File_Name_.pdf');
+});
+
+test('prevents PDF Studio infinite reload loop, stabilizes callbacks, and guards Ctrl+O / Ctrl+P IPC', async () => {
+  const fs = await import('node:fs');
+  const pdfViewerSrc = fs.readFileSync(new URL('../components/PdfViewer.tsx', import.meta.url), 'utf8');
+  const appSrc = fs.readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+  const mainSrc = fs.readFileSync(new URL('../../electron/main.js', import.meta.url), 'utf8');
+  const preloadSrc = fs.readFileSync(new URL('../../electron/preload-ui.cjs', import.meta.url), 'utf8');
+
+  // PdfViewer loader must NOT depend on unstable onTitleDetected/title/tr
+  assert.ok(!pdfViewerSrc.includes('[onTitleDetected, partition, reloadNonce, tabId, title, tr, url]'));
+  assert.ok(pdfViewerSrc.includes('[localRetryNonce, partition, reloadNonce, tabId, url]'));
+  assert.ok(pdfViewerSrc.includes('taskToDestroy.destroy()'));
+  assert.ok(pdfViewerSrc.includes('onPageDimensionsRef.current?.('));
+  assert.ok(!pdfViewerSrc.includes('[inView, onPageDimensions, pageNumber, pdfDoc, scale, userRotation]'));
+  assert.ok(pdfViewerSrc.includes("getPdfDraftStorageKey(url, url ? '' : titleRef.current)"));
+
+  // App.tsx passes stable callbacks and includes printPreviewOpen in overlayOpen
+  assert.ok(appSrc.includes('onTitleDetected={handleTabTitleDetected}'));
+  assert.ok(appSrc.includes('onForceNativeView={handleForceNativePdfView}'));
+  assert.ok(appSrc.includes('onRequestPrintPreview={handleRequestPrintPreview}'));
+  assert.ok(appSrc.includes('printPreviewOpen'));
+  assert.ok(appSrc.includes('<PrintPreviewModal'));
+
+  // Electron guards Ctrl+O re-entrancy, wires Ctrl+P, copies standalone PDF buffers, and exposes print IPC
+  assert.ok(mainSrc.includes('isOpenFileDialogOpen'));
+  assert.ok(mainSrc.includes('view:open-print-preview'));
+  assert.ok(mainSrc.includes('Uint8Array.from(buf)'));
+  assert.ok(mainSrc.includes("ipcMain.handle('print:get-printers'"));
+  assert.ok(mainSrc.includes("ipcMain.handle('print:execute-tab'"));
+  assert.ok(mainSrc.includes("ipcMain.handle('print:save-tab-pdf'"));
+  assert.ok(mainSrc.includes("ipcMain.handle('print:execute-images'"));
+  assert.ok(preloadSrc.includes('getPrinters:'));
+  assert.ok(preloadSrc.includes('printRenderedPages:'));
+  assert.ok(preloadSrc.includes('onPrintPreviewShortcut:'));
+});
+

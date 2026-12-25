@@ -212,4 +212,16 @@ contextBridge.exposeInMainWorld('sepanjAPI', {
     ipcRenderer.on('window:toggle-mini-shortcut', handler);
     return () => ipcRenderer.removeListener('window:toggle-mini-shortcut', handler);
   },
+
+  // Dedicated In-App Print Preview & Native Printing
+  getPrinters: () => ipcRenderer.invoke('print:get-printers'),
+  printTab: (tabId, options) => ipcRenderer.invoke('print:execute-tab', { tabId, options }),
+  saveTabAsPdf: (tabId, suggestedName, options) =>
+    ipcRenderer.invoke('print:save-tab-pdf', { tabId, suggestedName, options }),
+  printRenderedPages: (payload) => ipcRenderer.invoke('print:execute-images', payload),
+  onPrintPreviewShortcut: (cb) => {
+    const handler = () => cb();
+    ipcRenderer.on('view:open-print-preview', handler);
+    return () => ipcRenderer.removeListener('view:open-print-preview', handler);
+  },
 });

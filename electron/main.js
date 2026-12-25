@@ -136,6 +136,48 @@ function getDefaultTabTools() {
 }
 
 let lastBossKeyAt = 0;
+let isOpenFileDialogOpen = false;
+
+function buildOpenLocalFileDialogOptions() {
+  const isEn = browserLanguage === 'en';
+  return {
+    title: isEn ? 'Open File in Sepanj Browser' : 'باز کردن فایل در مرورگر سپنج',
+    properties: ['openFile', 'multiSelections'],
+    filters: [
+      {
+        name: isEn ? 'All Supported Files' : 'تمام فایل‌های پشتیبانی‌شده',
+        extensions: [
+          'pdf',
+          'png',
+          'jpg',
+          'jpeg',
+          'webp',
+          'gif',
+          'svg',
+          'bmp',
+          'mp4',
+          'webm',
+          'm4v',
+          'mov',
+          'mp3',
+          'wav',
+          'ogg',
+          'm4a',
+          'flac',
+          'html',
+          'htm',
+          'txt',
+          'json',
+          'xml',
+          'csv',
+          'md',
+        ],
+      },
+      { name: isEn ? 'All Files' : 'همه فایل‌ها', extensions: ['*'] },
+    ],
+  };
+}
+
 function attachBossKeyHandler(wc) {
   if (!wc || wc.isDestroyed()) return;
   wc.on('before-input-event', (event, input) => {
@@ -147,11 +189,10 @@ function attachBossKeyHandler(wc) {
       String(input.key || '').toLowerCase() === 'o';
     if (isModO && mainWindow && !mainWindow.isDestroyed()) {
       event.preventDefault();
+      if (isOpenFileDialogOpen) return;
+      isOpenFileDialogOpen = true;
       dialog
-        .showOpenDialog(mainWindow, {
-          title: browserLanguage === 'en' ? 'Open File in Sepanj Browser' : 'باز کردن فایل در مرورگر سپنج',
-          properties: ['openFile', 'multiSelections'],
-        })
+        .showOpenDialog(mainWindow, buildOpenLocalFileDialogOptions())
         .then((res) => {
           if (!res.canceled && Array.isArray(res.filePaths)) {
             for (const fp of res.filePaths) {
@@ -159,7 +200,20 @@ function attachBossKeyHandler(wc) {
             }
           }
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          isOpenFileDialogOpen = false;
+        });
+      return;
+    }
+    const isModP =
+      (input.control || input.meta) &&
+      !input.alt &&
+      !input.shift &&
+      String(input.key || '').toLowerCase() === 'p';
+    if (isModP && mainWindow && !mainWindow.isDestroyed()) {
+      event.preventDefault();
+      mainWindow.webContents.send('view:open-print-preview');
       return;
     }
     const isModShiftT =
@@ -758,6 +812,13 @@ function attachContextMenu(wc) {
       {
         label: isEn ? 'Reload' : 'بارگذاری مجدد',
         click: () => wc.reload(),
+      },
+      { type: 'separator' },
+      {
+        label: isEn ? 'Print Page... (Ctrl+P)' : 'چاپ صفحه... (Ctrl+P)',
+        click: () => {
+          mainWindow?.webContents.send('view:open-print-preview');
+        },
       }
     );
 
@@ -2217,48 +2278,22 @@ function registerIpcHandlers() {
     if (!isMainUiSender(event) || !mainWindow || mainWindow.isDestroyed()) {
       return { ok: false, fileUrls: [] };
     }
-    const isEn = browserLanguage === 'en';
-    const result = await dialog.showOpenDialog(mainWindow, {
-      title: isEn ? 'Open File in Sepanj Browser' : 'باز کردن فایل در مرورگر سپنج',
-      properties: ['openFile', 'multiSelections'],
-      filters: [
-        {
-          name: isEn ? 'All Supported Files' : 'تمام فایل‌های پشتیبانی‌شده',
-          extensions: [
-            'pdf',
-            'png',
-            'jpg',
-            'jpeg',
-            'webp',
-            'gif',
-            'svg',
-            'bmp',
-            'mp4',
-            'webm',
-            'm4v',
-            'mov',
-            'mp3',
-            'wav',
-            'ogg',
-            'm4a',
-            'flac',
-            'html',
-            'htm',
-            'txt',
-            'json',
-            'xml',
-            'csv',
-            'md',
-          ],
-        },
-        { name: isEn ? 'All Files' : 'همه فایل‌ها', extensions: ['*'] },
-      ],
-    });
-    if (result.canceled || !Array.isArray(result.filePaths) || result.filePaths.length === 0) {
-      return { ok: false, canceled: true, fileUrls: [] };
+    if (isOpenFileDialogOpen) {
+      return { ok: false, busy: true, fileUrls: [] };
     }
-    const fileUrls = result.filePaths.map((fp) => pathToFileURL(fp).href);
-    return { ok: true, fileUrls };
+    isOpenFileDialogOpen = true;
+    try {
+      const result = await dialog.showOpenDialog(mainWindow, buildOpenLocalFileDialogOptions());
+      if (result.canceled || !Array.isArray(result.filePaths) || result.filePaths.length === 0) {
+        return { ok: false, canceled: true, fileUrls: [] };
+      }
+      const fileUrls = result.filePaths.map((fp) => pathToFileURL(fp).href);
+      return { ok: true, fileUrls };
+    } catch {
+      return { ok: false, fileUrls: [] };
+    } finally {
+      isOpenFileDialogOpen = false;
+    }
   });
 
   // PDF Studio: Local Read, Remote Fetch (session & National Mode aware), Direct Save & Save As
@@ -2290,7 +2325,7 @@ function registerIpcHandlers() {
       }
       return {
         ok: true,
-        bytes: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength),
+        bytes: Uint8Array.from(buf),
         filePath,
         filename: path.basename(filePath),
       };
@@ -2352,7 +2387,7 @@ function registerIpcHandlers() {
       } catch {}
       return {
         ok: true,
-        bytes: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength),
+        bytes: Uint8Array.from(buf),
         filename,
       };
     } catch (err) {
@@ -3123,6 +3158,339 @@ function registerIpcHandlers() {
       return { ok: true, filePath: saveRes.filePath, fileSizeBytes: pdfBuf.length };
     } catch (err) {
       return { ok: false, error: err?.message || 'PDF export failed' };
+    } finally {
+      if (printWin && !printWin.isDestroyed()) {
+        printWin.destroy();
+      }
+      if (tempHtmlPath) {
+        try {
+          fs.unlinkSync(tempHtmlPath);
+        } catch {}
+      }
+    }
+  });
+
+  // ========================================================================
+  // Dedicated In-App Print Preview & Native Printer IPC
+  // ========================================================================
+  const PRINT_ALLOWED_PAPER_SIZES = new Set(['A4', 'A3', 'A5', 'Letter', 'Legal']);
+  const PRINT_ALLOWED_DUPLEX = new Set(['simplex', 'longEdge', 'shortEdge']);
+  const sanitizeMmToInches = (mm, fallback = 0.47) => {
+    const n = Number(mm);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(0, Math.min(2, n / 25.4));
+  };
+  const escapePrintHtml = (s) =>
+    String(s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  const buildValidatedPrintOptions = (raw = {}) => {
+    const pageSize = PRINT_ALLOWED_PAPER_SIZES.has(raw.pageSize) ? raw.pageSize : 'A4';
+    const duplexMode = PRINT_ALLOWED_DUPLEX.has(raw.duplexMode) ? raw.duplexMode : 'simplex';
+    const copies = Number.isFinite(Number(raw.copies))
+      ? Math.max(1, Math.min(99, Math.round(Number(raw.copies))))
+      : 1;
+    const scaleFactor = Number.isFinite(Number(raw.scaleFactor))
+      ? Math.max(25, Math.min(200, Math.round(Number(raw.scaleFactor))))
+      : 100;
+    const marginsMm = raw.marginsMm && typeof raw.marginsMm === 'object' ? raw.marginsMm : {};
+    const margins = {
+      marginType: 'custom',
+      top: sanitizeMmToInches(marginsMm.top, 0.47),
+      right: sanitizeMmToInches(marginsMm.right, 0.47),
+      bottom: sanitizeMmToInches(marginsMm.bottom, 0.47),
+      left: sanitizeMmToInches(marginsMm.left, 0.47),
+    };
+    const pageRanges = Array.isArray(raw.pageRanges)
+      ? raw.pageRanges
+          .filter(
+            (r) =>
+              r &&
+              Number.isInteger(r.from) &&
+              Number.isInteger(r.to) &&
+              r.from >= 0 &&
+              r.to >= r.from
+          )
+          .slice(0, 64)
+          .map((r) => ({ from: r.from, to: r.to }))
+      : undefined;
+    const opts = {
+      silent: Boolean(raw.deviceName),
+      printBackground: raw.printBackground !== false,
+      color: raw.color !== false,
+      landscape: Boolean(raw.landscape),
+      copies,
+      scaleFactor,
+      duplexMode,
+      pageSize,
+      margins,
+    };
+    if (typeof raw.deviceName === 'string' && raw.deviceName.trim()) {
+      opts.deviceName = raw.deviceName.trim().slice(0, 200);
+    }
+    if (pageRanges && pageRanges.length > 0) {
+      opts.pageRanges = pageRanges;
+    }
+    if (raw.displayHeaderFooter) {
+      opts.displayHeaderFooter = true;
+      const safeTitle = escapePrintHtml(String(raw.headerTitle || '').slice(0, 120));
+      const safeUrl = escapePrintHtml(String(raw.footerUrl || '').slice(0, 180));
+      opts.headerTemplate = `<div style="width:100%;font-size:8px;color:#64748B;padding:0 10mm;display:flex;justify-content:space-between;font-family:Arial,sans-serif;"><span>${safeTitle}</span><span class="date"></span></div>`;
+      opts.footerTemplate = `<div style="width:100%;font-size:8px;color:#64748B;padding:0 10mm;display:flex;justify-content:space-between;font-family:Arial,sans-serif;"><span style="max-width:75%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${safeUrl}</span><span><span class="pageNumber"></span> / <span class="totalPages"></span></span></div>`;
+    }
+    return { opts, pageSize, duplexMode, marginsMm };
+  };
+
+  ipcMain.handle('print:get-printers', async (event) => {
+    if (!isMainUiSender(event) || !mainWindow || mainWindow.isDestroyed()) {
+      return { ok: false, printers: [] };
+    }
+    try {
+      const rawPrinters = await mainWindow.webContents.getPrintersAsync();
+      const printers = (Array.isArray(rawPrinters) ? rawPrinters : []).map((p) => ({
+        name: String(p.name || ''),
+        displayName: String(p.displayName || p.name || ''),
+        isDefault: Boolean(p.isDefault),
+        description: String(p.description || ''),
+      }));
+      return { ok: true, printers };
+    } catch (err) {
+      return { ok: false, printers: [], error: err?.message || 'Failed to list printers' };
+    }
+  });
+
+  ipcMain.handle('print:execute-tab', async (event, { tabId, options } = {}) => {
+    if (!isMainUiSender(event) || !tabId) {
+      return { ok: false, error: 'Invalid print request' };
+    }
+    const entry = tabViews.get(tabId);
+    const wc = entry?.view?.webContents;
+    if (!wc || wc.isDestroyed()) {
+      return { ok: false, error: browserLanguage === 'en' ? 'Tab view is not available.' : 'نمای صفحه برای چاپ در دسترس نیست.' };
+    }
+    const { opts } = buildValidatedPrintOptions(options);
+    return new Promise((resolve) => {
+      try {
+        wc.print(opts, (success, failureReason) => {
+          if (success) {
+            resolve({ ok: true });
+          } else {
+            resolve({ ok: false, canceled: failureReason === 'cancelled', error: failureReason || 'Print failed' });
+          }
+        });
+      } catch (err) {
+        resolve({ ok: false, error: err?.message || 'Print failed' });
+      }
+    });
+  });
+
+  ipcMain.handle('print:save-tab-pdf', async (event, { tabId, suggestedName, options } = {}) => {
+    if (!isMainUiSender(event) || !mainWindow || mainWindow.isDestroyed() || !tabId) {
+      return { ok: false, error: 'Invalid PDF export request' };
+    }
+    const entry = tabViews.get(tabId);
+    const wc = entry?.view?.webContents;
+    if (!wc || wc.isDestroyed()) {
+      return { ok: false, error: browserLanguage === 'en' ? 'Tab view is not available.' : 'نمای صفحه برای ذخیره PDF در دسترس نیست.' };
+    }
+    try {
+      const cleanName = String(suggestedName || 'page.pdf')
+        .replace(/[\\/:*?"<>|]/g, '_')
+        .slice(0, 80);
+      const finalName = /\.pdf$/i.test(cleanName) ? cleanName : `${cleanName}.pdf`;
+      const saveRes = await dialog.showSaveDialog(mainWindow, {
+        title: browserLanguage === 'en' ? 'Save as PDF' : 'ذخیره به‌عنوان PDF',
+        defaultPath: finalName,
+        filters: [{ name: 'PDF Document', extensions: ['pdf'] }],
+      });
+      if (saveRes.canceled || !saveRes.filePath) {
+        return { ok: false, canceled: true };
+      }
+      const { opts, pageSize, marginsMm } = buildValidatedPrintOptions(options);
+      const pdfBuf = await wc.printToPDF({
+        printBackground: opts.printBackground,
+        landscape: opts.landscape,
+        pageSize,
+        scale: opts.scaleFactor / 100,
+        margins: {
+          top: sanitizeMmToInches(marginsMm.top, 0.47),
+          right: sanitizeMmToInches(marginsMm.right, 0.47),
+          bottom: sanitizeMmToInches(marginsMm.bottom, 0.47),
+          left: sanitizeMmToInches(marginsMm.left, 0.47),
+        },
+        displayHeaderFooter: Boolean(opts.displayHeaderFooter),
+        headerTemplate: opts.headerTemplate || '<span></span>',
+        footerTemplate: opts.footerTemplate || '<span></span>',
+      });
+      fs.writeFileSync(saveRes.filePath, pdfBuf);
+      return { ok: true, filePath: saveRes.filePath, fileSizeBytes: pdfBuf.length };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Save as PDF failed' };
+    }
+  });
+
+  ipcMain.handle('print:execute-images', async (event, payload = {}) => {
+    if (!isMainUiSender(event) || !mainWindow || mainWindow.isDestroyed()) {
+      return { ok: false, error: 'Invalid print request' };
+    }
+    const pages = Array.isArray(payload.pages) ? payload.pages : [];
+    const safePages = pages
+      .filter((src) => typeof src === 'string' && src.startsWith('data:image/'))
+      .slice(0, 300);
+    if (safePages.length === 0) {
+      return { ok: false, error: 'No rendered pages to print' };
+    }
+    let printWin = null;
+    let tempHtmlPath = null;
+    try {
+      const { opts, pageSize, marginsMm } = buildValidatedPrintOptions(payload.options);
+      const topMm = Number.isFinite(Number(marginsMm.top)) ? Math.max(0, Math.min(50, Number(marginsMm.top))) : 12;
+      const rightMm = Number.isFinite(Number(marginsMm.right)) ? Math.max(0, Math.min(50, Number(marginsMm.right))) : 12;
+      const bottomMm = Number.isFinite(Number(marginsMm.bottom)) ? Math.max(0, Math.min(50, Number(marginsMm.bottom))) : 12;
+      const leftMm = Number.isFinite(Number(marginsMm.left)) ? Math.max(0, Math.min(50, Number(marginsMm.left))) : 12;
+      const orient = opts.landscape ? 'landscape' : 'portrait';
+      const grayCss = opts.color ? '' : 'filter: grayscale(100%);';
+      const scaleNum = Math.max(0.25, Math.min(2, opts.scaleFactor / 100));
+      const headerText = opts.displayHeaderFooter ? escapePrintHtml(String(payload.options?.headerTitle || '')) : '';
+      const footerText = opts.displayHeaderFooter ? escapePrintHtml(String(payload.options?.footerUrl || '')) : '';
+      const dateStr = new Date().toLocaleDateString(browserLanguage === 'en' ? 'en-US' : 'fa-IR');
+
+      const pagesHtml = safePages
+        .map(
+          (src, idx) => `
+          <section class="sheet">
+            ${
+              opts.displayHeaderFooter
+                ? `<div class="hf top"><span>${headerText}</span><span>${escapePrintHtml(dateStr)}</span></div>`
+                : ''
+            }
+            <div class="img-wrap">
+              <img src="${src}" alt="Page ${idx + 1}" />
+            </div>
+            ${
+              opts.displayHeaderFooter
+                ? `<div class="hf bot"><span class="url">${footerText}</span><span>${idx + 1} / ${safePages.length}</span></div>`
+                : ''
+            }
+          </section>`
+        )
+        .join('');
+
+      const htmlDoc = `<!DOCTYPE html><html><head><meta charset="utf-8" /><style>
+        @page { size: ${pageSize} ${orient}; margin: 0; }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        html, body { background: #fff; }
+        .sheet {
+          position: relative;
+          width: 100vw;
+          height: 100vh;
+          padding: ${topMm}mm ${rightMm}mm ${bottomMm}mm ${leftMm}mm;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          page-break-after: always;
+          break-after: page;
+          overflow: hidden;
+        }
+        .sheet:last-child { page-break-after: auto; break-after: auto; }
+        .img-wrap {
+          flex: 1;
+          width: 100%;
+          min-height: 0;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          overflow: hidden;
+        }
+        .img-wrap img {
+          max-width: 100%;
+          max-height: 100%;
+          object-fit: contain;
+          transform: scale(${scaleNum});
+          transform-origin: center center;
+          ${grayCss}
+        }
+        .hf {
+          width: 100%;
+          display: flex;
+          justify-content: space-between;
+          gap: 12px;
+          font-family: Arial, Tahoma, sans-serif;
+          font-size: 8.5px;
+          color: #64748B;
+          padding: 1.5mm 0;
+        }
+        .hf .url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 78%; }
+      </style></head><body>${pagesHtml}</body></html>`;
+
+      tempHtmlPath = path.join(os.tmpdir(), `sepanj-print-${Date.now()}-${Math.random().toString(36).slice(2)}.html`);
+      fs.writeFileSync(tempHtmlPath, htmlDoc, 'utf-8');
+
+      printWin = new BrowserWindow({
+        show: false,
+        width: 900,
+        height: 1200,
+        webPreferences: {
+          nodeIntegration: false,
+          contextIsolation: true,
+          sandbox: true,
+        },
+      });
+      await printWin.loadFile(tempHtmlPath);
+      await printWin.webContents.executeJavaScript(
+        `Promise.all(Array.from(document.images).map(i => i.complete ? Promise.resolve() : new Promise(r => { i.onload = r; i.onerror = r; })))`,
+        true
+      );
+
+      if (payload.saveAsPdf) {
+        const cleanName = String(payload.suggestedName || 'document.pdf')
+          .replace(/[\\/:*?"<>|]/g, '_')
+          .slice(0, 80);
+        const finalName = /\.pdf$/i.test(cleanName) ? cleanName : `${cleanName}.pdf`;
+        const saveRes = await dialog.showSaveDialog(mainWindow, {
+          title: browserLanguage === 'en' ? 'Save as PDF' : 'ذخیره به‌عنوان PDF',
+          defaultPath: finalName,
+          filters: [{ name: 'PDF Document', extensions: ['pdf'] }],
+        });
+        if (saveRes.canceled || !saveRes.filePath) {
+          return { ok: false, canceled: true };
+        }
+        const pdfBuf = await printWin.webContents.printToPDF({
+          printBackground: true,
+          landscape: opts.landscape,
+          pageSize,
+          margins: { top: 0, bottom: 0, left: 0, right: 0 },
+        });
+        fs.writeFileSync(saveRes.filePath, pdfBuf);
+        return { ok: true, filePath: saveRes.filePath, fileSizeBytes: pdfBuf.length };
+      }
+
+      const printResult = await new Promise((resolve) => {
+        printWin.webContents.print(
+          {
+            silent: opts.silent,
+            deviceName: opts.deviceName,
+            copies: opts.copies,
+            landscape: opts.landscape,
+            color: opts.color,
+            duplexMode: opts.duplexMode,
+            pageSize,
+            printBackground: true,
+            margins: { marginType: 'none' },
+          },
+          (success, failureReason) => {
+            if (success) resolve({ ok: true });
+            else resolve({ ok: false, canceled: failureReason === 'cancelled', error: failureReason || 'Print failed' });
+          }
+        );
+      });
+      return printResult;
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Print failed' };
     } finally {
       if (printWin && !printWin.isDestroyed()) {
         printWin.destroy();
