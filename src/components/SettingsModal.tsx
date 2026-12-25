@@ -44,6 +44,7 @@ import type {
   PerformancePreset,
   BossModeSettings,
   NationalSearchEngine,
+  StartupSessionMode,
 } from '../types/browser';
 import {
   SPOOF_PRESETS,
@@ -108,6 +109,8 @@ interface SettingsModalProps {
   onUpdatePerformance: (next: PerformanceSettings) => void;
   onUpdateBossMode: (next: BossModeSettings) => void;
   onReclaimMemoryNow?: () => Promise<{ sleptCount: number }>;
+  startupMode?: StartupSessionMode;
+  onUpdateStartupMode?: (mode: StartupSessionMode) => void;
   updateState?: AppUpdateState;
   isElectron?: boolean;
   onCheckForUpdates?: () => void;
@@ -149,6 +152,8 @@ export function SettingsModal({
   onUpdatePerformance,
   onUpdateBossMode,
   onReclaimMemoryNow,
+  startupMode = 'clean-with-restore',
+  onUpdateStartupMode,
   updateState,
   isElectron = false,
   onCheckForUpdates,
@@ -827,6 +832,71 @@ export function SettingsModal({
                     />
                   </label>
                 </div>
+
+                {/* Startup Session Behavior */}
+                {onUpdateStartupMode && (
+                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-2.5">
+                    <div>
+                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        {tr('رفتار تب‌ها هنگام باز کردن مرورگر', 'On Browser Startup')}
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        {tr(
+                          'تعیین کنید هنگام باز کردن سپنج، تب‌های نشست قبلی به‌صورت خودکار باز نشوند و فقط با یک کلیک قابل بازگردانی باشند یا مستقیم باز شوند.',
+                          'Choose whether Sepanj starts clean with a 1-click restore option (default) or automatically reopens previous tabs.'
+                        )}
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {(
+                        [
+                          {
+                            id: 'clean-with-restore',
+                            title: tr('شروع تمیز + دکمه بازگردانی (پیش‌فرض)', 'Clean Start + Restore Button (Default)'),
+                            desc: tr(
+                              'همیشه با یک تب خانه تمیز باز می‌شود و نشست قبلی با دکمه اختصاصی قابل بازیابی است.',
+                              'Always opens a fresh Home tab with a 1-click button to restore the previous session.'
+                            ),
+                          },
+                          {
+                            id: 'restore-auto',
+                            title: tr('بازگردانی خودکار همه تب‌ها', 'Automatically Reopen Previous Tabs'),
+                            desc: tr(
+                              'همه تب‌ها و گروه‌های نشست قبلی بدون نیاز به تایید دوباره باز می‌شوند.',
+                              'Automatically reopens all tabs and tab groups from your last session on launch.'
+                            ),
+                          },
+                        ] as const
+                      ).map((opt) => {
+                        const selected = startupMode === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => onUpdateStartupMode(opt.id)}
+                            className={`rounded-xl border p-3 text-start transition-colors ${
+                              selected
+                                ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/30'
+                                : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                                {opt.title}
+                              </span>
+                              {selected && (
+                                <Check className="h-3.5 w-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                              )}
+                            </div>
+                            <p className="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                              {opt.desc}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1744,6 +1814,14 @@ export function SettingsModal({
                       <span>{tr('ضبط صفحه / اسکرین‌شات', 'Record / Screenshot')}</span>
                       <kbd className="font-mono-code rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5">Alt+Shift+R / S</kbd>
                     </div>
+                    <div className="flex items-center justify-between">
+                      <span>{tr('بازگردانی تب بسته‌شده', 'Reopen Closed Tab')}</span>
+                      <kbd className="font-mono-code rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5">Ctrl+Shift+T</kbd>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span>{tr('پنجره شناور همیشه‌رو', 'Floating Mini Window')}</span>
+                      <kbd className="font-mono-code rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5">Alt+Shift+P</kbd>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1769,7 +1847,7 @@ export function SettingsModal({
                       dir="ltr"
                       className="font-mono-code rounded-xl border border-indigo-200 dark:border-indigo-900/70 bg-white dark:bg-[#10131A] px-3 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300"
                     >
-                      v{updateState?.currentVersion || '1.2.2'}
+                      v{updateState?.currentVersion || '1.3.0'}
                     </span>
                     <span className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#10131A] px-2.5 py-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
                       {!isElectron

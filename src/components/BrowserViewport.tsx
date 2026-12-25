@@ -21,6 +21,7 @@ import type {
   PrivacySettings,
   SiteOriginPermissions,
   TabPowerToolsState,
+  PreviousSessionSnapshot,
 } from '../types/browser';
 import {
   resolveNavigationInput,
@@ -28,8 +29,10 @@ import {
   detectMediaKindFromUrl,
   isLocalFileUrl,
   extractLocalDisplayPath,
+  isBuiltInPdfTarget,
 } from '../utils/browserEngine';
 import { NewTabPage } from './NewTabPage';
+import { PdfViewer } from './PdfViewer';
 import {
   MediaLabPage,
   IdentityLabPage,
@@ -52,6 +55,8 @@ interface BrowserViewportProps {
   sitePermissions: Record<string, SiteOriginPermissions>;
   findQuery: string;
   reloadNonce?: number;
+  workspacePartition?: string;
+  forceNativePdfView?: boolean;
   onSelectWallpaper: (id: string) => void;
   onSetCustomWallpaper: (url: string) => void;
   onNavigate: (tabId: string, input: string) => void;
@@ -73,6 +78,12 @@ interface BrowserViewportProps {
   onZapperExited?: (tabId: string) => void;
   localFileMeta?: { name: string; mime: string };
   onOpenLocalFiles?: (files: FileList | File[], targetTabId?: string) => void;
+  onForceNativeView?: (tabId: string) => void;
+  onTitleDetected?: (tabId: string, detectedTitle: string) => void;
+  previousSession?: PreviousSessionSnapshot | null;
+  onRestorePreviousSession?: () => void;
+  onDismissPreviousSession?: () => void;
+  onOpenSessionsDrawer?: () => void;
 }
 
 function TextPreviewViewer({ url, title }: { url: string; title: string }) {
@@ -147,6 +158,8 @@ export function BrowserViewport({
   sitePermissions,
   findQuery,
   reloadNonce = 0,
+  workspacePartition,
+  forceNativePdfView = false,
   onSelectWallpaper,
   onSetCustomWallpaper,
   onNavigate,
@@ -164,6 +177,12 @@ export function BrowserViewport({
   onZapperExited,
   localFileMeta,
   onOpenLocalFiles,
+  onForceNativeView,
+  onTitleDetected,
+  previousSession,
+  onRestorePreviousSession,
+  onDismissPreviousSession,
+  onOpenSessionsDrawer,
 }: BrowserViewportProps) {
   const { language, dir, tr } = useI18n();
   const isExternalHttp =
@@ -412,6 +431,10 @@ export function BrowserViewport({
           nationalSearchEngine={privacy.nationalSearchEngine || 'zarebin'}
           onOpenHelp={onOpenHelp}
           onOpenStore={onOpenStore}
+          previousSession={previousSession}
+          onRestorePreviousSession={onRestorePreviousSession}
+          onDismissPreviousSession={onDismissPreviousSession}
+          onOpenSessionsDrawer={onOpenSessionsDrawer}
         />
       );
     }
@@ -452,6 +475,28 @@ export function BrowserViewport({
           reloadNonce={reloadNonce}
           onSearch={(nextQuery) => onNavigate(tab.id, nextQuery)}
           onNavigateUrl={(targetUrl) => onNavigate(tab.id, targetUrl)}
+        />
+      );
+    }
+
+    const canReadDirectlyInStudio = isElectronRuntime || !isLocalFileUrl(tab.url);
+    const usePdfStudio =
+      canReadDirectlyInStudio &&
+      isBuiltInPdfTarget(tab.url, localFileMeta?.mime) &&
+      !forceNativePdfView;
+
+    if (usePdfStudio) {
+      return (
+        <PdfViewer
+          tabId={tab.id}
+          url={tab.url}
+          title={localFileMeta?.name || tab.title}
+          partition={workspacePartition}
+          reloadNonce={reloadNonce}
+          findQuery={isPrimary ? findQuery : ''}
+          onQuickTranslate={onQuickTranslate}
+          onForceNativeView={onForceNativeView}
+          onTitleDetected={onTitleDetected}
         />
       );
     }

@@ -275,6 +275,20 @@ export const TOOLBAR_WIDGET_CATALOG: ToolbarWidgetMeta[] = [
     description: 'پنهان کردن فوری ابزارهای ویژه، نوارها و هشدارها برای اشتراک‌گذاری صفحه یا حضور دیگران',
     category: 'extra',
   },
+  {
+    id: 'sessions',
+    label: 'نشست‌ها و تب‌های بسته‌شده (Ctrl+Shift+T)',
+    shortLabel: 'نشست‌ها',
+    description: 'بازگردانی سریع تب‌های بسته‌شده اخیر، بازیابی نشست قبلی و ذخیره مجموعه‌تب‌های نام‌دار',
+    category: 'utility',
+  },
+  {
+    id: 'always-on-top',
+    label: 'پنجره شناور همیشه‌رو (Mini Mode)',
+    shortLabel: 'پنجره شناور',
+    description: 'تبدیل مرورگر به پنجره کوچک و جمع‌وجور که روی تمام برنامه‌ها شناور و همیشه در دید می‌ماند',
+    category: 'core',
+  },
 ];
 
 export const TOOLBAR_WIDGET_MAP: Record<ToolbarWidgetId, ToolbarWidgetMeta> =
@@ -290,13 +304,13 @@ const VALID_WIDGET_IDS = new Set<ToolbarWidgetId>(TOOLBAR_WIDGET_CATALOG.map((w)
 
 /**
  * Clean, uncluttered default layout:
- * - Top bar shows only the essential live controls (Camera, Mic, Screen Record, Theme).
- * - Left sidebar shows 1 clean row of 4 icons (Extensions/Web Store, Bookmarks, Downloads + fixed Settings).
+ * - Top bar shows only the essential live controls (Camera, Mic, Screen Record, Always-on-Top Mini, Theme).
+ * - Left sidebar shows 1 clean row of icons (Sessions, Extensions/Web Store, Bookmarks, Downloads + fixed Settings).
  * - All remaining tools (Translate, Scratchpad, Timer, History, Screenshot, Split View, etc.) are 1 drag away in Settings.
  */
 export const DEFAULT_TOOLBAR_LAYOUT: ToolbarLayoutConfig = {
-  topBar: ['camera', 'mic', 'screen-record', 'theme'],
-  sidebar: ['extensions', 'bookmarks', 'downloads'],
+  topBar: ['camera', 'mic', 'screen-record', 'always-on-top', 'theme'],
+  sidebar: ['sessions', 'extensions', 'bookmarks', 'downloads'],
 };
 
 export function sanitizeToolbarLayout(

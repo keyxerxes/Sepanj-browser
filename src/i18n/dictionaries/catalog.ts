@@ -218,6 +218,16 @@ export const TOOLBAR_WIDGET_EN: Record<
     shortLabel: 'Safe Mode',
     description: 'Instantly hide special tools, bars, and alerts when sharing your screen or around others',
   },
+  sessions: {
+    label: 'Sessions & Tab Trash (Ctrl+Shift+T)',
+    shortLabel: 'Sessions',
+    description: 'Reopen recently closed tabs, restore your previous session, and manage named tab snapshots',
+  },
+  'always-on-top': {
+    label: 'Always-on-Top Mini Floating Window',
+    shortLabel: 'Mini Float',
+    description: 'Shrink browser into a compact always-on-top floating window that stays visible over every app',
+  },
 };
 
 export function getLocalizedWidgetMeta(
@@ -378,6 +388,37 @@ export const HELP_TOPICS_EN: Record<
       'In Split View, the secondary pane toolbar lets you swap the two panes or close the split view cleanly.',
     ],
   },
+  'workspaces-and-tab-groups': {
+    title: 'Isolated Workspaces & Color-Coded Tab Groups',
+    summary: 'Separate tabs, cookies, and accounts for Personal, University, Work, or ephemeral Guest browsing plus collapsible tab groups.',
+    categoryLabel: 'Basics & Tabs',
+    keywords: ['workspace', 'profile', 'guest', 'partition', 'tab group', 'collapse', 'color', 'account', 'isolate'],
+    steps: [
+      'Click the active workspace switcher at the top of the sidebar (Personal, University, Work, Guest, or create your own) to switch isolated environments.',
+      'Each workspace in Desktop Mode maintains its own Chromium session partition (separate cookies, logins, and history); Guest workspaces are ephemeral and wiped cleanly on switch or exit.',
+      'Inside any workspace, click the folder+ icon above tabs to create a color-coded Tab Group, or use a tab’s menu to assign/move it into a group.',
+      'Click any group header to collapse or expand its tabs, rename or recolor the group, open new tabs directly inside it, or close the whole group at once.',
+    ],
+    tips: [
+      'Stay signed in to different Google, LMS, or work accounts simultaneously across Workspaces without logging out.',
+    ],
+  },
+  'pdf-studio-annotator': {
+    title: 'Built-in Edge-Grade PDF Viewer & Annotator',
+    summary: 'Open local or online PDFs directly with multi-color highlight, freehand ink, RTL/LTR text boxes, sticky comments, search, and native PDF saving.',
+    categoryLabel: 'Tools & Shortcuts',
+    keywords: ['pdf', 'annotator', 'highlight', 'pen', 'draw', 'text box', 'sticky note', 'edge', 'outline', 'save', 'rtl'],
+    steps: [
+      'Drop any PDF into the browser, press Ctrl + O, or open an online .pdf link to launch Sepanj PDF Studio automatically.',
+      'Pick any tool from the studio toolbar: Select Text, 5-color Highlight (box or text selection), Freehand Pen (4 stroke widths), RTL/LTR Text Box, Sticky Comment Note, and Eraser.',
+      'Selecting text anywhere in a PDF pops up a floating Quick Highlight, Copy, and Quick Translate action bar.',
+      'Use the collapsible Navigator sidebar for lazy Page Thumbnails, Document Outline (TOC), and a unified Notes & Comments jump list, plus Ctrl + F multi-page search.',
+      'Switch paper tone between Original, Sepia, and Night Dark, rotate pages 90°, undo/redo (Ctrl+Z / Ctrl+Y), and Save back to file (Ctrl+S) or export a copy with embedded annotations.',
+    ],
+    tips: [
+      'Your annotations are automatically draft-saved per document URL so you never lose study notes.',
+    ],
+  },
   'smart-camera-mic': {
     title: 'Smart Camera Controls (Natural Freeze, Loading, Low Quality, Pixelate, Noise) & Mic',
     summary: 'Transform your webcam feed live, lock on the last frame, and adjust mic audio without refreshing.',
@@ -499,6 +540,30 @@ export const HELP_TOPICS_EN: Record<
       'In Slide Snapper, tune the change sensitivity and polling interval so snapshots only save when a new slide or board note appears.',
     ],
   },
+  'sessions-and-floating': {
+    title: 'Clean Startup Session Restore, Tab Trash (Ctrl+Shift+T) & Always-on-Top Mini Mode',
+    summary: 'Open cleanly on launch with one-click session restore, reopen closed tabs, save named snapshots, and pin a mini floating window.',
+    categoryLabel: 'Tabs & Privacy',
+    keywords: [
+      'session',
+      'restore',
+      'closed tabs',
+      'trash',
+      'ctrl+shift+t',
+      'floating',
+      'always on top',
+      'mini mode',
+      'snapshot',
+      'startup',
+    ],
+    steps: [
+      'Clean Startup with One-Click Restore: Sepanj opens cleanly with a single New Tab instead of automatically reopening old tabs. Whenever you had open tabs in your last run, a Restore Previous Session banner appears on the Home page and in the Sessions drawer.',
+      'You can switch between Clean Startup with Restore (default) and Auto-Restore Previous Tabs anytime under Settings -> Performance.',
+      'Recently Closed Tab Trash (Ctrl+Shift+T): Closing any visited tab stores it in Tab Trash so Ctrl+Shift+T or the Sessions panel restores it immediately along with its tab group.',
+      'Named Session Snapshots: Save your current tabs and groups under a custom name inside the Sessions panel, and open or merge them later in one click.',
+      'Always-on-Top Mini Window (Alt+Shift+P): Click the Mini Float icon in the top bar or right-click a tab to dock Sepanj into a compact always-on-top floating window above all other apps.',
+    ],
+  },
   'keyboard-shortcuts': {
     title: 'Sepanj Browser Keyboard Shortcuts',
     summary: 'Full list of quick keyboard shortcuts for fast navigation and productivity.',
@@ -506,11 +571,13 @@ export const HELP_TOPICS_EN: Record<
     keywords: ['shortcut', 'keyboard', 'hotkey', 'ctrl', 'keys'],
     steps: [
       'Ctrl + T : Open a new tab',
+      'Ctrl + Shift + T : Reopen the last closed tab (with its tab group)',
       'Ctrl + W : Close the active tab',
       'Ctrl + L : Focus the address bar immediately',
       'Ctrl + F : Find text in page',
       'Ctrl + B : Toggle bookmarks panel',
       'Ctrl + H : Toggle history panel',
+      'Alt + Shift + P : Toggle Always-on-Top Mini Floating Window',
       'Ctrl + (+) / (-) / 0 : Zoom in, zoom out, or reset page zoom to 100%',
     ],
   },

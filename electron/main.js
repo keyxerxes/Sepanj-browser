@@ -18,7 +18,7 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
-const { pathToFileURL } = require('node:url');
+const { pathToFileURL, fileURLToPath } = require('node:url');
 const {
   app,
   BrowserWindow,
@@ -30,6 +30,7 @@ const {
   Menu,
   net,
   safeStorage,
+  screen,
   shell,
 } = require('electron');
 const { ElectronChromeExtensions } = require('electron-chrome-extensions');
@@ -97,11 +98,28 @@ app.userAgentFallback = cleanDefaultUserAgent;
 let mainWindow = null;
 let chromeExtensions = null;
 let browserLanguage = 'fa';
-const tabViews = new Map(); // tabId -> { view, url, sleeping, muted }
+const tabViews = new Map(); // tabId -> { view, url, sleeping, muted, partition }
 const activeDownloads = new Map(); // downloadId -> DownloadItem
 const pendingPermissions = new Map(); // reqId -> { resolve, tabId }
 const sitePermissions = new Map(); // origin -> { camera, microphone, geolocation, notifications, ... }
 const tabToolsMap = new Map(); // tabId -> { unlockCopy, zapperActive, videoSpeed, timerSpeed, networkStutter, stutterTimer }
+const configuredSessions = new WeakSet();
+const activeSessionPartitions = new Set(['']);
+let sessionFlushTimerStarted = false;
+
+function normalizePartitionName(partition) {
+  const raw = typeof partition === 'string' ? partition.trim() : '';
+  if (!raw || raw === 'default' || raw === 'defaultSession') return '';
+  if (/^[a-zA-Z0-9:_-]{1,80}$/.test(raw)) return raw;
+  return '';
+}
+
+function getSessionForPartition(partition) {
+  const clean = normalizePartitionName(partition);
+  const ses = clean ? session.fromPartition(clean) : session.defaultSession;
+  ensureConfiguredSession(ses, clean);
+  return { ses, partition: clean };
+}
 
 function getDefaultTabTools() {
   return {
@@ -142,6 +160,24 @@ function attachBossKeyHandler(wc) {
           }
         })
         .catch(() => {});
+      return;
+    }
+    const isModShiftT =
+      (input.control || input.meta) &&
+      input.shift &&
+      !input.alt &&
+      String(input.key || '').toLowerCase() === 't';
+    if (isModShiftT && mainWindow && !mainWindow.isDestroyed()) {
+      event.preventDefault();
+      mainWindow.webContents.send('tabs:reopen-closed-shortcut');
+      return;
+    }
+    const isAltShiftP =
+      Boolean(input.alt && input.shift && !input.control && !input.meta) &&
+      String(input.key || '').toLowerCase() === 'p';
+    if (isAltShiftP && mainWindow && !mainWindow.isDestroyed()) {
+      event.preventDefault();
+      mainWindow.webContents.send('window:toggle-mini-shortcut');
       return;
     }
     const isF9 = input.key === 'F9' && !input.control && !input.meta && !input.alt;
@@ -408,9 +444,12 @@ function buildSecChUaHeader(brands) {
 function applyUserAgentToAllViews() {
   const activeUa = getActiveUserAgent();
   app.userAgentFallback = activeUa;
-  try {
-    session.defaultSession.setUserAgent(activeUa);
-  } catch {}
+  for (const part of activeSessionPartitions) {
+    try {
+      const ses = part ? session.fromPartition(part) : session.defaultSession;
+      ses.setUserAgent(activeUa);
+    } catch {}
+  }
   for (const entry of tabViews.values()) {
     if (entry.view && !entry.sleeping && !entry.view.webContents.isDestroyed()) {
       try {
@@ -435,6 +474,98 @@ function broadcastGuestConfig() {
       entry.view.webContents.send('guest:config-updated', payload);
     }
   }
+}
+
+let miniWindowState = {
+  active: false,
+  alwaysOnTop: false,
+  prevBounds: null,
+  prevMaximized: false,
+};
+
+function emitMiniWindowState() {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('window:mini-state-changed', {
+      active: miniWindowState.active,
+      alwaysOnTop: miniWindowState.alwaysOnTop,
+    });
+  }
+}
+
+function setAlwaysOnTopPin(enabled) {
+  if (!mainWindow || mainWindow.isDestroyed()) return { ok: false };
+  const nextPin = Boolean(enabled);
+  if (nextPin) {
+    mainWindow.setAlwaysOnTop(true, 'floating');
+    try {
+      mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    } catch {}
+  } else {
+    try {
+      mainWindow.setVisibleOnAllWorkspaces(false);
+    } catch {}
+    mainWindow.setAlwaysOnTop(false);
+  }
+  miniWindowState.alwaysOnTop = nextPin;
+  emitMiniWindowState();
+  return { ok: true, active: miniWindowState.active, alwaysOnTop: miniWindowState.alwaysOnTop };
+}
+
+function setMiniFloatingMode(opts = {}) {
+  if (!mainWindow || mainWindow.isDestroyed()) return { ok: false };
+  const wantMini = Boolean(opts.active);
+  const wantTop = opts.alwaysOnTop !== undefined ? Boolean(opts.alwaysOnTop) : wantMini;
+
+  if (wantMini) {
+    if (!miniWindowState.active) {
+      miniWindowState.prevMaximized = mainWindow.isMaximized();
+      miniWindowState.prevBounds =
+        typeof mainWindow.getNormalBounds === 'function'
+          ? mainWindow.getNormalBounds()
+          : mainWindow.getBounds();
+    }
+    if (mainWindow.isFullScreen()) {
+      mainWindow.setFullScreen(false);
+    }
+    if (mainWindow.isMaximized()) {
+      mainWindow.unmaximize();
+    }
+    mainWindow.setMinimumSize(360, 260);
+    const curBounds = mainWindow.getBounds();
+    const display = screen.getDisplayMatching(curBounds);
+    const workArea = display?.workArea || { x: 0, y: 0, width: 1280, height: 760 };
+    const margin = 20;
+    const maxW = Math.max(360, workArea.width - margin * 2);
+    const maxH = Math.max(260, workArea.height - margin * 2);
+    const w = Math.min(520, maxW);
+    const h = Math.min(380, maxH);
+    const x = Math.round(workArea.x + workArea.width - w - margin);
+    const y = Math.round(workArea.y + workArea.height - h - margin);
+    mainWindow.setBounds({ x, y, width: w, height: h });
+    miniWindowState.active = true;
+    setAlwaysOnTopPin(wantTop);
+    applySplitBounds();
+    return { ok: true, active: true, alwaysOnTop: miniWindowState.alwaysOnTop };
+  }
+
+  miniWindowState.active = false;
+  setAlwaysOnTopPin(opts.alwaysOnTop !== undefined ? Boolean(opts.alwaysOnTop) : false);
+  mainWindow.setMinimumSize(960, 640);
+  if (miniWindowState.prevBounds) {
+    try {
+      mainWindow.setBounds(miniWindowState.prevBounds);
+    } catch {}
+  }
+  if (miniWindowState.prevMaximized) {
+    try {
+      mainWindow.maximize();
+    } catch {}
+  }
+  miniWindowState.prevBounds = null;
+  miniWindowState.prevMaximized = false;
+  applySplitBounds();
+  emitMiniWindowState();
+  return { ok: true, active: false, alwaysOnTop: miniWindowState.alwaysOnTop };
 }
 
 /**
@@ -495,7 +626,7 @@ function applySplitBounds() {
   // 2. Position & raise visible active/split views to the top of the z-order
   // Note: Main React layout is RTL, so Primary tab is on the RIGHT and Split tab is on the LEFT!
   if (splitIsLiveWeb && splitEntry?.view) {
-    if (activeEntry && layoutState.splitTabId) {
+    if (layoutState.splitTabId) {
       splitEntry.view.setBounds({ x, y, width: secondaryWidth, height });
     } else {
       splitEntry.view.setBounds({ x, y, width, height });
@@ -657,12 +788,13 @@ function destroyTabViewOnly(tabId) {
   }
 }
 
-function createRealTabView(tabId, initialUrl) {
+function createRealTabView(tabId, initialUrl, partition = '') {
   if (!mainWindow || mainWindow.isDestroyed()) return null;
 
   // Clean up any previous view for this tabId
   destroyTabViewOnly(tabId);
 
+  const { partition: cleanPartition } = getSessionForPartition(partition);
   const view = new WebContentsView({
     webPreferences: {
       preload: path.join(__dirname, 'preload-guest.cjs'),
@@ -673,6 +805,7 @@ function createRealTabView(tabId, initialUrl) {
       webSecurity: true,
       plugins: true,
       backgroundThrottling: false,
+      ...(cleanPartition ? { partition: cleanPartition } : {}),
     },
   });
 
@@ -774,14 +907,20 @@ function createRealTabView(tabId, initialUrl) {
   attachContextMenu(wc);
   attachBossKeyHandler(wc);
 
-  if (chromeExtensions) {
+  if (!cleanPartition && chromeExtensions) {
     try {
       chromeExtensions.addTab(wc, mainWindow);
     } catch {}
   }
 
   mainWindow.contentView.addChildView(view);
-  tabViews.set(tabId, { view, url: initialUrl, sleeping: false, muted: false });
+  tabViews.set(tabId, {
+    view,
+    url: initialUrl,
+    sleeping: false,
+    muted: false,
+    partition: cleanPartition,
+  });
 
   const existingTools = tabToolsMap.get(tabId);
   if (existingTools && existingTools.networkStutter && existingTools.networkStutter !== 'off') {
@@ -807,18 +946,25 @@ function createRealTabView(tabId, initialUrl) {
 // ============================================================================
 // 3. SESSION CONFIGURATION: CHROME-COMPATIBLE NETWORKING, PERMISSIONS, DOWNLOADS
 // ============================================================================
-function configureBrowserSession() {
-  const defaultSession = session.defaultSession;
+function ensureConfiguredSession(targetSession, partitionName = '') {
+  if (!targetSession || configuredSessions.has(targetSession)) return targetSession;
+  configuredSessions.add(targetSession);
+  const cleanPartition = normalizePartitionName(partitionName);
+  activeSessionPartitions.add(cleanPartition);
 
   // Strip sepanj-browser/... and Electron/... from default Chromium User-Agent
-  cleanDefaultUserAgent = buildCleanChromeUserAgent(
-    defaultSession.getUserAgent() || app.userAgentFallback
-  );
-  app.userAgentFallback = getActiveUserAgent();
-  defaultSession.setUserAgent(getActiveUserAgent());
+  if (!cleanPartition) {
+    cleanDefaultUserAgent = buildCleanChromeUserAgent(
+      targetSession.getUserAgent() || app.userAgentFallback
+    );
+    app.userAgentFallback = getActiveUserAgent();
+  }
+  try {
+    targetSession.setUserAgent(getActiveUserAgent());
+  } catch {}
 
   // Optional network blocker / HTTPS-only / SafeSearch (ALL OFF by default for 100% Chrome compatibility!)
-  defaultSession.webRequest.onBeforeRequest((details, callback) => {
+  targetSession.webRequest.onBeforeRequest((details, callback) => {
     const isPackagedInternalUi = details.url.startsWith(DIST_FILE_URL_PREFIX);
     if (
       isPackagedInternalUi ||
@@ -878,7 +1024,7 @@ function configureBrowserSession() {
   });
 
   // Always send clean Chrome User-Agent (without sepanj-browser/Electron), enforce Spoof & Save-Data headers
-  defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
+  targetSession.webRequest.onBeforeSendHeaders((details, callback) => {
     const headers = { ...(details.requestHeaders || {}) };
     const activeUa = getActiveUserAgent();
 
@@ -910,7 +1056,7 @@ function configureBrowserSession() {
   });
 
   // Consistent Permission Check Handler so navigator.permissions.query() matches real permissions
-  defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin) => {
+  targetSession.setPermissionCheckHandler((webContents, permission, requestingOrigin) => {
     const origin = normalizeOriginKey(requestingOrigin || webContents?.getURL() || '');
     const saved = sitePermissions.get(origin) || {};
 
@@ -928,7 +1074,7 @@ function configureBrowserSession() {
   });
 
   // Universal Chrome-Style Permission Prompt Handler
-  defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
+  targetSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
     const originUrl = details?.requestingUrl || webContents?.getURL() || '';
     const origin = normalizeOriginKey(originUrl);
     const saved = sitePermissions.get(origin) || {};
@@ -1043,8 +1189,8 @@ function configureBrowserSession() {
   });
 
   // Chrome-style Screen Sharing (getDisplayMedia) prompt handler
-  if (typeof defaultSession.setDisplayMediaRequestHandler === 'function') {
-    defaultSession.setDisplayMediaRequestHandler((request, callback) => {
+  if (typeof targetSession.setDisplayMediaRequestHandler === 'function') {
+    targetSession.setDisplayMediaRequestHandler((request, callback) => {
       const origin = normalizeOriginKey(request.frame?.url || request.securityOrigin || '');
       const saved = sitePermissions.get(origin) || {};
 
@@ -1098,7 +1244,7 @@ function configureBrowserSession() {
   }
 
   // Compact Download Manager (will-download)
-  defaultSession.on('will-download', (_event, item) => {
+  targetSession.on('will-download', (_event, item) => {
     const id = `dl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     activeDownloads.set(id, item);
 
@@ -1122,23 +1268,38 @@ function configureBrowserSession() {
     });
   });
 
-  // Initialize electron-chrome-extensions safely
-  try {
-    chromeExtensions = new ElectronChromeExtensions({
-      session: defaultSession,
-      license: 'GPL-3.0',
-    });
-  } catch {
-    chromeExtensions = null;
+  if (!cleanPartition) {
+    // Initialize electron-chrome-extensions safely on defaultSession
+    try {
+      chromeExtensions = new ElectronChromeExtensions({
+        session: targetSession,
+        license: 'GPL-3.0',
+      });
+    } catch {
+      chromeExtensions = null;
+    }
   }
 
-  // Periodically flush cookies & storage so active logins are always saved on disk
-  setInterval(() => {
-    try {
-      defaultSession.cookies.flushStore().catch(() => {});
-      defaultSession.flushStorageData();
-    } catch {}
-  }, 30000);
+  // Periodically flush cookies & storage for persistent workspace sessions
+  if (!sessionFlushTimerStarted) {
+    sessionFlushTimerStarted = true;
+    setInterval(() => {
+      for (const part of activeSessionPartitions) {
+        if (part && !part.startsWith('persist:')) continue;
+        try {
+          const ses = part ? session.fromPartition(part) : session.defaultSession;
+          ses.cookies.flushStore().catch(() => {});
+          ses.flushStorageData();
+        } catch {}
+      }
+    }, 30000);
+  }
+
+  return targetSession;
+}
+
+function configureBrowserSession() {
+  ensureConfiguredSession(session.defaultSession, '');
 }
 
 // ============================================================================
@@ -1612,6 +1773,12 @@ async function createMainWindow() {
   });
 
   mainWindow.on('closed', () => {
+    miniWindowState = {
+      active: false,
+      alwaysOnTop: false,
+      prevBounds: null,
+      prevMaximized: false,
+    };
     if (extensionPopupWindow && !extensionPopupWindow.isDestroyed()) {
       try {
         extensionPopupWindow.close();
@@ -1947,8 +2114,8 @@ function registerIpcHandlers() {
     return translateTextViaElectronNet(payload?.text, payload?.targetLang, payload?.sourceLang);
   });
 
-  // Tabs & Navigation (keyed by exact React tabId!)
-  ipcMain.handle('tabs:ensure', (event, { tabId, url }) => {
+  // Tabs & Navigation (keyed by exact React tabId + workspace partition!)
+  ipcMain.handle('tabs:ensure', (event, { tabId, url, partition } = {}) => {
     if (!isMainUiSender(event) || !tabId) return { ok: false };
     if (!isWebUrl(url)) {
       destroyTabViewOnly(tabId);
@@ -1957,8 +2124,15 @@ function registerIpcHandlers() {
       return { ok: true, isWeb: false };
     }
 
+    const cleanPartition = normalizePartitionName(partition);
     const existing = tabViews.get(tabId);
-    if (existing && existing.view && !existing.sleeping && !existing.view.webContents.isDestroyed()) {
+    if (
+      existing &&
+      existing.view &&
+      !existing.sleeping &&
+      !existing.view.webContents.isDestroyed() &&
+      (existing.partition || '') === cleanPartition
+    ) {
       if (existing.url !== url && existing.view.webContents.getURL() !== url) {
         existing.url = url;
         existing.view.webContents.loadURL(url).catch(() => {});
@@ -1967,15 +2141,17 @@ function registerIpcHandlers() {
       return { ok: true, isWeb: true };
     }
 
-    createRealTabView(tabId, url);
+    createRealTabView(tabId, url, cleanPartition);
     return { ok: true, isWeb: true };
   });
 
-  ipcMain.handle('tabs:create', (event, url) => {
+  ipcMain.handle('tabs:create', (event, payload) => {
     if (!isMainUiSender(event)) return { ok: false };
+    const url = typeof payload === 'string' ? payload : payload?.url;
+    const partition = typeof payload === 'object' && payload ? payload.partition : '';
     const id = `tab-${Date.now()}`;
     if (isWebUrl(url)) {
-      createRealTabView(id, url);
+      createRealTabView(id, url, partition);
     }
     layoutState.activeTabId = id;
     applySplitBounds();
@@ -2009,7 +2185,7 @@ function registerIpcHandlers() {
     return { ok: true };
   });
 
-  ipcMain.handle('tabs:navigate', (event, { tabId, url }) => {
+  ipcMain.handle('tabs:navigate', (event, { tabId, url, partition } = {}) => {
     if (!isMainUiSender(event) || !tabId || isDangerousProtocol(url)) return { ok: false };
     if (!isWebUrl(url)) {
       destroyTabViewOnly(tabId);
@@ -2018,9 +2194,16 @@ function registerIpcHandlers() {
       return { ok: true };
     }
 
+    const cleanPartition = normalizePartitionName(partition);
     const entry = tabViews.get(tabId);
-    if (!entry || !entry.view || entry.sleeping || entry.view.webContents.isDestroyed()) {
-      createRealTabView(tabId, url);
+    if (
+      !entry ||
+      !entry.view ||
+      entry.sleeping ||
+      entry.view.webContents.isDestroyed() ||
+      (entry.partition || '') !== cleanPartition
+    ) {
+      createRealTabView(tabId, url, cleanPartition);
       return { ok: true };
     }
 
@@ -2078,6 +2261,153 @@ function registerIpcHandlers() {
     return { ok: true, fileUrls };
   });
 
+  // PDF Studio: Local Read, Remote Fetch (session & National Mode aware), Direct Save & Save As
+  const MAX_PDF_STUDIO_BYTES = 150 * 1024 * 1024;
+  ipcMain.handle('pdf:read-file', async (event, fileUrl) => {
+    if (!isMainUiSender(event) || typeof fileUrl !== 'string') {
+      return { ok: false, error: 'Unauthorized or invalid file URL' };
+    }
+    try {
+      const parsed = new URL(fileUrl);
+      if (parsed.protocol !== 'file:') {
+        return { ok: false, error: 'Only local file:// URLs are supported' };
+      }
+      const filePath = fileURLToPath(parsed);
+      if (!fs.existsSync(filePath)) {
+        return { ok: false, error: browserLanguage === 'en' ? 'PDF file not found.' : 'فایل PDF در سیستم یافت نشد.' };
+      }
+      const stat = fs.statSync(filePath);
+      if (!stat.isFile()) {
+        return { ok: false, error: 'Target is not a file' };
+      }
+      if (stat.size > MAX_PDF_STUDIO_BYTES) {
+        return { ok: false, error: browserLanguage === 'en' ? 'PDF exceeds 150 MB limit.' : 'حجم فایل PDF بیش از ۱۵۰ مگابایت است.' };
+      }
+      const buf = fs.readFileSync(filePath);
+      const hasPdfMagic = buf.subarray(0, 8).toString('ascii').includes('%PDF-');
+      if (!hasPdfMagic && !/\.pdf$/i.test(filePath)) {
+        return { ok: false, notPdf: true, error: 'Not a valid PDF file' };
+      }
+      return {
+        ok: true,
+        bytes: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength),
+        filePath,
+        filename: path.basename(filePath),
+      };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Failed to read PDF file' };
+    }
+  });
+
+  ipcMain.handle('pdf:fetch-url', async (event, { url: rawUrl, partition } = {}) => {
+    if (!isMainUiSender(event) || typeof rawUrl !== 'string') {
+      return { ok: false, error: 'Unauthorized request' };
+    }
+    const trimmed = rawUrl.trim();
+    if (!trimmed || isDangerousProtocol(trimmed) || trimmed.startsWith('file:')) {
+      return { ok: false, error: 'Blocked or unsupported PDF URL' };
+    }
+    const evalRes = evaluateNetworkRequest(trimmed, browserConfig, 'mainFrame', '');
+    if (evalRes.action === 'block') {
+      return {
+        ok: false,
+        blocked: true,
+        error:
+          browserLanguage === 'en'
+            ? `Blocked by browser shield (${evalRes.rule || evalRes.reason || 'policy'})`
+            : `مسدود شده توسط سپر مرورگر (${evalRes.rule || evalRes.reason || 'سیاست امنیتی'})`,
+      };
+    }
+    const targetUrl = evalRes.action === 'redirect' && evalRes.redirectURL ? evalRes.redirectURL : trimmed;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 25000);
+    try {
+      const { ses } = getSessionForPartition(partition);
+      const fetchFn = typeof ses?.fetch === 'function' ? (...a) => ses.fetch(...a) : (...a) => net.fetch(...a);
+      const res = await fetchFn(targetUrl, {
+        signal: controller.signal,
+        headers: {
+          'User-Agent': getActiveUserAgent(),
+          Accept: 'application/pdf,*/*;q=0.8',
+        },
+      });
+      if (!res.ok) {
+        return { ok: false, status: res.status, error: `HTTP ${res.status}` };
+      }
+      const ctype = String(res.headers.get('content-type') || '').toLowerCase();
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length > MAX_PDF_STUDIO_BYTES) {
+        return { ok: false, error: browserLanguage === 'en' ? 'PDF exceeds 150 MB limit.' : 'حجم فایل PDF بیش از ۱۵۰ مگابایت است.' };
+      }
+      const hasPdfMagic = buf.subarray(0, 16).toString('ascii').includes('%PDF-');
+      if (!hasPdfMagic && !ctype.includes('application/pdf')) {
+        return { ok: false, notPdf: true, contentType: ctype, error: 'URL did not return PDF bytes' };
+      }
+      let filename = 'document.pdf';
+      try {
+        const u = new URL(res.url || targetUrl);
+        const seg = decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() || '');
+        if (seg) filename = seg.endsWith('.pdf') ? seg : `${seg}.pdf`;
+      } catch {}
+      return {
+        ok: true,
+        bytes: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength),
+        filename,
+      };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Failed to fetch PDF URL' };
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
+  ipcMain.handle('pdf:save-file', async (event, { fileUrl, bytes } = {}) => {
+    if (!isMainUiSender(event) || typeof fileUrl !== 'string' || !bytes) {
+      return { ok: false, error: 'Invalid save request' };
+    }
+    try {
+      const parsed = new URL(fileUrl);
+      if (parsed.protocol !== 'file:') {
+        return { ok: false, error: 'Only local file:// URLs can be saved in place' };
+      }
+      const filePath = fileURLToPath(parsed);
+      if (!/\.pdf$/i.test(filePath)) {
+        return { ok: false, error: 'Target must have .pdf extension' };
+      }
+      const buf = Buffer.from(bytes);
+      fs.writeFileSync(filePath, buf);
+      return { ok: true, filePath, fileSizeBytes: buf.length };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Failed to write PDF file' };
+    }
+  });
+
+  ipcMain.handle('pdf:save-as', async (event, { suggestedName, bytes } = {}) => {
+    if (!isMainUiSender(event) || !mainWindow || mainWindow.isDestroyed() || !bytes) {
+      return { ok: false, error: 'Invalid save request' };
+    }
+    try {
+      const cleanName = String(suggestedName || 'annotated-document.pdf')
+        .replace(/[\\/:*?"<>|]/g, '_')
+        .slice(0, 80);
+      const finalName = /\.pdf$/i.test(cleanName) ? cleanName : `${cleanName}.pdf`;
+      const saveRes = await dialog.showSaveDialog(mainWindow, {
+        title: browserLanguage === 'en' ? 'Save Annotated PDF' : 'ذخیره فایل PDF حاشیه‌نویسی‌شده',
+        defaultPath: finalName,
+        filters: [{ name: 'PDF Document', extensions: ['pdf'] }],
+      });
+      if (saveRes.canceled || !saveRes.filePath) {
+        return { ok: false, canceled: true };
+      }
+      const buf = Buffer.from(bytes);
+      fs.writeFileSync(saveRes.filePath, buf);
+      return { ok: true, filePath: saveRes.filePath, fileSizeBytes: buf.length };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Failed to save PDF' };
+    }
+  });
+
   ipcMain.handle('tabs:reload', (event, tabId) => {
     if (!isMainUiSender(event)) return { ok: false };
     tabViews.get(tabId)?.view?.webContents.reload();
@@ -2130,7 +2460,7 @@ function registerIpcHandlers() {
     const entry = tabViews.get(tabId);
     if (entry && entry.sleeping && isWebUrl(entry.url)) {
       const wasMuted = Boolean(entry.muted);
-      const nextView = createRealTabView(tabId, entry.url);
+      const nextView = createRealTabView(tabId, entry.url, entry.partition || '');
       const createdEntry = tabViews.get(tabId);
       if (createdEntry) {
         createdEntry.muted = wasMuted;
@@ -2227,11 +2557,38 @@ function registerIpcHandlers() {
 
   ipcMain.handle('privacy:clear-data', async (event, options = {}) => {
     if (!isMainUiSender(event)) return { ok: false };
-    if (options.cache !== false) await session.defaultSession.clearCache();
-    if (options.cookies !== false) {
-      await session.defaultSession.clearStorageData({ storages: ['cookies', 'localstorage'] });
+    const targetPartitions =
+      typeof options.partition === 'string' && !options.allPartitions
+        ? [normalizePartitionName(options.partition)]
+        : Array.from(activeSessionPartitions);
+    for (const part of targetPartitions) {
+      try {
+        const ses = part ? session.fromPartition(part) : session.defaultSession;
+        if (options.cache !== false) await ses.clearCache().catch(() => {});
+        if (options.cookies !== false) {
+          await ses.clearStorageData({ storages: ['cookies', 'localstorage'] }).catch(() => {});
+        }
+      } catch {}
     }
     return { ok: true };
+  });
+
+  ipcMain.handle('workspace:clear-partition', async (event, partition) => {
+    if (!isMainUiSender(event)) return { ok: false };
+    const clean = normalizePartitionName(partition);
+    if (!clean) return { ok: false };
+    try {
+      const ses = session.fromPartition(clean);
+      await ses.clearCache().catch(() => {});
+      await ses
+        .clearStorageData({
+          storages: ['cookies', 'localstorage', 'indexdb', 'serviceworkers', 'cachestorage'],
+        })
+        .catch(() => {});
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
   });
 
   // Live Camera & Microphone policy sync (applies immediately even mid-call!)
@@ -3024,9 +3381,12 @@ function registerIpcHandlers() {
   ipcMain.handle('performance:reclaim-ram', async (event) => {
     if (!isMainUiSender(event)) return { ok: false };
     try {
-      await session.defaultSession.clearCache();
-      if (typeof session.defaultSession.clearCodeCaches === 'function') {
-        await session.defaultSession.clearCodeCaches({}).catch(() => {});
+      for (const part of activeSessionPartitions) {
+        const ses = part ? session.fromPartition(part) : session.defaultSession;
+        await ses.clearCache().catch(() => {});
+        if (typeof ses.clearCodeCaches === 'function') {
+          await ses.clearCodeCaches({}).catch(() => {});
+        }
       }
       return { ok: true };
     } catch {
@@ -3059,6 +3419,25 @@ function registerIpcHandlers() {
       );
     }
     return { ok: true, language: nextLang };
+  });
+
+  // Always-on-Top Mini Floating Window Mode
+  ipcMain.handle('window:set-mini-mode', (event, opts) => {
+    if (!isMainUiSender(event)) return { ok: false };
+    return setMiniFloatingMode(opts || {});
+  });
+
+  ipcMain.handle('window:set-always-on-top', (event, enabled) => {
+    if (!isMainUiSender(event)) return { ok: false };
+    return setAlwaysOnTopPin(enabled);
+  });
+
+  ipcMain.handle('window:get-mini-state', (event) => {
+    if (!isMainUiSender(event)) return { active: false, alwaysOnTop: false };
+    return {
+      active: miniWindowState.active,
+      alwaysOnTop: miniWindowState.alwaysOnTop,
+    };
   });
 }
 
@@ -3142,15 +3521,26 @@ app.on('before-quit', (event) => {
     event.preventDefault();
     isQuitting = true;
 
-    const finalizeTasks = browserConfig.clearDataOnExit
-      ? [
-          session.defaultSession.clearCache(),
-          session.defaultSession.clearStorageData({ storages: ['cookies', 'localstorage'] }),
-        ]
-      : [
-          session.defaultSession.cookies.flushStore(),
-          Promise.resolve().then(() => session.defaultSession.flushStorageData()),
-        ];
+    const finalizeTasks = [];
+    for (const part of activeSessionPartitions) {
+      try {
+        const ses = part ? session.fromPartition(part) : session.defaultSession;
+        const isEphemeral = Boolean(part && !part.startsWith('persist:'));
+        if (browserConfig.clearDataOnExit || isEphemeral) {
+          finalizeTasks.push(ses.clearCache());
+          finalizeTasks.push(
+            ses.clearStorageData({
+              storages: isEphemeral
+                ? ['cookies', 'localstorage', 'indexdb', 'serviceworkers', 'cachestorage']
+                : ['cookies', 'localstorage'],
+            })
+          );
+        } else {
+          finalizeTasks.push(ses.cookies.flushStore());
+          finalizeTasks.push(Promise.resolve().then(() => ses.flushStorageData()));
+        }
+      } catch {}
+    }
 
     const safetyTimeout = new Promise((resolve) => setTimeout(resolve, 1500));
     Promise.race([Promise.allSettled(finalizeTasks), safetyTimeout]).finally(() => {

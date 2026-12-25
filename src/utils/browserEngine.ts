@@ -855,3 +855,17 @@ export function parseSepanjSearchUrl(url: string): {
   return { query, safeSearch, national };
 }
 
+/**
+ * Determines whether a tab URL should be rendered inside Sepanj's Edge-grade built-in PDF Studio
+ * rather than falling back to a raw browser iframe or occluding Electron WebContentsView.
+ */
+export function isBuiltInPdfTarget(rawUrl: string, mime?: string): boolean {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false;
+  const trimmed = rawUrl.trim();
+  if (trimmed.startsWith('sepanj://') || trimmed.startsWith('chrome-extension://')) {
+    return false;
+  }
+  return detectMediaKindFromUrl(trimmed, mime) === 'pdf';
+}
+
+

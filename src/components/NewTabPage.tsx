@@ -11,8 +11,15 @@ import {
   Wifi,
   Film,
   MapPin,
+  ArchiveRestore,
+  X,
 } from 'lucide-react';
-import type { NationalSearchEngine, RubaiPoem, WallpaperOption } from '../types/browser';
+import type {
+  NationalSearchEngine,
+  PreviousSessionSnapshot,
+  RubaiPoem,
+  WallpaperOption,
+} from '../types/browser';
 import {
   NATIONAL_QUICK_LINKS,
   NATIONAL_SEARCH_ENGINES,
@@ -32,6 +39,10 @@ interface NewTabPageProps {
   nationalSearchEngine?: NationalSearchEngine;
   onOpenHelp?: () => void;
   onOpenStore?: () => void;
+  previousSession?: PreviousSessionSnapshot | null;
+  onRestorePreviousSession?: () => void;
+  onDismissPreviousSession?: () => void;
+  onOpenSessionsDrawer?: () => void;
 }
 
 const INITIAL_FALLBACK_RUBAI: RubaiPoem = {
@@ -62,6 +73,10 @@ export function NewTabPage({
   nationalSearchEngine = 'zarebin',
   onOpenHelp,
   onOpenStore,
+  previousSession = null,
+  onRestorePreviousSession,
+  onDismissPreviousSession,
+  onOpenSessionsDrawer,
 }: NewTabPageProps) {
   const { language, isEn, dir, locale, tr } = useI18n();
   const [query, setQuery] = useState('');
@@ -350,6 +365,71 @@ export function NewTabPage({
             </div>
           )}
         </form>
+
+        {/* Clean Startup: One-Click Restore Previous Session Card (Never Auto-Reopens Unasked) */}
+        {previousSession && !previousSession.dismissed && previousSession.tabs.length > 0 && onRestorePreviousSession && (
+          <div
+            data-testid="restore-previous-session-card"
+            className="animate-pop-in w-full max-w-3xl rounded-2xl bg-white/90 dark:bg-[#181B22]/90 backdrop-blur-xl border border-indigo-200/80 dark:border-indigo-900/70 px-4 py-3 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="flex items-start sm:items-center gap-3 min-w-0">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400">
+                <ArchiveRestore className="h-4.5 w-4.5" />
+              </div>
+              <div className="min-w-0 space-y-0.5">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  <span>
+                    {tr(
+                      'نشست قبلی آماده بازگردانی است',
+                      'Previous session ready to restore'
+                    )}
+                  </span>
+                  <span className="font-mono-code tabular-nums text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
+                    ({tr(`${previousSession.tabs.length} تب`, `${previousSession.tabs.length} tabs`)})
+                  </span>
+                </div>
+                <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                  {previousSession.tabs
+                    .slice(0, 3)
+                    .map((t) => t.title || t.url)
+                    .join(' · ')}
+                  {previousSession.tabs.length > 3 ? ` · +${previousSession.tabs.length - 3}` : ''}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={onRestorePreviousSession}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2 text-xs font-semibold text-white shadow-2xs transition-colors whitespace-nowrap"
+              >
+                <ArchiveRestore className="h-3.5 w-3.5" />
+                <span>{tr('بازگردانی نشست قبلی', 'Restore Previous Session')}</span>
+              </button>
+              {onOpenSessionsDrawer && (
+                <button
+                  type="button"
+                  onClick={onOpenSessionsDrawer}
+                  className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-[#13161D] hover:bg-slate-100 dark:hover:bg-slate-800 px-2.5 py-2 text-[11px] font-medium text-slate-600 dark:text-slate-300 transition-colors whitespace-nowrap"
+                >
+                  {tr('نشست‌ها', 'Sessions')}
+                </button>
+              )}
+              {onDismissPreviousSession && (
+                <button
+                  type="button"
+                  onClick={onDismissPreviousSession}
+                  aria-label={tr('بستن پیشنهاد بازگردانی نشست قبلی', 'Dismiss restore previous session prompt')}
+                  title={tr('نادیده گرفتن', 'Dismiss')}
+                  className="flex h-8 w-8 items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Khayyam Rubaiyat Poetry Widget (Ganjoor API via Main Process / Server) */}
         <section

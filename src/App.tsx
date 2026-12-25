@@ -43,6 +43,8 @@ import {
   Aperture,
   Globe,
   FileText,
+  Pin,
+  PinOff,
 } from 'lucide-react';
 import type {
   BrowserPersistedState,
@@ -75,6 +77,12 @@ import type {
   BossModeSettings,
   ReplaySegmentItem,
   BrowserLanguage,
+  BrowserTab,
+  WorkspaceColor,
+  WorkspaceIcon,
+  TabGroupColor,
+  TabGroupItem,
+  StartupSessionMode,
 } from './types/browser';
 import {
   SPOOF_PRESETS,
@@ -87,10 +95,25 @@ import {
   parseSepanjSearchUrl,
   isElectronViewUrl,
   isLocalFileUrl,
+  isBuiltInPdfTarget,
   extractDisplayTitleFromUrl,
   localPathToFileUrl,
   formatBytes,
 } from './utils/browserEngine';
+import {
+  DEFAULT_WORKSPACE_ID,
+  getElectronPartitionForWorkspace,
+  hydrateWorkspaceFields,
+  switchWorkspaceState,
+  createWorkspaceInState,
+  deleteWorkspaceInState,
+  createTabGroupInState,
+  assignTabToGroupInState,
+  toggleTabGroupCollapsedInState,
+  updateTabGroupInState,
+  ungroupTabGroupInState,
+  closeTabGroupInState,
+} from './utils/workspaceEngine';
 import {
   DEFAULT_TOOLBAR_LAYOUT,
   sanitizeToolbarLayout,
@@ -156,6 +179,18 @@ import {
   sumReplayDurationMs,
   type ClassReplayController,
 } from './utils/classReplayBuffer';
+import {
+  prepareStartupSessionState,
+  pushClosedTab,
+  pushClosedTabsBatch,
+  reopenClosedTabInState,
+  restorePreviousSessionInState,
+  dismissPreviousSessionInState,
+  createSavedSessionInState,
+  restoreSavedSessionInState,
+  deleteSavedSessionInState,
+  sanitizeStartupMode,
+} from './utils/sessionEngine';
 
 interface ElectronTabUpdatePayload {
   tabId: string;
@@ -168,10 +203,10 @@ interface ElectronTabUpdatePayload {
 
 interface ElectronBridgeApi {
   isElectron?: boolean;
-  ensureTab?: (tabId: string, url: string) => Promise<unknown>;
+  ensureTab?: (tabId: string, url: string, partition?: string) => Promise<unknown>;
   closeTab?: (tabId: string) => Promise<unknown>;
   selectTab?: (tabId: string) => Promise<unknown>;
-  navigateTab?: (tabId: string, url: string) => Promise<unknown>;
+  navigateTab?: (tabId: string, url: string, partition?: string) => Promise<unknown>;
   reloadTab?: (tabId: string) => Promise<unknown>;
   goBack?: (tabId: string) => Promise<{ ok?: boolean }>;
   goForward?: (tabId: string) => Promise<{ ok?: boolean }>;
@@ -226,7 +261,11 @@ interface ElectronBridgeApi {
     fullWindow?: boolean;
     preferTabWebContents?: boolean;
   }) => Promise<ElectronViewportFrame | null>;
-  clearBrowsingData?: (opts?: { cache?: boolean; cookies?: boolean }) => Promise<unknown>;
+  clearBrowsingData?: (
+    opts?: { cache?: boolean; cookies?: boolean },
+    partition?: string
+  ) => Promise<unknown>;
+  clearWorkspacePartition?: (partition: string) => Promise<{ ok?: boolean }>;
 
   // Per-Tab Power Tools & Reader / Slide Export
   updateTabTools?: (tabId: string, patch: Partial<TabPowerToolsState>) => Promise<unknown>;
@@ -344,6 +383,20 @@ interface ElectronBridgeApi {
   setHardwareAcceleration?: (
     enabled: boolean
   ) => Promise<{ ok?: boolean; enabled?: boolean }>;
+
+  // Always-on-Top Mini Floating Window & Session Shortcuts
+  setMiniFloatingMode?: (opts?: { active?: boolean; alwaysOnTop?: boolean }) => Promise<{
+    ok?: boolean;
+    active?: boolean;
+    alwaysOnTop?: boolean;
+  }>;
+  setAlwaysOnTop?: (pinned: boolean) => Promise<{ ok?: boolean; alwaysOnTop?: boolean }>;
+  getMiniWindowState?: () => Promise<{ active?: boolean; alwaysOnTop?: boolean }>;
+  onMiniWindowStateChanged?: (
+    cb: (payload: { active?: boolean; alwaysOnTop?: boolean }) => void
+  ) => () => void;
+  onReopenClosedShortcut?: (cb: () => void) => () => void;
+  onToggleMiniShortcut?: (cb: () => void) => () => void;
 }
 
 function getElectronBridge(): ElectronBridgeApi | undefined {
@@ -489,13 +542,19 @@ function buildInitialState(): BrowserPersistedState {
     savedPasswords: [],
     neverSavePasswordOrigins: [],
     blockedHitCount: 0,
+    startupMode: 'clean-with-restore',
+    previousSession: null,
+    closedTabs: [],
+    savedSessions: [],
   };
 
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return fallback;
+    if (!raw) return prepareStartupSessionState(hydrateWorkspaceFields(fallback, savedLang), savedLang);
     const parsed = JSON.parse(raw) as Partial<BrowserPersistedState>;
-    if (!parsed.tabs || parsed.tabs.length === 0) return fallback;
+    if (!parsed.tabs || parsed.tabs.length === 0) {
+      return prepareStartupSessionState(hydrateWorkspaceFields(fallback, savedLang), savedLang);
+    }
 
     // Purge any legacy VeePN extension entry from persisted localStorage
     const cleanedExtensions = Array.isArray(parsed.extensions)
@@ -524,23 +583,57 @@ function buildInitialState(): BrowserPersistedState {
       // Ignore storage migration errors
     }
 
-    return {
-      ...fallback,
-      ...parsed,
-      language: parsed.language === 'en' ? 'en' : 'fa',
-      privacy: { ...fallback.privacy, ...(parsed.privacy || {}) },
-      performance: sanitizePerformanceSettings(parsed.performance),
-      bossMode: sanitizeBossModeSettings(parsed.bossMode),
-      sitePermissions: { ...(parsed.sitePermissions || {}) },
-      toolbarLayout: hydratedLayout,
-      savedPasswords: Array.isArray(parsed.savedPasswords) ? parsed.savedPasswords : [],
-      neverSavePasswordOrigins: Array.isArray(parsed.neverSavePasswordOrigins)
-        ? parsed.neverSavePasswordOrigins
-        : [],
-      extensions: cleanedExtensions,
-    };
+    try {
+      const v140Key = 'sepanj-v140-widgets-migrated';
+      if (!localStorage.getItem(v140Key)) {
+        localStorage.setItem(v140Key, '1');
+        if (
+          !hydratedLayout.topBar.includes('always-on-top') &&
+          !hydratedLayout.sidebar.includes('always-on-top') &&
+          hydratedLayout.topBar.length < 6
+        ) {
+          const nextTop = [...hydratedLayout.topBar];
+          const themeIdx = nextTop.indexOf('theme');
+          if (themeIdx >= 0) nextTop.splice(themeIdx, 0, 'always-on-top');
+          else nextTop.push('always-on-top');
+          hydratedLayout = { ...hydratedLayout, topBar: nextTop };
+        }
+        if (
+          !hydratedLayout.topBar.includes('sessions') &&
+          !hydratedLayout.sidebar.includes('sessions')
+        ) {
+          hydratedLayout = {
+            ...hydratedLayout,
+            sidebar: ['sessions', ...hydratedLayout.sidebar],
+          };
+        }
+      }
+    } catch {
+      // Ignore storage migration errors
+    }
+
+    const hydratedLang: BrowserLanguage = parsed.language === 'en' ? 'en' : 'fa';
+    const hydrated = hydrateWorkspaceFields(
+      {
+        ...fallback,
+        ...parsed,
+        language: hydratedLang,
+        privacy: { ...fallback.privacy, ...(parsed.privacy || {}) },
+        performance: sanitizePerformanceSettings(parsed.performance),
+        bossMode: sanitizeBossModeSettings(parsed.bossMode),
+        sitePermissions: { ...(parsed.sitePermissions || {}) },
+        toolbarLayout: hydratedLayout,
+        savedPasswords: Array.isArray(parsed.savedPasswords) ? parsed.savedPasswords : [],
+        neverSavePasswordOrigins: Array.isArray(parsed.neverSavePasswordOrigins)
+          ? parsed.neverSavePasswordOrigins
+          : [],
+        extensions: cleanedExtensions,
+      },
+      hydratedLang
+    );
+    return prepareStartupSessionState(hydrated, hydratedLang);
   } catch {
-    return fallback;
+    return prepareStartupSessionState(hydrateWorkspaceFields(fallback, savedLang), savedLang);
   }
 }
 
@@ -567,17 +660,19 @@ export default function App() {
   const [translateTrigger, setTranslateTrigger] = useState(0);
   const [reloadCounters, setReloadCounters] = useState<Record<string, number>>({});
   const [localBlobFiles, setLocalBlobFiles] = useState<Record<string, { name: string; mime: string }>>({});
+  const [nativePdfFallbackTabs, setNativePdfFallbackTabs] = useState<Record<string, boolean>>({});
   const filePickerInputRef = useRef<HTMLInputElement | null>(null);
   const [downloads, setDownloads] = useState<DownloadItem[]>([]);
   const [screenshotBanner, setScreenshotBanner] = useState<string | null>(null);
   const [permissionRequest, setPermissionRequest] = useState<PermissionPromptRequest | null>(null);
   const [siteInfoOpen, setSiteInfoOpen] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [sidebarOverlayOpen, setSidebarOverlayOpen] = useState(false);
   const [cameraMenuOpen, setCameraMenuOpen] = useState(false);
   const [passwordPrompt, setPasswordPrompt] = useState<PasswordPromptRequest | null>(null);
   const [updateState, setUpdateState] = useState<AppUpdateState>({
     status: 'idle',
-    currentVersion: '1.2.2',
+    currentVersion: '1.3.0',
     latestVersion: null,
     releaseNotes: '',
     isPortable: false,
@@ -645,6 +740,8 @@ export default function App() {
     return DEFAULT_SLIDE_PDF_COMPRESSION;
   });
   const [bossModeActive, setBossModeActive] = useState(false);
+  const [miniModeActive, setMiniModeActive] = useState(false);
+  const [alwaysOnTop, setAlwaysOnTop] = useState(false);
   const [replayModalOpen, setReplayModalOpen] = useState(false);
   const [replayTabId, setReplayTabId] = useState<string | null>(null);
   const [replaySegments, setReplaySegments] = useState<ReplaySegmentItem[]>([]);
@@ -758,6 +855,33 @@ export default function App() {
       : null;
 
   const isElectron = Boolean(getElectronBridge()?.isElectron);
+  const workspaces = state.workspaces || [];
+  const activeWorkspaceId = state.activeWorkspaceId || DEFAULT_WORKSPACE_ID;
+  const activeWorkspace =
+    workspaces.find((w) => w.id === activeWorkspaceId) || workspaces[0] || null;
+  const activePartition = getElectronPartitionForWorkspace(activeWorkspace);
+  const activePartitionRef = useRef<string | undefined>(activePartition);
+  activePartitionRef.current = activePartition;
+  const localBlobFilesRef = useRef(localBlobFiles);
+  localBlobFilesRef.current = localBlobFiles;
+  const nativePdfFallbackRef = useRef(nativePdfFallbackTabs);
+  nativePdfFallbackRef.current = nativePdfFallbackTabs;
+
+  const shouldRenderPdfStudio = useCallback(
+    (tab?: BrowserTab | null) =>
+      Boolean(
+        tab &&
+          isBuiltInPdfTarget(tab.url, localBlobFilesRef.current[tab.url]?.mime) &&
+          !nativePdfFallbackRef.current[tab.id]
+      ),
+    []
+  );
+
+  const usesNativeWebView = useCallback(
+    (tab?: BrowserTab | null) =>
+      Boolean(tab && isWebHttpUrl(tab.url) && !shouldRenderPdfStudio(tab)),
+    [shouldRenderPdfStudio]
+  );
 
   // Sync HTML .dark and .reduce-effects classes with UI & CPU settings
   useEffect(() => {
@@ -885,6 +1009,7 @@ export default function App() {
     findBarOpen,
     screenshotBanner,
     bossModeActive,
+    miniModeActive,
     recordingStatus !== 'idle',
     slideSnapperStatus !== 'idle',
   ]);
@@ -906,6 +1031,7 @@ export default function App() {
         permissionRequest ||
         siteInfoOpen ||
         mobileSidebarOpen ||
+        sidebarOverlayOpen ||
         cameraMenuOpen ||
         passwordPrompt ||
         (!bossModeActive && updateBannerVisible) ||
@@ -927,6 +1053,7 @@ export default function App() {
     permissionRequest,
     siteInfoOpen,
     mobileSidebarOpen,
+    sidebarOverlayOpen,
     cameraMenuOpen,
     passwordPrompt,
     bossModeActive,
@@ -943,19 +1070,38 @@ export default function App() {
     replayModalOpen,
   ]);
 
-  // Sync active tab + split view selection to Electron WebContentsView stack
+  // Sync active tab + split view selection to Electron WebContentsView stack (workspace-partition & PDF-Studio aware)
   useEffect(() => {
     const bridge = getElectronBridge();
     if (!bridge?.isElectron || !activeTab) return;
 
-    if (!activeTab.sleeping && isWebHttpUrl(activeTab.url)) {
-      bridge.ensureTab?.(activeTab.id, activeTab.url).catch(() => {});
+    if (shouldRenderPdfStudio(activeTab)) {
+      bridge.closeTab?.(activeTab.id).catch(() => {});
+    } else if (!activeTab.sleeping && usesNativeWebView(activeTab)) {
+      bridge.ensureTab?.(activeTab.id, activeTab.url, activePartition).catch(() => {});
     }
-    if (splitTab && !splitTab.sleeping && isWebHttpUrl(splitTab.url)) {
-      bridge.ensureTab?.(splitTab.id, splitTab.url).catch(() => {});
+
+    if (splitTab) {
+      if (shouldRenderPdfStudio(splitTab)) {
+        bridge.closeTab?.(splitTab.id).catch(() => {});
+      } else if (!splitTab.sleeping && usesNativeWebView(splitTab)) {
+        bridge.ensureTab?.(splitTab.id, splitTab.url, activePartition).catch(() => {});
+      }
     }
+
     bridge.setSplitView?.(activeTab.id, splitTab?.id || null, 0.5).catch(() => {});
-  }, [activeTab?.id, activeTab?.url, activeTab?.sleeping, splitTab?.id, splitTab?.url, splitTab?.sleeping]);
+  }, [
+    activeTab?.id,
+    activeTab?.url,
+    activeTab?.sleeping,
+    splitTab?.id,
+    splitTab?.url,
+    splitTab?.sleeping,
+    activePartition,
+    nativePdfFallbackTabs,
+    shouldRenderPdfStudio,
+    usesNativeWebView,
+  ]);
 
   // Listen to Electron live tab navigation/title updates, target="_blank" opens, text selection, permissions, passwords & extensions
   useEffect(() => {
@@ -1030,7 +1176,9 @@ export default function App() {
         tabs: [...prev.tabs, fresh],
         activeTabId: fresh.id,
       }));
-      bridge.ensureTab?.(fresh.id, url).catch(() => {});
+      if (!isBuiltInPdfTarget(url)) {
+        bridge.ensureTab?.(fresh.id, url, activePartitionRef.current).catch(() => {});
+      }
       bridge.selectTab?.(fresh.id).catch(() => {});
     });
 
@@ -1167,6 +1315,29 @@ export default function App() {
       handleToggleBossModeRef.current();
     });
 
+    bridge
+      .getMiniWindowState?.()
+      .then((res) => {
+        if (!res) return;
+        setMiniModeActive(Boolean(res.active));
+        setAlwaysOnTop(Boolean(res.alwaysOnTop));
+      })
+      .catch(() => {});
+
+    const unsubMiniState = bridge.onMiniWindowStateChanged?.((payload) => {
+      if (!payload) return;
+      setMiniModeActive(Boolean(payload.active));
+      setAlwaysOnTop(Boolean(payload.alwaysOnTop));
+    });
+
+    const unsubReopenClosed = bridge.onReopenClosedShortcut?.(() => {
+      handleReopenClosedTabEntryRef.current();
+    });
+
+    const unsubToggleMini = bridge.onToggleMiniShortcut?.(() => {
+      void handleToggleMiniFloatingModeRef.current();
+    });
+
     return () => {
       unsubTabUpdate?.();
       unsubExternalOpen?.();
@@ -1179,6 +1350,9 @@ export default function App() {
       unsubUpdater?.();
       unsubReplayAudio?.();
       unsubBossShortcut?.();
+      unsubMiniState?.();
+      unsubReopenClosed?.();
+      unsubToggleMini?.();
     };
   }, []);
 
@@ -1303,18 +1477,137 @@ export default function App() {
     return () => window.clearInterval(interval);
   }, [isElectron]);
 
-  const handleNewTab = useCallback(() => {
+  const handleNewTab = useCallback((groupId?: string) => {
     const fresh = createNewTab(
       'sepanj://newtab',
       localizePair('تب جدید', 'New Tab', languageRef.current),
       false
     );
+    const tabWithGroup: BrowserTab = groupId ? { ...fresh, groupId } : fresh;
     setState((prev) => ({
       ...prev,
-      tabs: [...prev.tabs, fresh],
-      activeTabId: fresh.id,
+      tabs: [...prev.tabs, tabWithGroup],
+      activeTabId: tabWithGroup.id,
     }));
-    getElectronBridge()?.selectTab?.(fresh.id).catch(() => {});
+    getElectronBridge()?.selectTab?.(tabWithGroup.id).catch(() => {});
+  }, []);
+
+  const handleSelectWorkspace = useCallback((workspaceId: string) => {
+    const cur = stateRef.current;
+    const currentWs = (cur.workspaces || []).find(
+      (w) => w.id === (cur.activeWorkspaceId || DEFAULT_WORKSPACE_ID)
+    );
+    const targetWs = (cur.workspaces || []).find((w) => w.id === workspaceId);
+    if (!targetWs || targetWs.id === currentWs?.id) return;
+
+    const bridge = getElectronBridge();
+    if (bridge?.isElectron) {
+      for (const tab of cur.tabs) {
+        bridge.closeTab?.(tab.id).catch(() => {});
+      }
+      if (currentWs?.isGuest) {
+        const guestPart = getElectronPartitionForWorkspace(currentWs);
+        if (guestPart) {
+          bridge.clearWorkspacePartition?.(guestPart).catch(() => {});
+        }
+      }
+    }
+    setActiveUtility(null);
+    setSiteInfoOpen(false);
+    setPasswordPopoverOpen(false);
+    setState((prev) => switchWorkspaceState(prev, workspaceId, languageRef.current));
+  }, []);
+
+  const handleCreateWorkspace = useCallback(
+    (input: { name: string; color: WorkspaceColor; icon: WorkspaceIcon; isGuest?: boolean }) => {
+      const cur = stateRef.current;
+      const currentWs = (cur.workspaces || []).find(
+        (w) => w.id === (cur.activeWorkspaceId || DEFAULT_WORKSPACE_ID)
+      );
+      const bridge = getElectronBridge();
+      if (bridge?.isElectron) {
+        for (const tab of cur.tabs) {
+          bridge.closeTab?.(tab.id).catch(() => {});
+        }
+        if (currentWs?.isGuest) {
+          const guestPart = getElectronPartitionForWorkspace(currentWs);
+          if (guestPart) bridge.clearWorkspacePartition?.(guestPart).catch(() => {});
+        }
+      }
+      setState((prev) => createWorkspaceInState(prev, input, languageRef.current, true).nextState);
+    },
+    []
+  );
+
+  const handleDeleteWorkspace = useCallback((workspaceId: string) => {
+    const cur = stateRef.current;
+    const targetWs = (cur.workspaces || []).find((w) => w.id === workspaceId);
+    const part = getElectronPartitionForWorkspace(targetWs);
+    const result = deleteWorkspaceInState(cur, workspaceId, languageRef.current);
+    const bridge = getElectronBridge();
+    if (bridge?.isElectron) {
+      for (const id of result.closedTabIds) {
+        bridge.closeTab?.(id).catch(() => {});
+      }
+      if (part) {
+        bridge.clearWorkspacePartition?.(part).catch(() => {});
+      }
+    }
+    setState((prev) => deleteWorkspaceInState(prev, workspaceId, languageRef.current).nextState);
+  }, []);
+
+  const handleCreateTabGroup = useCallback(
+    (options: { title: string; color: TabGroupColor; tabId?: string }) => {
+      setState((prev) => createTabGroupInState(prev, options, languageRef.current).nextState);
+    },
+    []
+  );
+
+  const handleAssignTabToGroup = useCallback((tabId: string, groupId: string | null) => {
+    setState((prev) => assignTabToGroupInState(prev, tabId, groupId));
+  }, []);
+
+  const handleToggleGroupCollapsed = useCallback((groupId: string) => {
+    setState((prev) => toggleTabGroupCollapsedInState(prev, groupId));
+  }, []);
+
+  const handleUpdateTabGroup = useCallback(
+    (groupId: string, patch: Partial<Pick<TabGroupItem, 'title' | 'color'>>) => {
+      setState((prev) => updateTabGroupInState(prev, groupId, patch));
+    },
+    []
+  );
+
+  const handleUngroupTabGroup = useCallback((groupId: string) => {
+    setState((prev) => ungroupTabGroupInState(prev, groupId));
+  }, []);
+
+  const handleCloseTabGroup = useCallback((groupId: string) => {
+    const bridge = getElectronBridge();
+    setState((prev) => {
+      const wsId = prev.activeWorkspaceId || DEFAULT_WORKSPACE_ID;
+      const curWs = (prev.workspaces || []).find((w) => w.id === wsId);
+      const isGuest = Boolean(curWs?.isGuest || curWs?.id === 'ws-guest');
+      const groupTabs = prev.tabs.filter((t) => t.groupId === groupId);
+      const nextClosedTabs = isGuest
+        ? prev.closedTabs
+        : pushClosedTabsBatch(prev.closedTabs, groupTabs, wsId, prev.tabGroups);
+
+      const { nextState, closedTabIds } = closeTabGroupInState(
+        prev,
+        groupId,
+        languageRef.current
+      );
+      if (bridge?.isElectron) {
+        for (const id of closedTabIds) {
+          bridge.closeTab?.(id).catch(() => {});
+        }
+      }
+      return {
+        ...nextState,
+        closedTabs: nextClosedTabs,
+      };
+    });
   }, []);
 
   const handleCloseTab = useCallback((id: string) => {
@@ -1334,6 +1627,15 @@ export default function App() {
       return next;
     });
     setState((prev) => {
+      const closing = prev.tabs.find((t) => t.id === id);
+      const wsId = prev.activeWorkspaceId || DEFAULT_WORKSPACE_ID;
+      const curWs = (prev.workspaces || []).find((w) => w.id === wsId);
+      const isGuest = Boolean(curWs?.isGuest || curWs?.id === 'ws-guest');
+      const nextClosedTabs =
+        !isGuest && closing
+          ? pushClosedTab(prev.closedTabs, closing, wsId, prev.tabGroups)
+          : prev.closedTabs;
+
       const remaining = prev.tabs.filter((t) => t.id !== id);
       if (remaining.length === 0) {
         const fallback = createNewTab(
@@ -1346,6 +1648,7 @@ export default function App() {
           tabs: [fallback],
           activeTabId: fallback.id,
           splitTabId: null,
+          closedTabs: nextClosedTabs,
         };
       }
       const nextActive =
@@ -1358,11 +1661,189 @@ export default function App() {
         activeTabId: nextActive,
         splitTabId:
           prev.splitTabId === id || prev.splitTabId === nextActive ? null : prev.splitTabId,
+        closedTabs: nextClosedTabs,
       };
     });
   }, [slideSnapperTabId]);
 
-  // Keyboard Shortcuts: F9, Alt+Shift+B, Ctrl+T, Ctrl+W, Ctrl+F, Ctrl+L, Ctrl+=/-/0, Ctrl+B, Ctrl+H, Alt+Shift+S, Alt+Shift+R
+  const handleReopenClosedTabEntry = useCallback((entryId?: string) => {
+    const cur = stateRef.current;
+    const list = cur.closedTabs || [];
+    if (list.length === 0) {
+      showQuickNotice(
+        tr('تب بسته‌شده‌ای برای بازگردانی وجود ندارد.', 'No closed tabs to reopen.')
+      );
+      return;
+    }
+    const bridge = getElectronBridge();
+    const res = reopenClosedTabInState(cur, languageRef.current, entryId);
+    if (!res.reopenedTab) return;
+    if (bridge?.isElectron) {
+      for (const oldId of res.closedElectronTabIds) {
+        bridge.closeTab?.(oldId).catch(() => {});
+      }
+      if (!isBuiltInPdfTarget(res.reopenedTab.url)) {
+        bridge.ensureTab?.(res.reopenedTab.id, res.reopenedTab.url, activePartitionRef.current).catch(() => {});
+      }
+      bridge.selectTab?.(res.reopenedTab.id).catch(() => {});
+    }
+    setState((prev) => reopenClosedTabInState(prev, languageRef.current, entryId).nextState);
+  }, [tr]);
+
+  const handleClearClosedTabs = useCallback(() => {
+    setState((prev) => ({ ...prev, closedTabs: [] }));
+  }, []);
+
+  const handleRestorePreviousSession = useCallback(() => {
+    const cur = stateRef.current;
+    if (!cur.previousSession || cur.previousSession.tabs.length === 0) return;
+    const bridge = getElectronBridge();
+    const prevTabIds = cur.tabs.map((t) => t.id);
+    const { nextState, closedElectronTabIds } = restorePreviousSessionInState(
+      cur,
+      languageRef.current
+    );
+    if (bridge?.isElectron) {
+      const keptSet = new Set(nextState.tabs.map((t) => t.id));
+      for (const oldId of prevTabIds) {
+        if (!keptSet.has(oldId) || closedElectronTabIds.includes(oldId)) {
+          bridge.closeTab?.(oldId).catch(() => {});
+        }
+      }
+      if (nextState.activeTabId) {
+        bridge.selectTab?.(nextState.activeTabId).catch(() => {});
+      }
+    }
+    setState((prev) => restorePreviousSessionInState(prev, languageRef.current).nextState);
+    setActiveUtility((curUtil) => (curUtil === 'sessions' ? null : curUtil));
+    showQuickNotice(
+      tr('نشست قبلی با موفقیت بازگردانی شد.', 'Previous session restored.')
+    );
+  }, [tr]);
+
+  const handleDismissPreviousSession = useCallback(() => {
+    setState((prev) => dismissPreviousSessionInState(prev));
+  }, []);
+
+  const handleSaveSessionSnapshot = useCallback((name: string) => {
+    setState((prev) => createSavedSessionInState(prev, name, languageRef.current).nextState);
+    showQuickNotice(tr('نشست فعلی ذخیره شد.', 'Current session snapshot saved.'));
+  }, [tr]);
+
+  const handleRestoreSavedSession = useCallback(
+    (sessionId: string, mode: 'replace' | 'merge') => {
+      const cur = stateRef.current;
+      const bridge = getElectronBridge();
+      const prevTabIds = cur.tabs.map((t) => t.id);
+      const { nextState, closedElectronTabIds } = restoreSavedSessionInState(
+        cur,
+        sessionId,
+        mode,
+        languageRef.current
+      );
+      if (bridge?.isElectron) {
+        const keptSet = new Set(nextState.tabs.map((t) => t.id));
+        for (const oldId of prevTabIds) {
+          if (!keptSet.has(oldId) || closedElectronTabIds.includes(oldId)) {
+            bridge.closeTab?.(oldId).catch(() => {});
+          }
+        }
+        if (nextState.activeTabId) {
+          bridge.selectTab?.(nextState.activeTabId).catch(() => {});
+        }
+      }
+      setState((prev) =>
+        restoreSavedSessionInState(prev, sessionId, mode, languageRef.current).nextState
+      );
+      if (mode === 'replace') {
+        setActiveUtility((curUtil) => (curUtil === 'sessions' ? null : curUtil));
+      }
+      showQuickNotice(
+        mode === 'replace'
+          ? tr('نشست ذخیره‌شده باز شد.', 'Saved session opened.')
+          : tr('تب‌های نشست به تب‌های فعلی اضافه شدند.', 'Session tabs added to current window.')
+      );
+    },
+    [tr]
+  );
+
+  const handleDeleteSavedSession = useCallback((sessionId: string) => {
+    setState((prev) => deleteSavedSessionInState(prev, sessionId));
+  }, []);
+
+  const handleToggleMiniFloatingMode = useCallback(
+    async (targetTabId?: string) => {
+      if (targetTabId && targetTabId !== stateRef.current.activeTabId) {
+        setState((prev) => {
+          const guarded = selectTabWithSplitGuard(prev.activeTabId, prev.splitTabId, targetTabId);
+          return {
+            ...prev,
+            activeTabId: guarded.activeTabId,
+            splitTabId: guarded.splitTabId,
+            tabs: prev.tabs.map((t) =>
+              t.id === targetTabId ? { ...t, sleeping: false, lastActiveAt: Date.now() } : t
+            ),
+          };
+        });
+        getElectronBridge()?.selectTab?.(targetTabId).catch(() => {});
+      }
+
+      const nextActive = targetTabId ? true : !miniModeActive;
+      if (nextActive) {
+        setActiveUtility(null);
+        setCameraMenuOpen(false);
+        setPasswordPopoverOpen(false);
+        setSiteInfoOpen(false);
+        setMobileSidebarOpen(false);
+        setPowerToolsOpen(false);
+      }
+
+      const bridge = getElectronBridge();
+      if (bridge?.isElectron && bridge.setMiniFloatingMode) {
+        const res = await bridge
+          .setMiniFloatingMode({ active: nextActive, alwaysOnTop: nextActive })
+          .catch(() => null);
+        if (res && typeof res.active === 'boolean') {
+          setMiniModeActive(res.active);
+          setAlwaysOnTop(Boolean(res.alwaysOnTop));
+          return;
+        }
+      }
+      setMiniModeActive(nextActive);
+      setAlwaysOnTop(nextActive);
+      if (!bridge?.isElectron) {
+        showQuickNotice(
+          nextActive
+            ? tr(
+                'نمای پنجره شناور کوچک فعال شد (سنجاق روی همه پنجره‌ها در نسخه دسکتاپ فعال است).',
+                'Compact floating mode enabled (OS always-on-top pinning runs in the desktop app).'
+              )
+            : tr('بازگشت به نمای کامل پنجره.', 'Returned to full window mode.')
+        );
+      }
+    },
+    [miniModeActive, tr]
+  );
+
+  const handleToggleAlwaysOnTopPin = useCallback(async () => {
+    const nextPinned = !alwaysOnTop;
+    const bridge = getElectronBridge();
+    if (bridge?.isElectron && bridge.setAlwaysOnTop) {
+      const res = await bridge.setAlwaysOnTop(nextPinned).catch(() => null);
+      if (res && typeof res.alwaysOnTop === 'boolean') {
+        setAlwaysOnTop(res.alwaysOnTop);
+        return;
+      }
+    }
+    setAlwaysOnTop(nextPinned);
+  }, [alwaysOnTop]);
+
+  const handleReopenClosedTabEntryRef = useRef(handleReopenClosedTabEntry);
+  handleReopenClosedTabEntryRef.current = handleReopenClosedTabEntry;
+  const handleToggleMiniFloatingModeRef = useRef(handleToggleMiniFloatingMode);
+  handleToggleMiniFloatingModeRef.current = handleToggleMiniFloatingMode;
+
+  // Keyboard Shortcuts: F9, Alt+Shift+B/S/R/P, Ctrl+T, Ctrl+Shift+T, Ctrl+W, Ctrl+F, Ctrl+L, Ctrl+=/-/0, Ctrl+B, Ctrl+H
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'F9' && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -1385,6 +1866,11 @@ export default function App() {
         if (lower === 'b') {
           e.preventDefault();
           handleToggleBossModeRef.current();
+          return;
+        }
+        if (lower === 'p') {
+          e.preventDefault();
+          void handleToggleMiniFloatingModeRef.current();
           return;
         }
       }
@@ -1415,7 +1901,9 @@ export default function App() {
                     tabs: [...p.tabs, fresh],
                     activeTabId: fresh.id,
                   }));
-                  bridge.ensureTab?.(fresh.id, fileUrl).catch(() => {});
+                  if (!isBuiltInPdfTarget(fileUrl)) {
+                    bridge.ensureTab?.(fresh.id, fileUrl, activePartitionRef.current).catch(() => {});
+                  }
                   bridge.selectTab?.(fresh.id).catch(() => {});
                 }
               });
@@ -1424,7 +1912,10 @@ export default function App() {
         } else {
           filePickerInputRef.current?.click();
         }
-      } else if (key === 't') {
+      } else if (key === 't' && e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        handleReopenClosedTabEntryRef.current();
+      } else if (key === 't' && !e.shiftKey && !e.altKey) {
         e.preventDefault();
         handleNewTab();
       } else if (key === 'w') {
@@ -1488,7 +1979,7 @@ export default function App() {
   const handleReloadTab = useCallback((tabId: string) => {
     const bridge = getElectronBridge();
     const target = state.tabs.find((t) => t.id === tabId);
-    if (bridge?.isElectron && target && isWebHttpUrl(target.url)) {
+    if (bridge?.isElectron && target && usesNativeWebView(target)) {
       bridge.reloadTab?.(tabId).catch(() => {});
     }
     setReloadCounters((prev) => ({ ...prev, [tabId]: (prev[tabId] || 0) + 1 }));
@@ -1503,7 +1994,7 @@ export default function App() {
         return { ...t, title: resolved.displayTitle, sleeping: false };
       }),
     }));
-  }, [state.tabs]);
+  }, [state.tabs, usesNativeWebView]);
 
   const handleNavigate = (tabId: string, rawInput: string) => {
     const bridge = getElectronBridge();
@@ -1513,9 +2004,21 @@ export default function App() {
     });
     const isBlocked =
       resolved.status === 'blocked-protocol' || resolved.status === 'blocked-domain';
+    const isPdf = isBuiltInPdfTarget(resolved.url, localBlobFiles[resolved.url]?.mime);
+
+    setNativePdfFallbackTabs((prev) => {
+      if (!prev[tabId]) return prev;
+      const next = { ...prev };
+      delete next[tabId];
+      return next;
+    });
 
     if (bridge?.isElectron && !isBlocked) {
-      bridge.navigateTab?.(tabId, resolved.url).catch(() => {});
+      if (isPdf) {
+        bridge.closeTab?.(tabId).catch(() => {});
+      } else {
+        bridge.navigateTab?.(tabId, resolved.url, activePartition).catch(() => {});
+      }
     }
 
     setState((prev) => {
@@ -1582,7 +2085,9 @@ export default function App() {
             tabs: [...prev.tabs, fresh],
             activeTabId: fresh.id,
           }));
-          bridge?.ensureTab?.(fresh.id, fileUrl).catch(() => {});
+          if (!isBuiltInPdfTarget(fileUrl)) {
+            bridge?.ensureTab?.(fresh.id, fileUrl, activePartitionRef.current).catch(() => {});
+          }
           bridge?.selectTab?.(fresh.id).catch(() => {});
         }
         return;
@@ -1626,7 +2131,7 @@ export default function App() {
   const handleGoBack = async () => {
     if (!activeTab) return;
     const bridge = getElectronBridge();
-    if (bridge?.isElectron && isWebHttpUrl(activeTab.url) && activeTab.canGoBack) {
+    if (bridge?.isElectron && usesNativeWebView(activeTab) && activeTab.canGoBack) {
       const res = await bridge.goBack?.(activeTab.id).catch(() => ({ ok: false }));
       if (res?.ok) return;
     }
@@ -1638,8 +2143,18 @@ export default function App() {
       lang: language,
     });
     if (bridge?.isElectron) {
-      bridge.navigateTab?.(activeTab.id, targetUrl).catch(() => {});
+      if (isBuiltInPdfTarget(targetUrl, localBlobFiles[targetUrl]?.mime)) {
+        bridge.closeTab?.(activeTab.id).catch(() => {});
+      } else {
+        bridge.navigateTab?.(activeTab.id, targetUrl, activePartition).catch(() => {});
+      }
     }
+    setNativePdfFallbackTabs((prev) => {
+      if (!prev[activeTab.id]) return prev;
+      const next = { ...prev };
+      delete next[activeTab.id];
+      return next;
+    });
     setState((prev) => ({
       ...prev,
       tabs: prev.tabs.map((t) =>
@@ -1653,7 +2168,7 @@ export default function App() {
   const handleGoForward = async () => {
     if (!activeTab) return;
     const bridge = getElectronBridge();
-    if (bridge?.isElectron && isWebHttpUrl(activeTab.url) && activeTab.canGoForward) {
+    if (bridge?.isElectron && usesNativeWebView(activeTab) && activeTab.canGoForward) {
       const res = await bridge.goForward?.(activeTab.id).catch(() => ({ ok: false }));
       if (res?.ok) return;
     }
@@ -1665,8 +2180,18 @@ export default function App() {
       lang: language,
     });
     if (bridge?.isElectron) {
-      bridge.navigateTab?.(activeTab.id, targetUrl).catch(() => {});
+      if (isBuiltInPdfTarget(targetUrl, localBlobFiles[targetUrl]?.mime)) {
+        bridge.closeTab?.(activeTab.id).catch(() => {});
+      } else {
+        bridge.navigateTab?.(activeTab.id, targetUrl, activePartition).catch(() => {});
+      }
     }
+    setNativePdfFallbackTabs((prev) => {
+      if (!prev[activeTab.id]) return prev;
+      const next = { ...prev };
+      delete next[activeTab.id];
+      return next;
+    });
     setState((prev) => ({
       ...prev,
       tabs: prev.tabs.map((t) =>
@@ -2170,7 +2695,9 @@ export default function App() {
 
   const handleQuickClearCache = () => {
     setState((p) => ({ ...p, history: [], blockedHitCount: 0 }));
-    getElectronBridge()?.clearBrowsingData?.({ cache: true, cookies: false }).catch(() => {});
+    getElectronBridge()
+      ?.clearBrowsingData?.({ cache: true, cookies: false }, activePartition)
+      .catch(() => {});
     showQuickNotice(
       tr('تاریخچه و کش مرورگر با موفقیت پاک‌سازی شد.', 'Browser history and cache cleared.')
     );
@@ -2952,7 +3479,11 @@ export default function App() {
       case 'downloads':
       case 'bookmarks':
       case 'history':
+      case 'sessions':
         setActiveUtility((cur) => (cur === widgetId ? null : widgetId));
+        break;
+      case 'always-on-top':
+        void handleToggleMiniFloatingMode();
         break;
       case 'find':
         setFindBarOpen((v) => !v);
@@ -3113,7 +3644,10 @@ export default function App() {
       case 'downloads':
       case 'bookmarks':
       case 'history':
+      case 'sessions':
         return activeUtility === widgetId;
+      case 'always-on-top':
+        return miniModeActive;
       case 'find':
         return findBarOpen;
       case 'screen-record':
@@ -3275,6 +3809,21 @@ export default function App() {
             );
       case 'boss-mode':
         return tr('حالت امن اشتراک‌گذاری صفحه / کلید وحشت (F9)', 'Screen-share safe mode / Boss key (F9)');
+      case 'sessions':
+        return tr(
+          `تب‌های بسته‌شده (${(state.closedTabs || []).length}) و نشست‌های ذخیره‌شده`,
+          `Closed tabs (${(state.closedTabs || []).length}) & saved sessions`
+        );
+      case 'always-on-top':
+        return miniModeActive
+          ? tr(
+              'بازگشت از پنجره شناور کوچک به نمای کامل (Alt+Shift+P)',
+              'Exit Always-on-Top Mini Window (Alt+Shift+P)'
+            )
+          : tr(
+              'تبدیل به پنجره شناور کوچک همیشه‌رو (Alt+Shift+P)',
+              'Switch to Always-on-Top Mini Window (Alt+Shift+P)'
+            );
       default:
         return meta?.label || widgetId;
     }
@@ -3292,6 +3841,11 @@ export default function App() {
   // Tabs rendered in the primary stack (keep non-sleeping tabs mounted so switching tabs NEVER reloads!)
   const primaryStackTabs = state.tabs.filter(
     (t) => t.id === activeTab.id || (!t.sleeping && t.id !== splitTab?.id && !isElectron)
+  );
+  const nativeWebViewActive = Boolean(
+    isElectron &&
+      ((usesNativeWebView(activeTab) && !activeTab?.sleeping) ||
+        (splitTab && usesNativeWebView(splitTab) && !splitTab.sleeping))
   );
 
   return (
@@ -3312,7 +3866,11 @@ export default function App() {
           handleOpenLocalFiles(e.dataTransfer.files, activeTab?.id);
         }
       }}
-      className="flex h-[100dvh] w-screen overflow-hidden bg-[#F5F6F8] dark:bg-[#111318] text-slate-900 dark:text-slate-100"
+      className={
+        miniModeActive && !isElectron
+          ? 'fixed inset-0 m-auto flex h-[min(460px,92dvh)] w-[min(520px,95vw)] overflow-hidden rounded-2xl border-2 border-indigo-500/50 bg-[#F5F6F8] dark:bg-[#111318] text-slate-900 dark:text-slate-100 shadow-2xl'
+          : 'flex h-[100dvh] w-screen overflow-hidden bg-[#F5F6F8] dark:bg-[#111318] text-slate-900 dark:text-slate-100'
+      }
     >
       <input
         ref={filePickerInputRef}
@@ -3328,14 +3886,20 @@ export default function App() {
       />
       <WelcomeSplash visible={showWelcome} onFinish={() => setShowWelcome(false)} />
 
-      {/* Left Collapsible Vertical Sidebar (Slide-over Drawer on Mobile) */}
+      {/* Left Collapsible Vertical Sidebar (Hidden in Compact Mini Floating Mode) */}
+      {!miniModeActive && (
       <Sidebar
         tabs={state.tabs}
+        tabGroups={state.tabGroups || []}
+        workspaces={workspaces}
+        activeWorkspaceId={activeWorkspaceId}
         activeTabId={state.activeTabId}
         splitTabId={state.splitTabId}
         collapsed={state.sidebarCollapsed}
         mobileOpen={mobileSidebarOpen}
         bossModeActive={bossModeActive}
+        nativeWebViewActive={nativeWebViewActive}
+        onOverlayOpenChange={setSidebarOverlayOpen}
         sidebarWidgets={state.toolbarLayout.sidebar}
         activeDownloadsCount={downloads.filter((d) => d.state === 'progressing').length}
         isWidgetActive={isWidgetActive}
@@ -3400,14 +3964,28 @@ export default function App() {
           const orig = state.tabs.find((t) => t.id === id);
           if (!orig) return;
           const copy = createNewTab(orig.url, orig.title, false);
+          if (orig.groupId) copy.groupId = orig.groupId;
           setState((p) => ({
             ...p,
             tabs: [...p.tabs, copy],
             activeTabId: copy.id,
           }));
         }}
+        onOpenInFloatingMiniWindow={(id) => {
+          void handleToggleMiniFloatingMode(id);
+        }}
         onOpenSettings={() => handleOpenSettingsTab('toolbar')}
+        onSelectWorkspace={handleSelectWorkspace}
+        onCreateWorkspace={handleCreateWorkspace}
+        onDeleteWorkspace={handleDeleteWorkspace}
+        onCreateTabGroup={handleCreateTabGroup}
+        onAssignTabToGroup={handleAssignTabToGroup}
+        onToggleGroupCollapsed={handleToggleGroupCollapsed}
+        onUpdateTabGroup={handleUpdateTabGroup}
+        onUngroupTabGroup={handleUngroupTabGroup}
+        onCloseTabGroup={handleCloseTabGroup}
       />
+      )}
 
       {/* Collapsible Sidebar Utility Drawer */}
       <UtilityDrawer
@@ -3489,6 +4067,19 @@ export default function App() {
         }}
         nationalInternetMode={Boolean(state.privacy.nationalInternetMode)}
         onOpenNationalSettings={() => handleOpenSettingsTab('national')}
+        previousSession={state.previousSession || null}
+        closedTabs={state.closedTabs || []}
+        savedSessions={state.savedSessions || []}
+        openTabsCount={state.tabs.length}
+        isGuestWorkspace={Boolean(activeWorkspace?.isGuest || activeWorkspaceId === 'ws-guest')}
+        onRestorePreviousSession={handleRestorePreviousSession}
+        onDismissPreviousSession={handleDismissPreviousSession}
+        onReopenLastClosedTab={() => handleReopenClosedTabEntry()}
+        onReopenClosedTabEntry={handleReopenClosedTabEntry}
+        onClearClosedTabs={handleClearClosedTabs}
+        onSaveSessionSnapshot={handleSaveSessionSnapshot}
+        onRestoreSavedSession={handleRestoreSavedSession}
+        onDeleteSavedSession={handleDeleteSavedSession}
         onNavigate={(url) => handleNavigate(activeTab.id, url)}
         onClose={() => setActiveUtility(null)}
       />
@@ -3840,8 +4431,41 @@ export default function App() {
             />
           </div>
 
-          {/* Customizable Minimal Top Action Controls (User-Configurable via Settings Drag & Drop) */}
+          {/* Customizable Minimal Top Action Controls (Or Compact Mini Floating Controls) */}
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            {miniModeActive ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleToggleAlwaysOnTopPin()}
+                  aria-pressed={alwaysOnTop}
+                  aria-label={alwaysOnTop ? tr('لغو حالت همیشه‌رو', 'Unpin from top') : tr('تثبیت همیشه‌رو روی پنجره‌ها', 'Pin always on top')}
+                  title={
+                    alwaysOnTop
+                      ? tr('سنجاق همیشه‌رو فعال است (کلیک برای لغو)', 'Always-on-Top active (click to unpin)')
+                      : tr('تثبیت روی همه پنجره‌ها', 'Pin always on top')
+                  }
+                  className={`flex h-8 w-8 items-center justify-center rounded-lg transition-all duration-200 ${
+                    alwaysOnTop
+                      ? 'bg-indigo-600 text-white shadow-xs'
+                      : 'bg-white dark:bg-[#181B22] border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100'
+                  }`}
+                >
+                  {alwaysOnTop ? <Pin className="h-3.5 w-3.5" /> : <PinOff className="h-3.5 w-3.5" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleToggleMiniFloatingMode()}
+                  aria-label={tr('بازگشت به نمای کامل پنجره', 'Exit mini floating mode')}
+                  title={tr('خروج از پنجره شناور کوچک (Alt+Shift+P)', 'Exit floating mini window (Alt+Shift+P)')}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg bg-slate-900 dark:bg-white px-2.5 text-[11px] font-semibold text-white dark:text-slate-900 hover:opacity-90 transition-opacity"
+                >
+                  <Maximize2 className="h-3.5 w-3.5" />
+                  <span>{tr('بازگشت', 'Expand')}</span>
+                </button>
+              </>
+            ) : (
+            <>
             <button
               type="button"
               onClick={() =>
@@ -4233,6 +4857,8 @@ export default function App() {
                 </button>
               );
             })}
+            </>
+            )}
           </div>
         </header>
 
@@ -4460,6 +5086,8 @@ export default function App() {
                     sitePermissions={state.sitePermissions}
                     findQuery={isCurrent ? findQuery : ''}
                     reloadNonce={reloadCounters[tab.id] || 0}
+                    workspacePartition={activePartition}
+                    forceNativePdfView={Boolean(nativePdfFallbackTabs[tab.id])}
                     onSelectWallpaper={(id) => setState((p) => ({ ...p, wallpaperId: id }))}
                     onSetCustomWallpaper={(url) =>
                       setState((p) => ({ ...p, customWallpaperUrl: url }))
@@ -4493,6 +5121,20 @@ export default function App() {
                     tabTools={getTabTools(tab.id)}
                     localFileMeta={localBlobFiles[tab.url]}
                     onOpenLocalFiles={handleOpenLocalFiles}
+                    onForceNativeView={(targetId) =>
+                      setNativePdfFallbackTabs((prev) => ({ ...prev, [targetId]: true }))
+                    }
+                    onTitleDetected={(targetId, detectedTitle) => {
+                      if (!detectedTitle.trim()) return;
+                      setState((p) => ({
+                        ...p,
+                        tabs: p.tabs.map((t) =>
+                          t.id === targetId && t.title !== detectedTitle
+                            ? { ...t, title: detectedTitle }
+                            : t
+                        ),
+                      }));
+                    }}
                     onZapperExited={(exitedTabId) => {
                       setTabToolsById((prev) => {
                         const cur = prev[exitedTabId];
@@ -4500,6 +5142,10 @@ export default function App() {
                         return { ...prev, [exitedTabId]: { ...cur, zapperActive: false } };
                       });
                     }}
+                    previousSession={state.previousSession || null}
+                    onRestorePreviousSession={handleRestorePreviousSession}
+                    onDismissPreviousSession={handleDismissPreviousSession}
+                    onOpenSessionsDrawer={() => setActiveUtility('sessions')}
                   />
                 </div>
               );
@@ -4545,6 +5191,8 @@ export default function App() {
                   sitePermissions={state.sitePermissions}
                   findQuery=""
                   reloadNonce={reloadCounters[splitTab.id] || 0}
+                  workspacePartition={activePartition}
+                  forceNativePdfView={Boolean(nativePdfFallbackTabs[splitTab.id])}
                   onSelectWallpaper={(id) => setState((p) => ({ ...p, wallpaperId: id }))}
                   onSetCustomWallpaper={(url) =>
                     setState((p) => ({ ...p, customWallpaperUrl: url }))
@@ -4578,6 +5226,20 @@ export default function App() {
                   tabTools={getTabTools(splitTab.id)}
                   localFileMeta={localBlobFiles[splitTab.url]}
                   onOpenLocalFiles={handleOpenLocalFiles}
+                  onForceNativeView={(targetId) =>
+                    setNativePdfFallbackTabs((prev) => ({ ...prev, [targetId]: true }))
+                  }
+                  onTitleDetected={(targetId, detectedTitle) => {
+                    if (!detectedTitle.trim()) return;
+                    setState((p) => ({
+                      ...p,
+                      tabs: p.tabs.map((t) =>
+                        t.id === targetId && t.title !== detectedTitle
+                          ? { ...t, title: detectedTitle }
+                          : t
+                      ),
+                    }));
+                  }}
                   onZapperExited={(exitedTabId) => {
                     setTabToolsById((prev) => {
                       const cur = prev[exitedTabId];
@@ -4585,6 +5247,10 @@ export default function App() {
                       return { ...prev, [exitedTabId]: { ...cur, zapperActive: false } };
                     });
                   }}
+                  previousSession={state.previousSession || null}
+                  onRestorePreviousSession={handleRestorePreviousSession}
+                  onDismissPreviousSession={handleDismissPreviousSession}
+                  onOpenSessionsDrawer={() => setActiveUtility('sessions')}
                 />
               </div>
             </div>
@@ -4897,9 +5563,12 @@ export default function App() {
         onSavePassword={handleSavePassword}
         onDeletePassword={handleDeletePassword}
         onRemoveNeverSaveOrigin={handleRemoveNeverSaveOrigin}
-        onClearDataNow={() =>
-          setState((p) => ({ ...p, history: [], blockedHitCount: 0 }))
-        }
+        onClearDataNow={() => {
+          getElectronBridge()
+            ?.clearBrowsingData?.({ cache: true, cookies: true }, activePartition)
+            .catch(() => {});
+          setState((p) => ({ ...p, history: [], blockedHitCount: 0 }));
+        }}
         performance={state.performance}
         bossMode={state.bossMode}
         sleepingTabsCount={state.tabs.filter((t) => t.sleeping).length}
@@ -4916,6 +5585,10 @@ export default function App() {
           setState((p) => ({ ...p, bossMode: sanitizeBossModeSettings(nextBoss) }))
         }
         onReclaimMemoryNow={handleReclaimMemoryNow}
+        startupMode={state.startupMode || 'clean-with-restore'}
+        onUpdateStartupMode={(mode: StartupSessionMode) =>
+          setState((p) => ({ ...p, startupMode: sanitizeStartupMode(mode) }))
+        }
       />
 
       {/* Sepanj Web Store (32 Educational, 3D Game, Casual & Utility Apps + Dev Guide) */}

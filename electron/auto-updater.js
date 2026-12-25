@@ -203,7 +203,7 @@ function createAutoUpdaterController({
 }) {
   const isPortable = isPortableBuild(process.env);
   const currentVersion =
-    typeof app.getVersion === 'function' ? app.getVersion() : '1.2.2';
+    typeof app.getVersion === 'function' ? app.getVersion() : '1.3.0';
   const isPackaged = Boolean(app.isPackaged);
 
   let autoUpdater = null;

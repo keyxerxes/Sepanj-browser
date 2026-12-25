@@ -16,12 +16,12 @@ contextBridge.exposeInMainWorld('sepanjAPI', {
   translateText: (text, targetLang, sourceLang) =>
     ipcRenderer.invoke('translate:text', { text, targetLang, sourceLang }),
 
-  // Real Chromium WebContentsView Tabs & Navigation
-  ensureTab: (tabId, url) => ipcRenderer.invoke('tabs:ensure', { tabId, url }),
-  createTab: (url) => ipcRenderer.invoke('tabs:create', url),
+  // Real Chromium WebContentsView Tabs & Navigation (workspace-partition aware)
+  ensureTab: (tabId, url, partition) => ipcRenderer.invoke('tabs:ensure', { tabId, url, partition }),
+  createTab: (url, partition) => ipcRenderer.invoke('tabs:create', { url, partition }),
   closeTab: (tabId) => ipcRenderer.invoke('tabs:close', tabId),
   selectTab: (tabId) => ipcRenderer.invoke('tabs:select', tabId),
-  navigateTab: (tabId, url) => ipcRenderer.invoke('tabs:navigate', { tabId, url }),
+  navigateTab: (tabId, url, partition) => ipcRenderer.invoke('tabs:navigate', { tabId, url, partition }),
   reloadTab: (tabId) => ipcRenderer.invoke('tabs:reload', tabId),
   goBack: (tabId) => ipcRenderer.invoke('tabs:back', tabId),
   goForward: (tabId) => ipcRenderer.invoke('tabs:forward', tabId),
@@ -30,6 +30,10 @@ contextBridge.exposeInMainWorld('sepanjAPI', {
   wakeTab: (tabId) => ipcRenderer.invoke('tabs:wake', tabId),
   captureTabPreview: (tabId) => ipcRenderer.invoke('tabs:capture-preview', tabId),
   openLocalFileDialog: () => ipcRenderer.invoke('dialog:open-local-file'),
+  readPdfFile: (fileUrl) => ipcRenderer.invoke('pdf:read-file', fileUrl),
+  fetchPdfUrl: (url, partition) => ipcRenderer.invoke('pdf:fetch-url', { url, partition }),
+  savePdfFile: (fileUrl, bytes) => ipcRenderer.invoke('pdf:save-file', { fileUrl, bytes }),
+  savePdfAs: (suggestedName, bytes) => ipcRenderer.invoke('pdf:save-as', { suggestedName, bytes }),
   getPathForFile: (file) => {
     try {
       if (webUtils && typeof webUtils.getPathForFile === 'function') {
@@ -68,7 +72,10 @@ contextBridge.exposeInMainWorld('sepanjAPI', {
   },
   updateSpoofProfile: (profile) => ipcRenderer.invoke('spoof:update', profile),
   setForceDark: (enabled) => ipcRenderer.invoke('view:force-dark', enabled),
-  clearBrowsingData: (options) => ipcRenderer.invoke('privacy:clear-data', options),
+  clearBrowsingData: (options, partition) =>
+    ipcRenderer.invoke('privacy:clear-data', { ...(options || {}), partition }),
+  clearWorkspacePartition: (partition) =>
+    ipcRenderer.invoke('workspace:clear-partition', partition),
 
   // Live Smart Media & Chrome-Style Site Permissions
   updateMediaConfig: (config) => ipcRenderer.invoke('media:update', config),
@@ -185,4 +192,24 @@ contextBridge.exposeInMainWorld('sepanjAPI', {
 
   // Offline Browser Language (Persian / English)
   setLanguage: (lang) => ipcRenderer.invoke('browser:set-language', lang),
+
+  // Always-on-Top Mini Floating Window & Global Tab Trash Shortcut
+  setMiniFloatingMode: (opts) => ipcRenderer.invoke('window:set-mini-mode', opts),
+  setAlwaysOnTop: (enabled) => ipcRenderer.invoke('window:set-always-on-top', Boolean(enabled)),
+  getMiniWindowState: () => ipcRenderer.invoke('window:get-mini-state'),
+  onMiniWindowStateChanged: (cb) => {
+    const handler = (_e, payload) => cb(payload);
+    ipcRenderer.on('window:mini-state-changed', handler);
+    return () => ipcRenderer.removeListener('window:mini-state-changed', handler);
+  },
+  onReopenClosedShortcut: (cb) => {
+    const handler = () => cb();
+    ipcRenderer.on('tabs:reopen-closed-shortcut', handler);
+    return () => ipcRenderer.removeListener('tabs:reopen-closed-shortcut', handler);
+  },
+  onToggleMiniShortcut: (cb) => {
+    const handler = () => cb();
+    ipcRenderer.on('window:toggle-mini-shortcut', handler);
+    return () => ipcRenderer.removeListener('window:toggle-mini-shortcut', handler);
+  },
 });

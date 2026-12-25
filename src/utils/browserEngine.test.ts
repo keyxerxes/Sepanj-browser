@@ -16,8 +16,38 @@ import {
   isElectronViewUrl,
   detectMediaKindFromUrl,
   extractDisplayTitleFromUrl,
+  isBuiltInPdfTarget,
   DEFAULT_EXTENSIONS,
+  createNewTab,
+  DEFAULT_BOOKMARKS,
+  SPOOF_PRESETS,
 } from './browserEngine';
+import { PDFDocument, degrees } from 'pdf-lib';
+import {
+  DEFAULT_WORKSPACE_ID,
+  GUEST_WORKSPACE_ID,
+  createDefaultWorkspaces,
+  getElectronPartitionForWorkspace,
+  hydrateWorkspaceFields,
+  switchWorkspaceState,
+  createWorkspaceInState,
+  deleteWorkspaceInState,
+  createTabGroupInState,
+  assignTabToGroupInState,
+  toggleTabGroupCollapsedInState,
+  updateTabGroupInState,
+  ungroupTabGroupInState,
+  closeTabGroupInState,
+} from './workspaceEngine';
+import {
+  createAnnotationHistoryState,
+  createEmptyPdfAnnotations,
+  pushAnnotationHistory,
+  undoAnnotationHistory,
+  redoAnnotationHistory,
+  exportAnnotatedPdfBytes,
+  getPdfDraftStorageKey,
+} from './pdfAnnotator';
 import {
   DEFAULT_TOOLBAR_LAYOUT,
   TOOLBAR_WIDGET_CATALOG,
@@ -67,6 +97,7 @@ import {
   sumReplayDurationMs,
 } from './classReplayBuffer';
 import {
+  DEFAULT_BOSS_MODE_SETTINGS,
   DEFAULT_PERFORMANCE_SETTINGS,
   applyPerformancePreset,
   isWidgetVisibleInBossMode,
@@ -74,6 +105,20 @@ import {
   sanitizePerformanceSettings,
   shouldAutoSleepTab,
 } from './performanceControl';
+import {
+  MAX_CLOSED_TABS,
+  prepareStartupSessionState,
+  pushClosedTab,
+  pushClosedTabsBatch,
+  reopenClosedTabInState,
+  restorePreviousSessionInState,
+  dismissPreviousSessionInState,
+  createSavedSessionInState,
+  restoreSavedSessionInState,
+  deleteSavedSessionInState,
+  computeMiniWindowBounds,
+} from './sessionEngine';
+import type { BrowserPersistedState } from '../types/browser';
 import {
   getLocalizedCameraPolicyMeta,
   getLocalizedHelpCategories,
@@ -1247,4 +1292,449 @@ test('enforces National Internet Mode (default OFF, zero foreign search/CDN/API 
   assert.ok(manualRes.errorMessage.includes('نت ملی'));
 });
 
+test('isolates workspaces, snapshots, guest ephemerality, Electron session partitions, and collapsible tab groups', () => {
+  const defaultWorkspaces = createDefaultWorkspaces('fa');
+  assert.equal(defaultWorkspaces.length, 4);
+  assert.equal(getElectronPartitionForWorkspace(defaultWorkspaces[0]), undefined);
+  assert.equal(
+    getElectronPartitionForWorkspace(defaultWorkspaces.find((w) => w.id === 'ws-study')),
+    'persist:sepanj-ws-study'
+  );
+  assert.equal(
+    getElectronPartitionForWorkspace(defaultWorkspaces.find((w) => w.id === GUEST_WORKSPACE_ID)),
+    'sepanj-ws-guest'
+  );
+
+  const personalTab = createNewTab('https://personal.example', 'Personal Site', false);
+  let state = hydrateWorkspaceFields(
+    {
+      language: 'fa',
+      theme: 'light',
+      forceDark: false,
+      wallpaperId: 'persian-dawn',
+      customWallpaperUrl: '',
+      sidebarCollapsed: false,
+      tabs: [personalTab],
+      activeTabId: personalTab.id,
+      splitTabId: null,
+      bookmarks: [...DEFAULT_BOOKMARKS],
+      history: [{ id: 'h1', title: 'P', url: 'https://personal.example', visitedAt: 100 }],
+      scratchpad: '',
+      privacy: {
+        httpsOnly: false,
+        adAndTrackerBlocking: false,
+        webrtcIpProtection: false,
+        safeSearch: false,
+        clearDataOnExit: false,
+        customBlockedDomains: [],
+      },
+      performance: {
+        preset: 'balanced',
+        autoSleepEnabled: true,
+        autoSleepMinutes: 15,
+        reduceAnimations: false,
+        hardwareAcceleration: true,
+        replayDurationSeconds: 60,
+        replayFps: 10,
+        replayMaxWidth: 1280,
+      },
+      bossMode: { muteActiveAudio: true, switchToSafeTab: true },
+      spoofProfile: {
+        id: 'native',
+        label: 'Native',
+        userAgent: '',
+        platform: '',
+        chPlatform: '',
+        platformVersion: '',
+        brands: [],
+      },
+      cameraPolicy: 'allow',
+      micPolicy: 'allow',
+      micIntensity: 'medium',
+      sitePermissions: {},
+      extensions: [],
+      toolbarLayout: { topBar: ['camera'], sidebar: ['bookmarks'] },
+      savedPasswords: [],
+      neverSavePasswordOrigins: [],
+      blockedHitCount: 0,
+    },
+    'fa'
+  );
+
+  // Switch to University workspace -> personal tabs are snapshotted & isolated
+  state = switchWorkspaceState(state, 'ws-study', 'fa');
+  assert.equal(state.activeWorkspaceId, 'ws-study');
+  assert.equal(state.tabs.length, 1);
+  assert.equal(state.tabs[0].url, 'sepanj://newtab');
+  assert.equal(state.history.length, 0);
+
+  // Create a custom tab group inside University workspace
+  const groupRes = createTabGroupInState(
+    state,
+    { title: 'امتحانات', color: 'emerald', tabId: state.tabs[0].id },
+    'fa'
+  );
+  state = groupRes.nextState;
+  const groupId = groupRes.group.id;
+  assert.equal(state.tabGroups?.length, 1);
+  assert.equal(state.tabs[0].groupId, groupId);
+
+  // Toggle collapse & rename/recolor group
+  state = toggleTabGroupCollapsedInState(state, groupId);
+  assert.equal(state.tabGroups?.[0].collapsed, true);
+  state = updateTabGroupInState(state, groupId, { title: 'جزوه‌ها', color: 'sky' });
+  assert.equal(state.tabGroups?.[0].title, 'جزوه‌ها');
+  assert.equal(state.tabGroups?.[0].color, 'sky');
+
+  // Switch to Guest workspace -> leaving Guest erases its snapshot completely
+  state = switchWorkspaceState(state, GUEST_WORKSPACE_ID, 'fa');
+  assert.equal(state.activeWorkspaceId, GUEST_WORKSPACE_ID);
+  assert.equal(state.bookmarks.length, 0);
+  const guestTempTab = createNewTab('https://secret-guest.example', 'Guest Only', false);
+  state = { ...state, tabs: [...state.tabs, guestTempTab], activeTabId: guestTempTab.id };
+
+  state = switchWorkspaceState(state, DEFAULT_WORKSPACE_ID, 'fa');
+  assert.equal(state.activeWorkspaceId, DEFAULT_WORKSPACE_ID);
+  assert.equal(state.tabs[0].url, 'https://personal.example');
+  assert.equal(state.workspaceSnapshots?.[GUEST_WORKSPACE_ID], undefined);
+
+  // Custom workspace creation & deletion returns closed tab IDs cleanly
+  const created = createWorkspaceInState(
+    state,
+    { name: 'تحقیق', color: 'violet', icon: 'sparkles' },
+    'fa',
+    true
+  );
+  state = created.nextState;
+  assert.equal(state.activeWorkspaceId, created.created.id);
+  const deleted = deleteWorkspaceInState(state, created.created.id, 'fa');
+  assert.equal(deleted.nextState.activeWorkspaceId, DEFAULT_WORKSPACE_ID);
+  assert.equal(deleted.closedTabIds.length, 1);
+
+  // Switch back to University, test ungroup & closeTabGroup
+  state = switchWorkspaceState(deleted.nextState, 'ws-study', 'fa');
+  assert.equal(state.tabGroups?.length, 1);
+  const extraStudyTab = createNewTab('https://lms.example', 'LMS', false);
+  state = { ...state, tabs: [...state.tabs, extraStudyTab] };
+  state = assignTabToGroupInState(state, extraStudyTab.id, groupId);
+  assert.equal(state.tabs.find((t) => t.id === extraStudyTab.id)?.groupId, groupId);
+  const closedGroup = closeTabGroupInState(state, groupId, 'fa');
+  assert.equal(closedGroup.closedTabIds.length, 2);
+  assert.equal(closedGroup.nextState.tabGroups?.length, 0);
+
+  // Test ungroup preserves tab
+  const g2 = createTabGroupInState(closedGroup.nextState, { title: 'Keep', color: 'amber', tabId: closedGroup.nextState.tabs[0].id }, 'fa');
+  const ungrouped = ungroupTabGroupInState(g2.nextState, g2.group.id);
+  assert.equal(ungrouped.tabGroups?.length, 0);
+  assert.equal(ungrouped.tabs[0].groupId, undefined);
+});
+
+test('detects built-in PDF targets without breaking isElectronViewUrl compatibility', () => {
+  assert.equal(isBuiltInPdfTarget('file:///C:/Users/user/Desktop/work.pdf'), true);
+  assert.equal(isBuiltInPdfTarget('https://arxiv.org/pdf/2501.00001.pdf?download=1'), true);
+  assert.equal(isBuiltInPdfTarget('data:application/pdf;base64,JVBERi0x'), true);
+  assert.equal(isBuiltInPdfTarget('blob:http://localhost:3000/abc', 'application/pdf'), true);
+  assert.equal(isBuiltInPdfTarget('https://example.com/article.html'), false);
+  assert.equal(isElectronViewUrl('file:///C:/Users/user/Desktop/work.pdf'), true);
+});
+
+test('supports PDF annotation undo/redo history and exports valid annotated PDF bytes with pdf-lib', async () => {
+  // History stack: push -> undo -> redo
+  let hist = createAnnotationHistoryState(createEmptyPdfAnnotations());
+  const withHighlight = {
+    ...hist.present,
+    highlights: [
+      {
+        id: 'hl-1',
+        page: 1,
+        rects: [{ x: 0.1, y: 0.2, w: 0.4, h: 0.05 }],
+        color: '#FACC15',
+        createdAt: 1,
+      },
+    ],
+  };
+  hist = pushAnnotationHistory(hist, withHighlight);
+  assert.equal(hist.present.highlights.length, 1);
+  hist = undoAnnotationHistory(hist);
+  assert.equal(hist.present.highlights.length, 0);
+  hist = redoAnnotationHistory(hist);
+  assert.equal(hist.present.highlights.length, 1);
+
+  assert.ok(getPdfDraftStorageKey('file:///C:/work.pdf', 'work.pdf').startsWith('sepanj_pdf_ann_v1_'));
+
+  // Create minimal 1-page PDF & bake highlights, ink stroke, ASCII text box, Persian RTL PNG text, sticky note & 90° rotation
+  const srcDoc = await PDFDocument.create();
+  srcDoc.addPage([600, 800]);
+  const srcBytes = await srcDoc.save();
+
+  // Minimal 1x1 transparent PNG bytes for Node test environment (replaces HTML canvas PNG)
+  const tinyPng = Uint8Array.from(
+    Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+      'base64'
+    )
+  );
+
+  const annotated = {
+    highlights: [
+      {
+        id: 'h1',
+        page: 1,
+        rects: [{ x: 0.1, y: 0.15, w: 0.35, h: 0.04 }],
+        color: '#4ADE80',
+        createdAt: 10,
+      },
+    ],
+    strokes: [
+      {
+        id: 's1',
+        page: 1,
+        points: [
+          { x: 0.1, y: 0.5 },
+          { x: 0.3, y: 0.55 },
+          { x: 0.45, y: 0.52 },
+        ],
+        color: '#2563EB',
+        widthRatio: 0.005,
+        opacity: 0.9,
+        createdAt: 11,
+      },
+    ],
+    textNotes: [
+      {
+        id: 't1',
+        page: 1,
+        x: 0.2,
+        y: 0.3,
+        text: 'Exam Note',
+        color: '#0F172A',
+        fontSize: 14,
+        dir: 'ltr' as const,
+        createdAt: 12,
+      },
+      {
+        id: 't2',
+        page: 1,
+        x: 0.55,
+        y: 0.35,
+        text: 'نکته مهم امتحان',
+        color: '#DC2626',
+        fontSize: 14,
+        dir: 'rtl' as const,
+        createdAt: 13,
+      },
+    ],
+    stickyNotes: [
+      {
+        id: 'st1',
+        page: 1,
+        x: 0.7,
+        y: 0.2,
+        text: 'مرور شود',
+        color: '#F59E0B',
+        collapsed: false,
+        createdAt: 14,
+      },
+    ],
+    rotations: { 1: 90 },
+  };
+
+  const outBytes = await exportAnnotatedPdfBytes(srcBytes, annotated, {
+    renderTextPng: () => ({ pngBytes: tinyPng, widthPt: 100, heightPt: 24 }),
+  });
+  assert.ok(outBytes.byteLength > srcBytes.byteLength);
+
+  const reloaded = await PDFDocument.load(outBytes);
+  assert.equal(reloaded.getPageCount(), 1);
+  assert.equal(reloaded.getPage(0).getRotation().angle, degrees(90).angle);
+});
+
+function buildTestBrowserState(): BrowserPersistedState {
+  const t1 = createNewTab('https://lms.example.edu/math', 'کلاس ریاضی', false);
+  const t2 = createNewTab('https://docs.example.org/notes', 'جزوه درسی', false);
+  const blank = createNewTab('sepanj://newtab', 'تب جدید', false);
+  const workspaces = createDefaultWorkspaces('fa');
+  const groupId = 'grp-study-1';
+  t2.groupId = groupId;
+  return {
+    language: 'fa',
+    theme: 'light',
+    forceDark: false,
+    wallpaperId: 'persian-dawn',
+    customWallpaperUrl: '',
+    sidebarCollapsed: false,
+    tabs: [t1, t2, blank],
+    tabGroups: [
+      { id: groupId, title: 'درس', color: 'indigo', collapsed: false, workspaceId: DEFAULT_WORKSPACE_ID },
+    ],
+    workspaces,
+    activeWorkspaceId: DEFAULT_WORKSPACE_ID,
+    activeTabId: t2.id,
+    splitTabId: t1.id,
+    bookmarks: [],
+    history: [],
+    scratchpad: '',
+    privacy: {
+      httpsOnly: false,
+      adAndTrackerBlocking: false,
+      webrtcIpProtection: false,
+      safeSearch: false,
+      clearDataOnExit: false,
+      customBlockedDomains: [],
+    },
+    performance: { ...DEFAULT_PERFORMANCE_SETTINGS },
+    bossMode: { ...DEFAULT_BOSS_MODE_SETTINGS },
+    spoofProfile: SPOOF_PRESETS[0],
+    cameraPolicy: 'allow',
+    micPolicy: 'allow',
+    micIntensity: 'medium',
+    sitePermissions: {},
+    extensions: [],
+    toolbarLayout: {
+      topBar: [...DEFAULT_TOOLBAR_LAYOUT.topBar],
+      sidebar: [...DEFAULT_TOOLBAR_LAYOUT.sidebar],
+    },
+    savedPasswords: [],
+    neverSavePasswordOrigins: [],
+    blockedHitCount: 0,
+    startupMode: 'clean-with-restore',
+    previousSession: null,
+    closedTabs: [],
+    savedSessions: [],
+  };
+}
+
+test('starts clean by default with one-click Restore Previous Session and honors restore-auto & guest isolation', () => {
+  const raw = buildTestBrowserState();
+
+  // Default clean-with-restore archives meaningful non-blank tabs and resets active window to 1 clean New Tab
+  const launched = prepareStartupSessionState(raw, 'fa');
+  assert.equal(launched.tabs.length, 1);
+  assert.equal(launched.tabs[0].url, 'sepanj://newtab');
+  assert.equal(launched.splitTabId, null);
+  assert.ok(launched.previousSession);
+  assert.equal(launched.previousSession?.tabs.length, 2);
+  assert.equal(launched.previousSession?.tabGroups.length, 1);
+  assert.ok(launched.previousSession?.splitTabId);
+
+  // Restarting again without opening meaningful tabs preserves the un-dismissed previousSession
+  const relaunchedBlank = prepareStartupSessionState(launched, 'fa');
+  assert.equal(relaunchedBlank.tabs.length, 1);
+  assert.equal(relaunchedBlank.previousSession?.tabs.length, 2);
+
+  // Clicking Restore replaces the single blank New Tab with all archived tabs, groups & split pane
+  const restored = restorePreviousSessionInState(relaunchedBlank, 'fa');
+  assert.equal(restored.nextState.tabs.length, 2);
+  assert.equal(restored.nextState.previousSession, null);
+  assert.equal(restored.nextState.tabGroups?.length, 1);
+  assert.ok(restored.nextState.splitTabId);
+  assert.notEqual(restored.nextState.splitTabId, restored.nextState.activeTabId);
+
+  // Dismissing clears previousSession cleanly
+  const dismissed = dismissPreviousSessionInState(launched);
+  assert.equal(dismissed.previousSession, null);
+
+  // Guest workspace never leaks into previousSession and falls back to Personal workspace on restart
+  const guestState = switchWorkspaceState(raw, GUEST_WORKSPACE_ID, 'fa');
+  const guestTab = createNewTab('https://private-guest.example', 'Guest Tab', false);
+  const guestLaunched = prepareStartupSessionState(
+    { ...guestState, tabs: [guestTab], activeTabId: guestTab.id },
+    'fa'
+  );
+  assert.equal(guestLaunched.activeWorkspaceId, DEFAULT_WORKSPACE_ID);
+  assert.equal(guestLaunched.tabs.length, 1);
+  assert.equal(guestLaunched.tabs[0].url, 'sepanj://newtab');
+
+  // When startupMode is restore-auto, open tabs stay open immediately
+  const autoState = prepareStartupSessionState({ ...raw, startupMode: 'restore-auto' }, 'fa');
+  assert.equal(autoState.tabs.length, 3);
+});
+
+test('tracks Tab Trash in LIFO order, recreates missing groups, isolates Guest, and manages Named Sessions', () => {
+  let state = buildTestBrowserState();
+
+  // Closing blank newtab is skipped; closing meaningful grouped tab records groupSnapshot
+  const blankTab = state.tabs[2];
+  let trash = pushClosedTab(state.closedTabs, blankTab, DEFAULT_WORKSPACE_ID, state.tabGroups);
+  assert.equal(trash.length, 0);
+
+  const groupedTab = state.tabs[1];
+  trash = pushClosedTab(trash, groupedTab, DEFAULT_WORKSPACE_ID, state.tabGroups, 1000);
+  const firstTab = state.tabs[0];
+  trash = pushClosedTab(trash, firstTab, DEFAULT_WORKSPACE_ID, state.tabGroups, 2000);
+  assert.equal(trash.length, 2);
+  assert.equal(trash[0].tab.url, firstTab.url);
+
+  // Guest tabs are never pushed into Tab Trash
+  const guestIgnored = pushClosedTab(trash, firstTab, GUEST_WORKSPACE_ID, state.tabGroups, 3000);
+  assert.equal(guestIgnored.length, 2);
+
+  // Batch close + LIFO reopen recreates missing group cleanly
+  const batchTrash = pushClosedTabsBatch([], [firstTab, groupedTab], DEFAULT_WORKSPACE_ID, state.tabGroups, 5000);
+  assert.equal(batchTrash.length, 2);
+
+  // Cap at MAX_CLOSED_TABS (25)
+  let capped = trash;
+  for (let i = 0; i < MAX_CLOSED_TABS + 10; i += 1) {
+    capped = pushClosedTab(capped, createNewTab(`https://site-${i}.example`, `S${i}`, false), DEFAULT_WORKSPACE_ID, [], 10000 + i);
+  }
+  assert.equal(capped.length, MAX_CLOSED_TABS);
+
+  // Simulate group deleted before Ctrl+Shift+T reopen
+  state = {
+    ...state,
+    tabs: [firstTab],
+    tabGroups: [],
+    activeTabId: firstTab.id,
+    closedTabs: [
+      {
+        id: 'closed-grouped',
+        tab: groupedTab,
+        closedAt: 9999,
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        groupSnapshot: { id: 'grp-study-1', title: 'درس', color: 'indigo', collapsed: false },
+      },
+    ],
+  };
+  const reopened = reopenClosedTabInState(state, 'fa');
+  assert.ok(reopened.reopenedTab);
+  assert.equal(reopened.nextState.closedTabs?.length, 0);
+  assert.equal(reopened.nextState.tabGroups?.length, 1);
+  assert.equal(reopened.nextState.tabs.some((t) => t.url === groupedTab.url && t.groupId === 'grp-study-1'), true);
+
+  // Named Sessions: Create -> Replace -> Merge -> Delete
+  const created = createSavedSessionInState(reopened.nextState, 'امتحان نهایی', 'fa');
+  assert.ok(created.created);
+  assert.equal(created.nextState.savedSessions?.length, 1);
+
+  const sessionId = created.created!.id;
+  const merged = restoreSavedSessionInState(created.nextState, sessionId, 'merge', 'fa');
+  assert.equal(merged.nextState.tabs.length, 4);
+
+  const replaced = restoreSavedSessionInState(merged.nextState, sessionId, 'replace', 'fa');
+  assert.equal(replaced.nextState.tabs.length, 2);
+
+  const afterDelete = deleteSavedSessionInState(replaced.nextState, sessionId);
+  assert.equal(afterDelete.savedSessions?.length, 0);
+});
+
+test('clamps Always-on-Top mini floating window bounds strictly inside display workArea', () => {
+  const desktopBounds = computeMiniWindowBounds({ x: 0, y: 0, width: 1920, height: 1040 });
+  assert.equal(desktopBounds.width, 520);
+  assert.equal(desktopBounds.height, 380);
+  assert.equal(desktopBounds.x, 1920 - 520 - 20);
+  assert.equal(desktopBounds.y, 1040 - 380 - 20);
+
+  // Tiny monitor clamps without overflowing
+  const tinyBounds = computeMiniWindowBounds({ x: 100, y: 50, width: 420, height: 310 });
+  assert.ok(tinyBounds.width >= 360 && tinyBounds.width <= 420);
+  assert.ok(tinyBounds.height >= 260 && tinyBounds.height <= 310);
+  assert.ok(tinyBounds.x >= 100);
+  assert.ok(tinyBounds.y >= 50);
+
+  // Toolbar layout keeps <= 5 topBar default widgets including always-on-top & sessions
+  assert.ok(DEFAULT_TOOLBAR_LAYOUT.topBar.length <= 5);
+  assert.ok(DEFAULT_TOOLBAR_LAYOUT.topBar.includes('always-on-top'));
+  assert.ok(DEFAULT_TOOLBAR_LAYOUT.sidebar.includes('sessions'));
+});
 

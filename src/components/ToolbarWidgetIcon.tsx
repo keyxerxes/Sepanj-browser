@@ -36,6 +36,8 @@ import {
   Aperture,
   History as ReplayIcon,
   EyeOff,
+  ArchiveRestore,
+  PictureInPicture2,
 } from 'lucide-react';
 import type { ToolbarWidgetId } from '../types/browser';
 
@@ -115,5 +117,9 @@ export function getToolbarWidgetIcon(id: ToolbarWidgetId) {
       return ReplayIcon;
     case 'boss-mode':
       return EyeOff;
+    case 'sessions':
+      return ArchiveRestore;
+    case 'always-on-top':
+      return PictureInPicture2;
   }
 }

@@ -528,3 +528,54 @@ button:not(:disabled):active {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
+
+/* Sepanj PDF Studio — pdfjs-dist v6 TextLayer alignment & selection */
+.sepanj-pdf-text-layer {
+  color-scheme: only light;
+  position: absolute;
+  text-align: initial;
+  inset: 0;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  z-index: 15;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor, 1) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+
+.sepanj-pdf-text-layer span,
+.sepanj-pdf-text-layer br {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.sepanj-pdf-text-layer > :not(.markedContent),
+.sepanj-pdf-text-layer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.sepanj-pdf-text-layer .markedContent {
+  display: contents;
+}
+
+.sepanj-pdf-text-layer ::selection {
+  background: rgba(59, 130, 246, 0.3);
+}
+

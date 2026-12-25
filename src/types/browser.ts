@@ -47,6 +47,7 @@ export interface SiteOriginPermissions {
 
 export type SidebarUtility =
   | null
+  | 'sessions'
   | 'scratchpad'
   | 'timer'
   | 'translate'
@@ -64,6 +65,27 @@ export interface RubaiPoem {
   source: 'ganjoor' | 'offline';
 }
 
+export type WorkspaceColor = 'indigo' | 'emerald' | 'amber' | 'rose' | 'sky' | 'violet';
+export type WorkspaceIcon = 'user' | 'graduation' | 'briefcase' | 'shield' | 'sparkles';
+export type TabGroupColor = 'indigo' | 'emerald' | 'amber' | 'rose' | 'sky' | 'violet' | 'slate';
+
+export interface WorkspaceItem {
+  id: string;
+  name: string;
+  color: WorkspaceColor;
+  icon: WorkspaceIcon;
+  isGuest?: boolean;
+  createdAt: number;
+}
+
+export interface TabGroupItem {
+  id: string;
+  title: string;
+  color: TabGroupColor;
+  collapsed: boolean;
+  workspaceId: string;
+}
+
 export interface BrowserTab {
   id: string;
   title: string;
@@ -75,10 +97,84 @@ export interface BrowserTab {
   historyIndex: number;
   zoom: number;
   accentColor?: string;
+  groupId?: string;
   lastActiveAt: number;
   canGoBack?: boolean;
   canGoForward?: boolean;
   loading?: boolean;
+}
+
+export interface WorkspaceSnapshot {
+  tabs: BrowserTab[];
+  activeTabId: string;
+  splitTabId: string | null;
+  bookmarks: BookmarkItem[];
+  history: HistoryItem[];
+  tabGroups: TabGroupItem[];
+}
+
+export type PdfAnnotationTool = 'select' | 'highlight' | 'pen' | 'text' | 'note' | 'eraser';
+
+export interface PdfNormalizedRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface PdfHighlightAnnotation {
+  id: string;
+  page: number;
+  color: string;
+  rects: PdfNormalizedRect[];
+  textSnippet?: string;
+  createdAt: number;
+}
+
+export interface PdfNormalizedPoint {
+  x: number;
+  y: number;
+}
+
+export interface PdfStrokeAnnotation {
+  id: string;
+  page: number;
+  color: string;
+  widthRatio: number;
+  opacity: number;
+  points: PdfNormalizedPoint[];
+  createdAt: number;
+}
+
+export interface PdfTextAnnotation {
+  id: string;
+  page: number;
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  fontSize: number;
+  dir: 'auto' | 'rtl' | 'ltr';
+  createdAt: number;
+}
+
+export interface PdfStickyNoteAnnotation {
+  id: string;
+  page: number;
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  collapsed?: boolean;
+  createdAt: number;
+}
+
+export interface PdfDocumentAnnotations {
+  highlights: PdfHighlightAnnotation[];
+  strokes: PdfStrokeAnnotation[];
+  textNotes: PdfTextAnnotation[];
+  stickyNotes: PdfStickyNoteAnnotation[];
+  rotations: Record<number, number>;
 }
 
 export interface BookmarkItem {
@@ -228,7 +324,9 @@ export type ToolbarWidgetId =
   | 'clean-reader'
   | 'slide-snapper'
   | 'class-replay'
-  | 'boss-mode';
+  | 'boss-mode'
+  | 'sessions'
+  | 'always-on-top';
 
 export type NetworkStutterMode = 'off' | 'slow-2g' | 'unstable' | 'offline';
 
@@ -339,6 +437,36 @@ export interface ExtractedPageAssets {
   links: ExtractedPageAssetItem[];
 }
 
+export type StartupSessionMode = 'clean-with-restore' | 'restore-auto';
+
+export interface ClosedTabEntry {
+  id: string;
+  tab: BrowserTab;
+  closedAt: number;
+  workspaceId: string;
+  groupSnapshot?: Omit<TabGroupItem, 'workspaceId'>;
+}
+
+export interface PreviousSessionSnapshot {
+  id: string;
+  savedAt: number;
+  workspaceId: string;
+  tabs: BrowserTab[];
+  activeTabId: string;
+  splitTabId: string | null;
+  tabGroups: TabGroupItem[];
+  dismissed?: boolean;
+}
+
+export interface SavedSessionSnapshot {
+  id: string;
+  name: string;
+  createdAt: number;
+  workspaceId: string;
+  tabs: BrowserTab[];
+  tabGroups: TabGroupItem[];
+}
+
 export interface ToolbarLayoutConfig {
   topBar: ToolbarWidgetId[];
   sidebar: ToolbarWidgetId[];
@@ -351,9 +479,17 @@ export interface BrowserPersistedState {
   wallpaperId: string;
   customWallpaperUrl: string;
   sidebarCollapsed: boolean;
+  startupMode?: StartupSessionMode;
+  previousSession?: PreviousSessionSnapshot | null;
+  closedTabs?: ClosedTabEntry[];
+  savedSessions?: SavedSessionSnapshot[];
   tabs: BrowserTab[];
   activeTabId: string;
   splitTabId: string | null;
+  tabGroups?: TabGroupItem[];
+  workspaces?: WorkspaceItem[];
+  activeWorkspaceId?: string;
+  workspaceSnapshots?: Record<string, WorkspaceSnapshot>;
   bookmarks: BookmarkItem[];
   history: HistoryItem[];
   scratchpad: string;

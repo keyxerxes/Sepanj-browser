@@ -28,6 +28,10 @@ import {
   AlertTriangle,
   HelpCircle,
   Wifi,
+  ArchiveRestore,
+  RotateCw,
+  BookmarkPlus,
+  Layers,
 } from 'lucide-react';
 import {
   analyzeArabicExamText,
@@ -40,6 +44,9 @@ import type {
   BookmarkItem,
   HistoryItem,
   ExtensionItem,
+  ClosedTabEntry,
+  PreviousSessionSnapshot,
+  SavedSessionSnapshot,
 } from '../types/browser';
 import {
   formatBytes,
@@ -76,6 +83,19 @@ interface UtilityDrawerProps {
   onOpenSepanjStore?: (tab?: 'store' | 'dev-guide') => void;
   nationalInternetMode?: boolean;
   onOpenNationalSettings?: () => void;
+  previousSession?: PreviousSessionSnapshot | null;
+  closedTabs?: ClosedTabEntry[];
+  savedSessions?: SavedSessionSnapshot[];
+  openTabsCount?: number;
+  isGuestWorkspace?: boolean;
+  onRestorePreviousSession?: () => void;
+  onDismissPreviousSession?: () => void;
+  onReopenLastClosedTab?: () => void;
+  onReopenClosedTabEntry?: (entryId: string) => void;
+  onClearClosedTabs?: () => void;
+  onSaveSessionSnapshot?: (name: string) => void;
+  onRestoreSavedSession?: (sessionId: string, mode: 'replace' | 'merge') => void;
+  onDeleteSavedSession?: (sessionId: string) => void;
   onNavigate: (url: string) => void;
   onClose: () => void;
 }
@@ -107,10 +127,24 @@ export function UtilityDrawer({
   onOpenSepanjStore,
   nationalInternetMode = false,
   onOpenNationalSettings,
+  previousSession = null,
+  closedTabs = [],
+  savedSessions = [],
+  openTabsCount = 1,
+  isGuestWorkspace = false,
+  onRestorePreviousSession,
+  onDismissPreviousSession,
+  onReopenLastClosedTab,
+  onReopenClosedTabEntry,
+  onClearClosedTabs,
+  onSaveSessionSnapshot,
+  onRestoreSavedSession,
+  onDeleteSavedSession,
   onNavigate,
   onClose,
 }: UtilityDrawerProps) {
   const { language, isEn, dir, tr } = useI18n();
+  const [sessionNameInput, setSessionNameInput] = useState('');
   // Focus Timer State
   const [timerDuration, setTimerDuration] = useState(25 * 60);
   const [timerRemaining, setTimerRemaining] = useState(25 * 60);
@@ -237,6 +271,7 @@ export function UtilityDrawer({
   const titles: Record<Exclude<SidebarUtility, null>, string> = {
     scratchpad: tr('دفترچه یادداشت سریع', 'Quick Scratchpad'),
     timer: tr('تایمر تمرکز', 'Focus Timer'),
+    sessions: tr('نشست‌ها و تب‌های بسته‌شده', 'Sessions & Tab Trash'),
     translate: tr('مترجم سریع', 'Quick Translate'),
     downloads: tr('مدیریت دانلودها', 'Downloads'),
     bookmarks: tr('بوکمارک‌ها', 'Bookmarks'),
@@ -393,6 +428,234 @@ export function UtilityDrawer({
       </div>
 
       <div className="flex-1 overflow-y-auto p-4">
+        {/* 0. SESSIONS, PREVIOUS SESSION RESTORE & TAB TRASH (Ctrl+Shift+T) */}
+        {activeUtility === 'sessions' && (
+          <div className="space-y-4">
+            {/* Previous Session Restore Banner */}
+            {previousSession && !previousSession.dismissed && previousSession.tabs.length > 0 && (
+              <div className="rounded-xl border border-indigo-200 dark:border-indigo-900/70 bg-indigo-50/70 dark:bg-indigo-950/30 p-3 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <ArchiveRestore className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        {tr('نشست قبلی موجود است', 'Previous Session Available')}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono-code tabular-nums">
+                        {tr(`${previousSession.tabs.length} تب`, `${previousSession.tabs.length} tab(s)`)}
+                      </div>
+                    </div>
+                  </div>
+                  {onDismissPreviousSession && (
+                    <button
+                      type="button"
+                      onClick={onDismissPreviousSession}
+                      aria-label={tr('بستن', 'Dismiss')}
+                      className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+                <div className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-2">
+                  {previousSession.tabs.map((t) => t.title || t.url).join(' · ')}
+                </div>
+                {onRestorePreviousSession && (
+                  <button
+                    type="button"
+                    onClick={onRestorePreviousSession}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 py-1.5 text-xs font-semibold text-white transition-colors"
+                  >
+                    <ArchiveRestore className="h-3.5 w-3.5" />
+                    <span>{tr('بازگردانی نشست قبلی', 'Restore Previous Session')}</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Recently Closed Tabs (Tab Trash + Ctrl+Shift+T) */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  {tr('تب‌های بسته‌شده اخیر', 'Recently Closed Tabs')}
+                  {closedTabs.length > 0 && (
+                    <span className="mx-1 text-[11px] font-mono-code tabular-nums text-slate-400">
+                      ({closedTabs.length})
+                    </span>
+                  )}
+                </div>
+                {closedTabs.length > 0 && onClearClosedTabs && (
+                  <button
+                    type="button"
+                    onClick={onClearClosedTabs}
+                    className="text-[11px] text-rose-500 hover:underline"
+                  >
+                    {tr('پاک‌سازی', 'Clear')}
+                  </button>
+                )}
+              </div>
+
+              {onReopenLastClosedTab && (
+                <button
+                  type="button"
+                  disabled={closedTabs.length === 0}
+                  onClick={onReopenLastClosedTab}
+                  className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#12151C] hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-45 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <RotateCw className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                    <span>{tr('بازگردانی آخرین تب', 'Reopen Last Closed Tab')}</span>
+                  </span>
+                  <kbd dir="ltr" className="font-mono-code text-[10px] rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 text-slate-500">
+                    Ctrl+Shift+T
+                  </kbd>
+                </button>
+              )}
+
+              {closedTabs.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 py-4 px-3 text-center text-[11px] text-slate-400">
+                  {tr(
+                    'تب بسته‌شده‌ای در سطل نیست. با Ctrl+Shift+T تب‌های بسته‌شده را سریع برگردانید.',
+                    'Tab Trash is empty. Close a tab and press Ctrl+Shift+T anytime to reopen it.'
+                  )}
+                </p>
+              ) : (
+                <div className="space-y-1.5 max-h-52 overflow-y-auto pr-0.5">
+                  {closedTabs.map((entry) => (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      onClick={() => onReopenClosedTabEntry?.(entry.id)}
+                      className={`w-full rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-[#12151C] hover:border-indigo-400 dark:hover:border-indigo-700 px-2.5 py-2 ${isEn ? 'text-left' : 'text-right'} transition-colors group`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-xs font-medium text-slate-800 dark:text-slate-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400">
+                          {entry.tab.title || entry.tab.url}
+                        </span>
+                        <span className="shrink-0 text-[10px] font-mono-code tabular-nums text-slate-400">
+                          {new Date(entry.closedAt).toLocaleTimeString(isEn ? 'en-US' : 'fa-IR', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 flex items-center justify-between gap-2">
+                        <span dir="ltr" className="truncate text-[10.5px] font-mono-code text-slate-400">
+                          {entry.tab.url}
+                        </span>
+                        {entry.groupSnapshot && (
+                          <span className="inline-flex shrink-0 items-center gap-1 text-[10px] text-slate-500 dark:text-slate-400">
+                            <Layers className="h-2.5 w-2.5" />
+                            <span>{entry.groupSnapshot.title}</span>
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Named Session Snapshots */}
+            <div className="space-y-2.5 pt-3 border-t border-slate-200/80 dark:border-slate-800">
+              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                {tr('نشست‌های ذخیره‌شده (مجموعه تب‌ها)', 'Saved Session Snapshots')}
+              </div>
+
+              {isGuestWorkspace ? (
+                <p className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12151C] px-3 py-2 text-[11px] text-slate-500 dark:text-slate-400">
+                  {tr(
+                    'در فضای مهمان (ناشناس) نشست‌ها ذخیره نمی‌شوند.',
+                    'Sessions cannot be saved from an ephemeral Guest workspace.'
+                  )}
+                </p>
+              ) : (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!onSaveSessionSnapshot) return;
+                    onSaveSessionSnapshot(sessionNameInput);
+                    setSessionNameInput('');
+                  }}
+                  className="flex gap-1.5"
+                >
+                  <input
+                    type="text"
+                    value={sessionNameInput}
+                    onChange={(e) => setSessionNameInput(e.target.value)}
+                    placeholder={tr(
+                      `نام نشست (${openTabsCount} تب فعلی)...`,
+                      `Session name (${openTabsCount} tabs)...`
+                    )}
+                    className="min-w-0 flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#12151C] px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 text-xs font-medium text-white transition-colors"
+                  >
+                    <BookmarkPlus className="h-3.5 w-3.5" />
+                    <span>{tr('ذخیره', 'Save')}</span>
+                  </button>
+                </form>
+              )}
+
+              {savedSessions.length === 0 ? (
+                <p className="text-[11px] text-slate-400 py-1">
+                  {tr(
+                    'هنوز نشستی ذخیره نکرده‌اید؛ تب‌های درس یا کار را نام‌گذاری و ذخیره کنید.',
+                    'No saved snapshots yet. Save your current set of tabs under a custom name.'
+                  )}
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {savedSessions.map((snap) => (
+                    <div
+                      key={snap.id}
+                      className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-[#13161D] p-2.5 space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
+                            {snap.name}
+                          </div>
+                          <div className="text-[10.5px] font-mono-code tabular-nums text-slate-400">
+                            {tr(`${snap.tabs.length} تب`, `${snap.tabs.length} tabs`)} ·{' '}
+                            {new Date(snap.createdAt).toLocaleDateString(isEn ? 'en-US' : 'fa-IR')}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteSavedSession?.(snap.id)}
+                          aria-label={tr(`حذف نشست ${snap.name}`, `Delete session ${snap.name}`)}
+                          className="p-1 rounded-md text-slate-400 hover:text-rose-500"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onRestoreSavedSession?.(snap.id, 'replace')}
+                          className="flex-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 py-1 px-2 text-[11px] font-medium text-white transition-colors"
+                        >
+                          {tr('باز کردن', 'Open')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onRestoreSavedSession?.(snap.id, 'merge')}
+                          className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181B22] hover:bg-slate-100 dark:hover:bg-slate-800 py-1 px-2 text-[11px] font-medium text-slate-700 dark:text-slate-200 transition-colors"
+                        >
+                          {tr('افزودن به تب‌ها', 'Merge')}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* 1. SCRATCHPAD */}
         {activeUtility === 'scratchpad' && (
           <div className="flex h-full flex-col gap-3">
@@ -574,6 +837,18 @@ export function UtilityDrawer({
                 </button>
               </div>
             </div>
+
+            {nationalInternetMode && (
+              <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/75 dark:bg-emerald-950/25 px-3 py-2 flex items-start gap-2 text-[11px] leading-relaxed text-emerald-900 dark:text-emerald-200">
+                <Wifi className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                <div>
+                  {tr(
+                    'شرایط نت ملی فعال است: مترجم به Google / MyMemory متصل نمی‌شود و فقط از واژه‌نامه آفلاین و تحلیل‌گر آفلاین عربی استفاده می‌کند.',
+                    'National Net Mode is active: translator runs offline using the built-in dictionary & Arabic analyzer only.'
+                  )}
+                </div>
+              </div>
+            )}
 
             {nationalInternetMode && (
               <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/75 dark:bg-emerald-950/25 px-3 py-2 flex items-start gap-2 text-[11px] leading-relaxed text-emerald-900 dark:text-emerald-200">
