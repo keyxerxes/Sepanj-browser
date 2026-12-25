@@ -191,6 +191,12 @@ import {
   deleteSavedSessionInState,
   sanitizeStartupMode,
 } from './utils/sessionEngine';
+import {
+  WHATS_NEW_URL,
+  buildWhatsNewUrl,
+  compareReleaseSemver,
+  normalizeReleaseVersion,
+} from './utils/releaseNotes';
 
 interface ElectronTabUpdatePayload {
   tabId: string;
@@ -479,6 +485,8 @@ function nextMicIntensity(current: MicDegradeIntensity): MicDegradeIntensity {
   if (current === 'medium') return 'high';
   return 'low';
 }
+
+const LAST_SEEN_VERSION_KEY = 'sepanj_last_seen_version_v1';
 
 function buildInitialState(): BrowserPersistedState {
   let savedLang: BrowserLanguage = 'fa';
@@ -1724,6 +1732,76 @@ export default function App() {
   const handleDismissPreviousSession = useCallback(() => {
     setState((prev) => dismissPreviousSessionInState(prev));
   }, []);
+
+  const handleOpenWhatsNew = useCallback((fromVersion?: string | null) => {
+    const targetUrl = buildWhatsNewUrl(fromVersion);
+    const title = languageRef.current === 'en' ? "What's New" : 'تازه‌های این نسخه';
+    setState((prev) => {
+      const existing = prev.tabs.find((t) => t.url.startsWith(WHATS_NEW_URL));
+      if (existing) {
+        return {
+          ...prev,
+          activeTabId: existing.id,
+          tabs: prev.tabs.map((t) =>
+            t.id === existing.id
+              ? {
+                  ...t,
+                  url: targetUrl,
+                  title,
+                  sleeping: false,
+                  lastActiveAt: Date.now(),
+                }
+              : t
+          ),
+        };
+      }
+      const nextTab = createNewTab(targetUrl, title, false);
+      return {
+        ...prev,
+        tabs: [...prev.tabs, nextTab],
+        activeTabId: nextTab.id,
+      };
+    });
+  }, []);
+
+  const handleOpenReleaseUrlSafe = useCallback((url?: string) => {
+    const safeUrl =
+      url && url.startsWith('https://github.com/keyxerxes/sepanj-browser/')
+        ? url
+        : 'https://github.com/keyxerxes/sepanj-browser/releases/latest';
+    const bridge = getElectronBridge();
+    if (bridge?.openReleaseUrl) {
+      bridge.openReleaseUrl(safeUrl).catch(() => {});
+    } else {
+      const tab = createNewTab(safeUrl, 'GitHub Releases', false);
+      setState((prev) => ({
+        ...prev,
+        tabs: [...prev.tabs, tab],
+        activeTabId: tab.id,
+      }));
+    }
+  }, []);
+
+  // Automatically open sepanj://whats-new once after upgrading to a newer version
+  const upgradeCheckHandledRef = useRef<string | null>(null);
+  useEffect(() => {
+    const curVer = normalizeReleaseVersion(updateState.currentVersion);
+    if (!curVer || upgradeCheckHandledRef.current === curVer) return;
+    upgradeCheckHandledRef.current = curVer;
+    try {
+      const lastSeen = normalizeReleaseVersion(localStorage.getItem(LAST_SEEN_VERSION_KEY));
+      if (!lastSeen) {
+        localStorage.setItem(LAST_SEEN_VERSION_KEY, curVer);
+        return;
+      }
+      if (compareReleaseSemver(curVer, lastSeen) > 0) {
+        localStorage.setItem(LAST_SEEN_VERSION_KEY, curVer);
+        handleOpenWhatsNew(lastSeen);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }, [updateState.currentVersion, handleOpenWhatsNew]);
 
   const handleSaveSessionSnapshot = useCallback((name: string) => {
     setState((prev) => createSavedSessionInState(prev, name, languageRef.current).nextState);
@@ -5146,6 +5224,16 @@ export default function App() {
                     onRestorePreviousSession={handleRestorePreviousSession}
                     onDismissPreviousSession={handleDismissPreviousSession}
                     onOpenSessionsDrawer={() => setActiveUtility('sessions')}
+                    updateState={updateState}
+                    onOpenReleasePage={handleOpenReleaseUrlSafe}
+                    onDownloadUpdate={() => {
+                      const bridge = getElectronBridge();
+                      bridge?.downloadUpdate?.().catch(() => {});
+                    }}
+                    onInstallUpdate={() => {
+                      const bridge = getElectronBridge();
+                      bridge?.installUpdate?.().catch(() => {});
+                    }}
                   />
                 </div>
               );
@@ -5251,6 +5339,16 @@ export default function App() {
                   onRestorePreviousSession={handleRestorePreviousSession}
                   onDismissPreviousSession={handleDismissPreviousSession}
                   onOpenSessionsDrawer={() => setActiveUtility('sessions')}
+                  updateState={updateState}
+                  onOpenReleasePage={handleOpenReleaseUrlSafe}
+                  onDownloadUpdate={() => {
+                    const bridge = getElectronBridge();
+                    bridge?.downloadUpdate?.().catch(() => {});
+                  }}
+                  onInstallUpdate={() => {
+                    const bridge = getElectronBridge();
+                    bridge?.installUpdate?.().catch(() => {});
+                  }}
                 />
               </div>
             </div>
@@ -5360,22 +5458,10 @@ export default function App() {
           const bridge = getElectronBridge();
           bridge?.installUpdate?.().catch(() => {});
         }}
-        onOpenRelease={(url) => {
-          const safeUrl =
-            url && url.startsWith('https://github.com/keyxerxes/sepanj-browser/')
-              ? url
-              : 'https://github.com/keyxerxes/sepanj-browser/releases/latest';
-          const bridge = getElectronBridge();
-          if (bridge?.openReleaseUrl) {
-            bridge.openReleaseUrl(safeUrl).catch(() => {});
-          } else {
-            const tab = createNewTab(safeUrl, 'GitHub Releases', false);
-            setState((prev) => ({
-              ...prev,
-              tabs: [...prev.tabs, tab],
-              activeTabId: tab.id,
-            }));
-          }
+        onOpenRelease={handleOpenReleaseUrlSafe}
+        onViewChanges={() => {
+          setUpdateBannerDismissed(true);
+          handleOpenWhatsNew(null);
         }}
         onDismiss={() => setUpdateBannerDismissed(true)}
       />
@@ -5488,7 +5574,7 @@ export default function App() {
                   latestVersion: remoteVer,
                   isPortable: true,
                   downloadUrl: safeUrl,
-                  releaseNotes: (data.body || '').slice(0, 280),
+                  releaseNotes: String(data.body || '').slice(0, 12000),
                   errorMessage: '',
                   checkedAt: Date.now(),
                 }));
@@ -5521,23 +5607,8 @@ export default function App() {
           const bridge = getElectronBridge();
           bridge?.installUpdate?.().catch(() => {});
         }}
-        onOpenReleasePage={(url) => {
-          const safeUrl =
-            url && url.startsWith('https://github.com/keyxerxes/sepanj-browser/')
-              ? url
-              : 'https://github.com/keyxerxes/sepanj-browser/releases/latest';
-          const bridge = getElectronBridge();
-          if (bridge?.openReleaseUrl) {
-            bridge.openReleaseUrl(safeUrl).catch(() => {});
-          } else {
-            const tab = createNewTab(safeUrl, 'GitHub Releases', false);
-            setState((prev) => ({
-              ...prev,
-              tabs: [...prev.tabs, tab],
-              activeTabId: tab.id,
-            }));
-          }
-        }}
+        onOpenReleasePage={handleOpenReleaseUrlSafe}
+        onOpenWhatsNew={() => handleOpenWhatsNew(null)}
         onClose={() => setSettingsOpen(false)}
         onToggleTheme={() =>
           setState((p) => ({ ...p, theme: p.theme === 'dark' ? 'light' : 'dark' }))

@@ -1,0 +1,176 @@
+{
+  "releases": [
+    {
+      "version": "1.3.0",
+      "date": "2026-12-25",
+      "title": {
+        "fa": "پنجره شناور، مدیریت نشست‌ها و تازه شدن شروع مرورگر",
+        "en": "Mini Floating Window, Sessions & Clean Startup"
+      },
+      "summary": {
+        "fa": "این نسخه تمرکز خود را روی کنترل سریع تب‌ها، شروع تمیز با بازگردانی یک‌کلیکه، نمایشگر حرفه‌ای PDF و گزارش دوزبانه تغییرات گذاشته است.",
+        "en": "This release focuses on fast tab recovery, clean startup with one-click session restore, a richer PDF workspace, and bilingual release notes."
+      },
+      "features": {
+        "fa": [
+          "پنجره شناور همیشه‌رو (Always-on-Top Mini Window) با میانبر Alt+Shift+P برای نگه‌داشتن ویدیو، جزوه یا چت کنار سایر برنامه‌ها",
+          "شروع تمیز پیش‌فرض همراه با دکمه یک‌کلیکه «بازگردانی نشست قبلی» در صفحه خانه (قابل تغییر در تنظیمات)",
+          "سطل بازیابی تب‌های بسته‌شده (Ctrl+Shift+T) با حفظ گروه‌بندی تب‌ها و تفکیک کامل فضای مهمان",
+          "ذخیره و مدیریت نشست‌های نام‌دار در کشوی کناری با امکان جایگزینی یا ادغام با تب‌های باز",
+          "صفحه اختصاصی تازه‌های نسخه (sepanj://whats-new) با نمایش هوشمند تغییرات تجمیعی و دکمه تغییر زبان فارسی و انگلیسی",
+          "سیستم حاشیه‌نویسی و نمایشگر پیشرفته PDF با ابزارهای هایلایت، قلم، متن، یادداشت چسبان و خروجی مستقیم PDF"
+        ],
+        "en": [
+          "Always-on-Top Mini Floating Window (Alt+Shift+P) to keep lectures, notes, or chats pinned above other apps",
+          "Clean startup by default with a one-click Restore Previous Session control on the New Tab page (configurable in Settings)",
+          "LIFO Tab Trash (Ctrl+Shift+T) that restores missing tab groups and strictly isolates the Guest workspace",
+          "Named Sessions manager in the sidebar drawer with both Replace and Merge restore modes",
+          "Dedicated What's New page (sepanj://whats-new) with multi-version catch-up notes and an inline Persian/English language switcher",
+          "Enhanced PDF Studio with highlight, pen, text, sticky notes, undo/redo, rotation, and direct annotated PDF export"
+        ]
+      },
+      "improvements": {
+        "fa": [
+          "کارت به‌روزرسانی در تنظیمات و اعلان آپدیت اکنون تغییرات کامل و دسته‌بندی‌شده نسخه جدید را نمایش می‌دهند",
+          "انتشار خودکار یادداشت‌های مرتب و دوزبانه در GitHub Releases از یک منبع واحد در مخزن پروژه",
+          "فشرده‌سازی هوشمند و خودکار خروجی PDF شکارچی اسلاید برای کاهش چشمگیر حجم فایل در کلاس‌های طولانی"
+        ],
+        "en": [
+          "The updater card in Settings and the update banner now show structured, categorized release notes before downloading",
+          "Automated bilingual release notes published directly to GitHub Releases from a single repository changelog source",
+          "Smart automatic PDF compression and duplicate-frame reduction in Slide Snapper for long lecture recordings"
+        ]
+      },
+      "fixes": {
+        "fa": [
+          "رفع مشکل نمایش ناقص منوی تب در حالت کوچک‌شده سایدبار هنگام حضور روی وب‌سایت‌های واقعی",
+          "همگام‌سازی دقیق شماره نسخه مرورگر در تنظیمات، هسته الکترون و GitHub Releases"
+        ],
+        "en": [
+          "Fixed clipped tab context menu rendering behind live web views when the left sidebar is collapsed",
+          "Synced release versioning consistently across the browser UI, Electron package, and GitHub Releases"
+        ]
+      }
+    },
+    {
+      "version": "1.2.2",
+      "date": "2026-12-20",
+      "title": {
+        "fa": "حالت نت ملی و بهبود پایداری آپدیت‌کننده",
+        "en": "National Internet Mode & Updater Reliability"
+      },
+      "summary": {
+        "fa": "افزودن گزینه دستی شرایط نت ملی در تنظیمات برای کارکرد بومی جستجو و ابزارها در کنار بهبود روند بررسی و نصب آپدیت‌ها.",
+        "en": "Added a manual National Internet Mode option for domestic search and local operation, alongside smoother update checks."
+      },
+      "features": {
+        "fa": [
+          "حالت اختیاری «شرایط نت ملی» در تنظیمات (پیش‌فرض خاموش) با قطع کامل وابستگی به سرویس‌ها و جستجوگرهای خارجی",
+          "پشتیبانی از موتورهای جستجوی بومی ذره‌بین، پارسی‌جو و گردو همراه با فهرست آفلاین در صفحه جستجو"
+        ],
+        "en": [
+          "Optional manual National Internet Mode in Settings (off by default) that removes reliance on external search and update endpoints",
+          "Built-in support for domestic search engines (Zarebin, Parsijoo, Gerdoo) plus an offline fallback directory"
+        ]
+      },
+      "improvements": {
+        "fa": [
+          "بهبود جریان دانلود و نصب درون‌برنامه‌ای در نسخه نصبی و لینک دانلود مستقیم برای نسخه پرتابل",
+          "بهینه‌سازی مصرف حافظه و عملکرد تب‌های پس‌زمینه"
+        ],
+        "en": [
+          "Streamlined in-app update download and install flow on NSIS builds and direct release downloads for portable builds",
+          "Improved memory efficiency and stability for background tabs"
+        ]
+      },
+      "fixes": {
+        "fa": [
+          "رفع توقف بررسی آپدیت هنگام فعال بودن حالت نت ملی با نمایش پیام راهنمای شفاف"
+        ],
+        "en": [
+          "Ensured GitHub update checks cleanly pause with a clear notice while National Internet Mode is enabled"
+        ]
+      }
+    },
+    {
+      "version": "1.2.1",
+      "date": "2026-12-12",
+      "title": {
+        "fa": "ابزارهای کلاسی و بهینه‌سازی شکارچی اسلاید",
+        "en": "Classroom Tools & Slide Snapper Refinements"
+      },
+      "summary": {
+        "fa": "بهبود سرعت و دقت ثبت اسلایدها، حالت خواندن تمیز و ابزارهای کاربردی کنار صفحه.",
+        "en": "Faster, sharper slide capture along with Clean Reader refinements and classroom utilities."
+      },
+      "features": {
+        "fa": [
+          "افزودن حالت مطالعه تمیز (Clean Reader) برای تمرکز روی مقالات طولانی با پشتیبانی RTL و LTR",
+          "امکان درج فوتر و واترمارک دلخواه روی خروجی PDF شکارچی اسلاید"
+        ],
+        "en": [
+          "Added Clean Reader mode for distraction-free reading with full RTL and LTR typography support",
+          "Optional footer credit and custom watermark controls for exported Slide Snapper PDFs"
+        ]
+      },
+      "improvements": {
+        "fa": [
+          "بهبود الگوریتم تشخیص تغییر اسلاید و پیش‌نمایش قبل از خروجی نهایی",
+          "پشتیبانی بهتر از نمایش دوزبانه در صفحات داخلی و ابزارهای نوار بالا"
+        ],
+        "en": [
+          "Improved slide-change detection accuracy and pre-export preview controls",
+          "Expanded bilingual Persian and English labels across internal pages and toolbar controls"
+        ]
+      },
+      "fixes": {
+        "fa": [
+          "رفع خطاهای جزئی در ذخیره ترجیحات ابزارک‌های نوار ابزار"
+        ],
+        "en": [
+          "Fixed minor persistence edge cases when reordering toolbar widgets"
+        ]
+      }
+    },
+    {
+      "version": "1.2.0",
+      "date": "2026-12-01",
+      "title": {
+        "fa": "به‌روزرسانی خودکار، سپر حریم خصوصی و فضاهای کاری",
+        "en": "Auto-Updater, Privacy Shield & Workspaces"
+      },
+      "summary": {
+        "fa": "پشتیبانی از فضاهای کاری ایزوله، گروه‌بندی تب‌ها و سیستم به‌روزرسانی خودکار متصل به GitHub Releases.",
+        "en": "Introduced isolated workspaces, collapsible tab groups, and automatic updates powered by GitHub Releases."
+      },
+      "features": {
+        "fa": [
+          "به‌روزرسانی خودکار مرورگر متصل به GitHub Releases با نمایش زنده درصد و سرعت دانلود",
+          "فضاهای کاری مجزا و فضای مهمان موقت همراه با گروه‌بندی جمع‌شونده تب‌ها",
+          "کنترل هوشمند وبکم و میکروفون به همراه کلید اضطراری (Boss Mode) با میانبر F9"
+        ],
+        "en": [
+          "Automatic updates via GitHub Releases with live download progress and speed indicators",
+          "Isolated workspaces and an ephemeral Guest workspace with collapsible tab groups",
+          "Smart webcam and microphone policy controls plus quick Boss Mode (F9)"
+        ]
+      },
+      "improvements": {
+        "fa": [
+          "تقسیم صفحه دوتایی (Split View) و بهینه‌سازی ظاهر روشن و تاریک در تمامی پنل‌ها"
+        ],
+        "en": [
+          "Side-by-side Split View and refined light and dark themes across all drawers and dialogs"
+        ]
+      },
+      "fixes": {
+        "fa": [
+          "پایدارسازی نمایش تب‌های وب پس‌زمینه و جلوگیری از قطع ارتباط صفحات حساس"
+        ],
+        "en": [
+          "Improved persistence for background web tabs to avoid unwanted throttling or disconnects"
+        ]
+      }
+    }
+  ]
+}

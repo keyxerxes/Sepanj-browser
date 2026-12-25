@@ -175,10 +175,19 @@ function normalizeReleaseNotes(notes) {
     text = notes
       .map((item) => (item && typeof item.note === 'string' ? item.note : ''))
       .filter(Boolean)
-      .join('\n');
+      .join('\n\n');
   }
-  const stripped = text.replace(/<[^>]{0,200}>/g, ' ').replace(/\s+/g, ' ').trim();
-  return stripped.length > 320 ? `${stripped.slice(0, 317)}...` : stripped;
+  const cleaned = text
+    .replace(/\r\n/g, '\n')
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li|h[1-6])>/gi, '\n')
+    .replace(/<[^>]{0,200}>/g, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return cleaned.length > 12000 ? `${cleaned.slice(0, 11997)}...` : cleaned;
 }
 
 function formatUpdaterErrorMessage(err) {

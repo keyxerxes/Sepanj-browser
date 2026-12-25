@@ -120,6 +120,15 @@ import {
 } from './sessionEngine';
 import type { BrowserPersistedState } from '../types/browser';
 import {
+  RELEASES_CATALOG,
+  buildWhatsNewUrl,
+  formatReleaseEntryMarkdown,
+  getReleasesSince,
+  parseBilingualReleaseMarkdown,
+  parseWhatsNewUrl,
+  pickLocalizedReleaseSection,
+} from './releaseNotes';
+import {
   getLocalizedCameraPolicyMeta,
   getLocalizedHelpCategories,
   getLocalizedHelpTopics,
@@ -1737,4 +1746,54 @@ test('clamps Always-on-Top mini floating window bounds strictly inside display w
   assert.ok(DEFAULT_TOOLBAR_LAYOUT.topBar.includes('always-on-top'));
   assert.ok(DEFAULT_TOOLBAR_LAYOUT.sidebar.includes('sessions'));
 });
+
+test('aggregates catch-up releases, round-trips bilingual markdown safely, and routes sepanj://whats-new', async () => {
+  // Catch-up from 1.2.0 to 1.3.0 includes 1.3.0, 1.2.2, 1.2.1 in newest-first order
+  const catchUp = getReleasesSince('1.2.0', '1.3.0', RELEASES_CATALOG);
+  assert.deepEqual(
+    catchUp.map((r) => r.version),
+    ['1.3.0', '1.2.2', '1.2.1']
+  );
+
+  // Format -> Parse round-trip preserves both Persian and English categorized lists
+  const latest = catchUp[0];
+  const md = formatReleaseEntryMarkdown(latest);
+  const parsed = parseBilingualReleaseMarkdown(md);
+  assert.equal(parsed.hasFa, true);
+  assert.equal(parsed.hasEn, true);
+  assert.equal(parsed.fa.features.length, latest.features.fa.length);
+  assert.equal(parsed.en.features.length, latest.features.en.length);
+  assert.equal(parsed.fa.improvements.length, latest.improvements.fa.length);
+  assert.equal(parsed.en.fixes.length, latest.fixes.en.length);
+
+  // Language picker chooses requested language and falls back safely when monolingual
+  const faPick = pickLocalizedReleaseSection(parsed, 'fa');
+  const enPick = pickLocalizedReleaseSection(parsed, 'en');
+  assert.equal(faPick.effectiveLang, 'fa');
+  assert.equal(enPick.effectiveLang, 'en');
+
+  const enOnly = parseBilingualReleaseMarkdown('## Release Notes\n### Bug Fixes\n- Fixed crash<script>alert(1)</script>');
+  assert.equal(enOnly.hasEn, true);
+  assert.equal(enOnly.hasFa, false);
+  assert.equal(enOnly.en.fixes[0], 'Fixed crash');
+  const faFallback = pickLocalizedReleaseSection(enOnly, 'fa');
+  assert.equal(faFallback.isFallback, true);
+  assert.equal(faFallback.effectiveLang, 'en');
+
+  // URL build/parse & navigation resolution
+  const url = buildWhatsNewUrl('1.2.0');
+  assert.equal(url, 'sepanj://whats-new?from=1.2.0');
+  assert.equal(parseWhatsNewUrl(url).fromVersion, '1.2.0');
+  assert.equal(resolveNavigationInput(url, defaultPrivacy, { lang: 'en' }).displayTitle, "What's New");
+  assert.equal(resolveNavigationInput(url, defaultPrivacy, { lang: 'fa' }).displayTitle, 'تازه‌های این نسخه');
+
+  // electron/auto-updater normalizeReleaseNotes keeps newlines & headings beyond 320 chars
+  const updater = await import('../../electron/auto-updater.js');
+  const longMd = `${md}\n### Extra\n- ${'A'.repeat(400)}`;
+  const normalized = updater.normalizeReleaseNotes(longMd);
+  assert.ok(normalized.length > 500);
+  assert.ok(normalized.includes('\n'));
+  assert.ok(normalized.includes('### New Features'));
+});
+
 

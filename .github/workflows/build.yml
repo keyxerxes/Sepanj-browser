@@ -25,8 +25,10 @@ jobs:
         with:
           node-version: 20
 
-      - name: Check Package Version Sync
-        run: node scripts/sync-version.mjs --check
+      - name: Check Package Version Sync & Release Notes Catalog
+        run: |
+          node scripts/sync-version.mjs --check
+          node scripts/release-notes.mjs --check
 
       - name: Install Dependencies
         run: npm install --legacy-peer-deps
@@ -104,7 +106,16 @@ jobs:
             throw "Missing one or more required release artifacts (Setup.exe, Portable.exe, latest.yml, .blockmap)."
           }
 
-          gh release create "$env:RELEASE_TAG" @assets `
-            --title "Sepanj Browser v$env:RELEASE_VERSION" `
-            --generate-notes `
-            --latest
+          node scripts/release-notes.mjs --version "$env:RELEASE_VERSION" --out "release/release-notes.md"
+
+          if (Test-Path "release/release-notes.md") {
+            gh release create "$env:RELEASE_TAG" @assets `
+              --title "Sepanj Browser v$env:RELEASE_VERSION" `
+              --notes-file "release/release-notes.md" `
+              --latest
+          } else {
+            gh release create "$env:RELEASE_TAG" @assets `
+              --title "Sepanj Browser v$env:RELEASE_VERSION" `
+              --generate-notes `
+              --latest
+          }

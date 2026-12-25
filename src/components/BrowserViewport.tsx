@@ -22,6 +22,7 @@ import type {
   SiteOriginPermissions,
   TabPowerToolsState,
   PreviousSessionSnapshot,
+  AppUpdateState,
 } from '../types/browser';
 import {
   resolveNavigationInput,
@@ -39,6 +40,8 @@ import {
   ArticleLabPage,
   SearchResultsPage,
 } from './InternalPages';
+import { WhatsNewPage } from './WhatsNewPage';
+import { parseWhatsNewUrl, WHATS_NEW_URL } from '../utils/releaseNotes';
 import { useI18n } from '../i18n';
 
 interface BrowserViewportProps {
@@ -84,6 +87,10 @@ interface BrowserViewportProps {
   onRestorePreviousSession?: () => void;
   onDismissPreviousSession?: () => void;
   onOpenSessionsDrawer?: () => void;
+  updateState?: AppUpdateState;
+  onOpenReleasePage?: (url?: string) => void;
+  onDownloadUpdate?: () => void;
+  onInstallUpdate?: () => void;
 }
 
 function TextPreviewViewer({ url, title }: { url: string; title: string }) {
@@ -183,6 +190,10 @@ export function BrowserViewport({
   onRestorePreviousSession,
   onDismissPreviousSession,
   onOpenSessionsDrawer,
+  updateState,
+  onOpenReleasePage,
+  onDownloadUpdate,
+  onInstallUpdate,
 }: BrowserViewportProps) {
   const { language, dir, tr } = useI18n();
   const isExternalHttp =
@@ -475,6 +486,21 @@ export function BrowserViewport({
           reloadNonce={reloadNonce}
           onSearch={(nextQuery) => onNavigate(tab.id, nextQuery)}
           onNavigateUrl={(targetUrl) => onNavigate(tab.id, targetUrl)}
+        />
+      );
+    }
+
+    if (tab.url.startsWith(WHATS_NEW_URL)) {
+      const { fromVersion } = parseWhatsNewUrl(tab.url);
+      return (
+        <WhatsNewPage
+          currentVersion={updateState?.currentVersion || '1.3.0'}
+          fromVersion={fromVersion}
+          updateState={updateState}
+          onGoHome={() => onNavigate(tab.id, 'sepanj://newtab')}
+          onOpenReleasePage={onOpenReleasePage}
+          onDownloadUpdate={onDownloadUpdate}
+          onInstallUpdate={onInstallUpdate}
         />
       );
     }

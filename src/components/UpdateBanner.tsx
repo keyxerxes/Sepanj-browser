@@ -2,6 +2,10 @@ import { Download, ExternalLink, RefreshCw, Sparkles, X } from 'lucide-react';
 import type { AppUpdateState } from '../types/browser';
 import { formatBytes } from '../utils/browserEngine';
 import { useI18n } from '../i18n';
+import {
+  parseBilingualReleaseMarkdown,
+  pickLocalizedReleaseSection,
+} from '../utils/releaseNotes';
 
 interface UpdateBannerProps {
   updateState: AppUpdateState;
@@ -9,6 +13,7 @@ interface UpdateBannerProps {
   onDownload: () => void;
   onInstall: () => void;
   onOpenRelease: (url?: string) => void;
+  onViewChanges?: () => void;
   onDismiss: () => void;
 }
 
@@ -18,9 +23,10 @@ export function UpdateBanner({
   onDownload,
   onInstall,
   onOpenRelease,
+  onViewChanges,
   onDismiss,
 }: UpdateBannerProps) {
-  const { isEn, dir } = useI18n();
+  const { language, isEn, dir } = useI18n();
   if (!visible) return null;
 
   const { status, latestVersion, isPortable, releaseNotes, percent, transferred, total, bytesPerSecond } =
@@ -29,6 +35,15 @@ export function UpdateBanner({
   if (status !== 'available' && status !== 'downloading' && status !== 'downloaded') {
     return null;
   }
+
+  const parsedNotes = parseBilingualReleaseMarkdown(releaseNotes);
+  const pickedNotes = pickLocalizedReleaseSection(parsedNotes, language);
+  const cleanPreviewText =
+    pickedNotes.section.summary ||
+    pickedNotes.section.features[0] ||
+    pickedNotes.section.improvements[0] ||
+    pickedNotes.section.title ||
+    '';
 
   const roundedPercent = Math.max(0, Math.min(100, Math.round(percent || 0)));
 
@@ -89,12 +104,12 @@ export function UpdateBanner({
 
             {status === 'available' && (
               <p className="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400 line-clamp-2">
-                {isPortable
-                  ? isEn
-                    ? 'You are running the portable build; download the latest release directly from GitHub.'
-                    : 'شما از نسخه پرتابل استفاده می‌کنید؛ برای به‌روزرسانی، فایل جدید را مستقیماً از گیت‌هاب دانلود کنید.'
-                  : releaseNotes ||
-                    (isEn
+                {cleanPreviewText ||
+                  (isPortable
+                    ? isEn
+                      ? 'You are running the portable build; download the latest release directly from GitHub.'
+                      : 'شما از نسخه پرتابل استفاده می‌کنید؛ برای به‌روزرسانی، فایل جدید را مستقیماً از گیت‌هاب دانلود کنید.'
+                    : isEn
                       ? 'This release includes improvements and bug fixes. Click Download to update.'
                       : 'نسخه جدید شامل بهبودها و رفع اشکال‌ها است. برای دریافت آن روی دکمه دانلود بزنید.')}
               </p>
@@ -178,10 +193,20 @@ export function UpdateBanner({
             </button>
           )}
 
+          {onViewChanges && (
+            <button
+              type="button"
+              onClick={onViewChanges}
+              className="rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+            >
+              {isEn ? 'Changes' : 'تغییرات'}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onDismiss}
-            className="rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            className="rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
           >
             {isEn ? 'Later' : 'بعداً'}
           </button>

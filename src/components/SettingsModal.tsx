@@ -54,6 +54,7 @@ import {
 } from '../utils/browserEngine';
 import { applyPerformancePreset } from '../utils/performanceControl';
 import { ToolbarCustomizer } from './ToolbarCustomizer';
+import { ReleaseNotesView } from './ReleaseNotesView';
 import { useI18n } from '../i18n';
 import {
   getLocalizedCameraPolicyMeta,
@@ -117,6 +118,7 @@ interface SettingsModalProps {
   onDownloadUpdate?: () => void;
   onInstallUpdate?: () => void;
   onOpenReleasePage?: (url?: string) => void;
+  onOpenWhatsNew?: () => void;
 }
 
 export function SettingsModal({
@@ -160,9 +162,11 @@ export function SettingsModal({
   onDownloadUpdate,
   onInstallUpdate,
   onOpenReleasePage,
+  onOpenWhatsNew,
 }: SettingsModalProps) {
   const { language, isEn, dir, tr, setLanguage } = useI18n();
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
+  const [notesLang, setNotesLang] = useState<'fa' | 'en'>(language);
   const [domainInput, setDomainInput] = useState('');
   const [domainError, setDomainError] = useState('');
   const [customUa, setCustomUa] = useState(spoofProfile.userAgent);
@@ -1944,8 +1948,8 @@ export function SettingsModal({
                   )}
 
                   {updateState?.status === 'available' && (
-                    <div className="rounded-xl border border-indigo-200 dark:border-indigo-900/70 bg-indigo-50/60 dark:bg-indigo-950/25 p-3.5 space-y-3">
-                      <div className="flex items-start justify-between gap-2">
+                    <div className="rounded-xl border border-indigo-200 dark:border-indigo-900/70 bg-indigo-50/50 dark:bg-indigo-950/20 p-4 space-y-3.5">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="flex items-start gap-2">
                           <Sparkles className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
                           <div className="space-y-0.5">
@@ -1955,19 +1959,38 @@ export function SettingsModal({
                                 v{updateState.latestVersion}
                               </span>
                             </div>
-                            <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
-                              {updateState.isPortable
-                                ? tr(
-                                    'برای به‌روزرسانی نسخه پرتابل، فایل جدید را مستقیماً از صفحه Releases گیت‌هاب دانلود کنید.',
-                                    'Download the latest portable build directly from GitHub Releases.'
-                                  )
-                                : updateState.releaseNotes ||
-                                  tr('برای دریافت نسخه جدید روی دکمه دانلود کلیک کنید.', 'Click Download to fetch the new version.')}
-                            </p>
+                            {updateState.isPortable && (
+                              <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                                {tr(
+                                  'برای به‌روزرسانی نسخه پرتابل، فایل جدید را مستقیماً از صفحه Releases گیت‌هاب دانلود کنید.',
+                                  'Download the latest portable build directly from GitHub Releases.'
+                                )}
+                              </p>
+                            )}
                           </div>
                         </div>
                       </div>
-                      <div className="flex items-center gap-2">
+
+                      {updateState.releaseNotes ? (
+                        <div className="max-h-56 overflow-y-auto border-t border-indigo-200/60 dark:border-indigo-900/50 pt-3 pe-1">
+                          <ReleaseNotesView
+                            markdown={updateState.releaseNotes}
+                            lang={notesLang}
+                            compact
+                            showLanguageToggle
+                            onChangeLang={setNotesLang}
+                          />
+                        </div>
+                      ) : !updateState.isPortable ? (
+                        <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                          {tr(
+                            'برای دریافت نسخه جدید روی دکمه دانلود کلیک کنید.',
+                            'Click Download to fetch the new version.'
+                          )}
+                        </p>
+                      ) : null}
+
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
                         {updateState.isPortable || !isElectron ? (
                           <button
                             type="button"
@@ -1985,6 +2008,18 @@ export function SettingsModal({
                           >
                             <Download className="h-3.5 w-3.5" />
                             <span>{tr('دانلود', 'Download')}</span>
+                          </button>
+                        )}
+                        {onOpenWhatsNew && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onOpenWhatsNew();
+                              onClose();
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#191D26] hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
+                          >
+                            <span>{tr('نمایش در صفحه کامل', 'Open full changelog')}</span>
                           </button>
                         )}
                       </div>
@@ -2020,31 +2055,57 @@ export function SettingsModal({
                   )}
 
                   {updateState?.status === 'downloaded' && (
-                    <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/70 dark:bg-emerald-950/25 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="text-xs text-emerald-900 dark:text-emerald-200">
-                        {tr('نسخه', 'Version')}{' '}
-                        <span dir="ltr" className="font-mono-code font-semibold">
-                          v{updateState.latestVersion}
-                        </span>{' '}
-                        {tr(
-                          'با موفقیت دانلود و اعتبارسنجی شد و آماده نصب است.',
-                          'has been downloaded, verified, and is ready to install.'
-                        )}
+                    <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/70 dark:bg-emerald-950/25 p-4 space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="text-xs text-emerald-900 dark:text-emerald-200">
+                          {tr('نسخه', 'Version')}{' '}
+                          <span dir="ltr" className="font-mono-code font-semibold">
+                            v{updateState.latestVersion}
+                          </span>{' '}
+                          {tr(
+                            'با موفقیت دانلود و اعتبارسنجی شد و آماده نصب است.',
+                            'has been downloaded, verified, and is ready to install.'
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onInstallUpdate?.()}
+                          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 text-xs font-medium text-white transition-colors"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                          <span>{tr('راه‌اندازی مجدد و نصب', 'Restart & Install')}</span>
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => onInstallUpdate?.()}
-                        className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 text-xs font-medium text-white transition-colors"
-                      >
-                        <RefreshCw className="h-3.5 w-3.5" />
-                        <span>{tr('راه‌اندازی مجدد و نصب', 'Restart & Install')}</span>
-                      </button>
+                      {updateState.releaseNotes && (
+                        <div className="max-h-48 overflow-y-auto border-t border-emerald-200/70 dark:border-emerald-900/50 pt-3 pe-1">
+                          <ReleaseNotesView
+                            markdown={updateState.releaseNotes}
+                            lang={notesLang}
+                            compact
+                            showLanguageToggle
+                            onChangeLang={setNotesLang}
+                          />
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
 
-                {/* Repository Links */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {/* Repository & What's New Links */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {onOpenWhatsNew && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onOpenWhatsNew();
+                        onClose();
+                      }}
+                      className="flex items-center justify-between rounded-xl border border-indigo-200/80 dark:border-indigo-900/60 bg-indigo-50/50 dark:bg-indigo-950/20 hover:border-indigo-400 px-3.5 py-2.5 text-xs font-medium text-indigo-700 dark:text-indigo-300 transition-colors"
+                    >
+                      <span>{tr('تازه‌ها و تاریخچه نسخه‌ها', "What's New & Changelog")}</span>
+                      <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() =>

@@ -482,18 +482,27 @@ export function resolveNavigationInput(
         safeSearchApplied: parsedSearch.safeSearch,
       };
     }
+    if (trimmed.startsWith('sepanj://whats-new')) {
+      return {
+        status: 'ok',
+        url: trimmed,
+        displayTitle: isEn ? "What's New" : 'تازه‌های این نسخه',
+      };
+    }
     const internalTitles: Record<string, string> = isEn
       ? {
           'sepanj://newtab': 'New Tab',
           'sepanj://media-lab': 'Camera & Microphone Lab',
           'sepanj://identity-lab': 'Tab Persistence & Identity Lab',
           'sepanj://article': 'Sample Article & Tools Test',
+          'sepanj://whats-new': "What's New",
         }
       : {
           'sepanj://newtab': 'تب جدید',
           'sepanj://media-lab': 'آزمایشگاه دوربین و میکروفون',
           'sepanj://identity-lab': 'آزمایشگاه پایداری تب و هویت',
           'sepanj://article': 'مقاله نمونه و تست ابزارها',
+          'sepanj://whats-new': 'تازه‌های این نسخه',
         };
     return {
       status: 'ok',
