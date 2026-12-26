@@ -2164,9 +2164,13 @@ async function translateTextViaElectronNet(rawText, targetLang, requestedSourceL
   };
 }
 
+function isMainUiSender(event) {
+  return Boolean(
+    mainWindow && !mainWindow.isDestroyed() && event && event.sender === mainWindow.webContents
+  );
+}
+
 function registerIpcHandlers() {
-  const isMainUiSender = (event) =>
-    Boolean(mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents);
 
   const getSenderHttpOrigin = (event) => {
     const raw =
@@ -3909,16 +3913,21 @@ app.whenReady().then(async () => {
   });
   autoUpdaterController.registerIpc();
 
-  announcementsController = createAnnouncementsController({
-    app,
-    ipcMain,
-    shell,
-    net,
-    getMainWindow: () => mainWindow,
-    isMainUiSender,
-    isNationalMode: () => Boolean(browserConfig.nationalInternetMode),
-  });
-  announcementsController.registerIpc();
+  try {
+    announcementsController = createAnnouncementsController({
+      app,
+      ipcMain,
+      shell,
+      net,
+      getMainWindow: () => mainWindow,
+      isMainUiSender,
+      isNationalMode: () => Boolean(browserConfig.nationalInternetMode),
+    });
+    announcementsController.registerIpc();
+  } catch (err) {
+    console.error('[Sepanj] Failed to initialize announcements:', err);
+    announcementsController = null;
+  }
 
   await createMainWindow();
   for (const arg of process.argv.slice(1)) {
@@ -3937,9 +3946,17 @@ app.whenReady().then(async () => {
   }
   bootstrapExtensionsOnStartup().catch(() => {});
   if (!browserConfig.nationalInternetMode) {
-    autoUpdaterController.scheduleBackgroundCheck(7000);
-    announcementsController.scheduleBackgroundSync(4500);
+    autoUpdaterController?.scheduleBackgroundCheck(7000);
+    announcementsController?.scheduleBackgroundSync(4500);
   }
+}).catch((err) => {
+  console.error('[Sepanj] Fatal startup error:', err);
+  try {
+    dialog.showErrorBox(
+      'خطای اجرای مرورگر سپنج',
+      String((err && err.message) || err || 'Unknown startup error')
+    );
+  } catch {}
 });
 
 app.on('open-file', (event, filePath) => {

@@ -2325,6 +2325,11 @@ test('sanitizes, targets, schedules, and gates remote global announcements safel
     fs.readFileSync(new URL('../../electron/electron-builder.json', import.meta.url), 'utf8')
   ) as { files?: string[] };
   assert.ok(builderCfg.files?.includes('electron/announcements.js'));
+  const mainSrc = fs.readFileSync(new URL('../../electron/main.js', import.meta.url), 'utf8');
+  assert.ok(mainSrc.includes('function isMainUiSender(event)'));
+  assert.ok(!mainSrc.includes('const isMainUiSender = (event) =>'));
+  assert.ok(mainSrc.indexOf('function isMainUiSender(event)') < mainSrc.indexOf('function registerIpcHandlers()'));
+  assert.ok(mainSrc.includes('}).catch((err) => {'));
 });
 
 
