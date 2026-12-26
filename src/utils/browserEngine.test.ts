@@ -2473,6 +2473,108 @@ test('computes readable linear ink-saving profiles, softens heavy dark fills whi
   assert.ok(mainSrc.includes('payload.preFiltered || opts.color'));
 });
 
+test('converts unevenly lit photos to pure white-and-black in CamScanner-style Document Scan mode', async () => {
+  const fs = await import('node:fs');
+
+  // Create a 24x16 simulated camera photo:
+  // - Left half is bright paper (235), right half is in heavy shadow (125)
+  // - A dark handwritten stroke sits on BOTH halves (bright side: 70, shadowed side: 55)
+  const w = 24;
+  const h = 16;
+  const photo = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const o = (y * w + x) * 4;
+      let val = x < 12 ? 235 : 125;
+      // Add subtle warm yellow paper tint to prove color is completely stripped
+      let r = val;
+      let g = Math.max(0, val - 8);
+      let b = Math.max(0, val - 25);
+      // Dark stroke on bright side (x=4, y=3..12) and on shadowed side (x=18, y=3..12)
+      if ((x === 4 || x === 18) && y >= 3 && y <= 12) {
+        r = x === 4 ? 70 : 55;
+        g = r;
+        b = r;
+      }
+      photo[o] = r;
+      photo[o + 1] = g;
+      photo[o + 2] = b;
+      photo[o + 3] = 255;
+    }
+  }
+
+  const out = new Uint8ClampedArray(photo.length);
+  applyInkSaverToRgba(photo, out, w, h, {
+    grayscale: true,
+    densityFactor: 1,
+    lightenHeavyFills: false,
+    documentScan: true,
+    scanThreshold: 55,
+  });
+
+  // Verify output is strictly binary pure white (255) and pure black (0)
+  for (let i = 0; i < w * h; i += 1) {
+    const o = i * 4;
+    assert.equal(out[o], out[o + 1]);
+    assert.equal(out[o], out[o + 2]);
+    assert.ok(out[o] === 0 || out[o] === 255, `Expected pure 0 or 255, got ${out[o]}`);
+  }
+  // Both bright paper AND shadowed paper become PURE WHITE (255)
+  assert.equal(out[(8 * w + 1) * 4], 255);
+  assert.equal(out[(8 * w + 15) * 4], 255);
+  // Both strokes (even on the shadowed half!) become crisp PURE BLACK (0)
+  assert.equal(out[(8 * w + 4) * 4], 0);
+  assert.equal(out[(8 * w + 18) * 4], 0);
+
+  // Combining Document Scan with 78% ink density keeps paper #FFFFFF and lifts ink to crisp #383838 (56)
+  const ecoScanOut = new Uint8ClampedArray(photo.length);
+  applyInkSaverToRgba(photo, ecoScanOut, w, h, {
+    grayscale: true,
+    densityFactor: 0.78,
+    lightenHeavyFills: false,
+    documentScan: true,
+    scanThreshold: 55,
+  });
+  assert.equal(ecoScanOut[(8 * w + 1) * 4], 255);
+  assert.equal(ecoScanOut[(8 * w + 4) * 4], 56);
+
+  // Profile, savings, clamping, and CSS/Electron wiring
+  const scanProfile = resolveInkProfile({
+    ...DEFAULT_PRINT_SETTINGS,
+    documentScan: true,
+    scanThreshold: 999, // clamped to 90
+  });
+  assert.equal(scanProfile.isLosslessDefault, false);
+  assert.equal(scanProfile.grayscale, true);
+  assert.equal(scanProfile.scanThreshold, 90);
+  assert.ok(scanProfile.cssFilter.includes('contrast(4.2)'));
+  assert.ok(scanProfile.estimatedInkSavingsPercent >= 36);
+
+  const scanCss = buildWebPrintFilterCss({
+    color: true,
+    inkDensityPercent: 100,
+    documentScan: true,
+    scanThreshold: 55,
+  });
+  assert.ok(scanCss.includes('grayscale(100%)'));
+  assert.ok(scanCss.includes('contrast(4.2)'));
+  assert.ok(scanCss.includes('background-color: #ffffff !important'));
+
+  const scanOpts = buildElectronPrintOptions(
+    { ...DEFAULT_PRINT_SETTINGS, colorMode: 'color', documentScan: true, scanThreshold: 60 },
+    2,
+    1
+  );
+  assert.equal(scanOpts.color, false);
+  assert.equal(scanOpts.documentScan, true);
+  assert.equal(scanOpts.scanThreshold, 60);
+
+  const mainSrc = fs.readFileSync(new URL('../../electron/main.js', import.meta.url), 'utf8');
+  assert.ok(mainSrc.includes('const documentScan = Boolean(raw.documentScan)'));
+  assert.ok(mainSrc.includes('contrast(4.2)'));
+});
+
+
 
 
 

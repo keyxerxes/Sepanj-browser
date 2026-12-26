@@ -40,6 +40,8 @@ export interface PrintSettings {
   qualityPreset: PrintQualityPreset;
   inkDensityPercent: number;
   lightenHeavyFills: boolean;
+  documentScan: boolean;
+  scanThreshold: number;
   scalePercent: number;
   headersFooters: boolean;
   backgroundGraphics: boolean;
@@ -85,6 +87,9 @@ export const PAPER_SIZES_MM: Record<PrintPaperSize, { w: number; h: number; labe
 
 export const MIN_INK_DENSITY_PERCENT = 45;
 export const MAX_INK_DENSITY_PERCENT = 100;
+export const MIN_SCAN_THRESHOLD = 10;
+export const MAX_SCAN_THRESHOLD = 90;
+export const DEFAULT_SCAN_THRESHOLD = 52;
 
 export const PRINT_QUALITY_PRESETS: Record<
   PrintQualityPreset,
@@ -114,6 +119,8 @@ export const DEFAULT_PRINT_SETTINGS: PrintSettings = {
   qualityPreset: 'normal',
   inkDensityPercent: 100,
   lightenHeavyFills: false,
+  documentScan: false,
+  scanThreshold: DEFAULT_SCAN_THRESHOLD,
   scalePercent: 100,
   headersFooters: false,
   backgroundGraphics: true,
@@ -344,6 +351,8 @@ export interface ResolvedInkProfile {
   inkDensityPercent: number;
   densityFactor: number;
   lightenHeavyFills: boolean;
+  documentScan: boolean;
+  scanThreshold: number;
   cssContrast: number;
   cssBrightness: number;
   cssFilter: string;
@@ -364,7 +373,7 @@ export function estimateInkSavingsPercent(
   settings: Pick<
     PrintSettings,
     'colorMode' | 'inkDensityPercent' | 'lightenHeavyFills' | 'backgroundGraphics'
-  >
+  > & { documentScan?: boolean }
 ): number {
   const density = clampPrintNumber(
     settings.inkDensityPercent,
@@ -373,16 +382,20 @@ export function estimateInkSavingsPercent(
     100
   );
   let savings = 0;
-  if (settings.colorMode === 'grayscale') savings += 10;
+  if (settings.colorMode === 'grayscale' || settings.documentScan) savings += 10;
   savings += Math.round((100 - density) * 0.72);
-  if (settings.lightenHeavyFills) savings += 11;
+  if (settings.documentScan) savings += 26;
+  if (settings.lightenHeavyFills && !settings.documentScan) savings += 11;
+  else if (settings.lightenHeavyFills && settings.documentScan) savings += 6;
   if (!settings.backgroundGraphics) savings += 9;
-  return Math.max(0, Math.min(65, savings));
+  return Math.max(0, Math.min(settings.documentScan ? 75 : 65, savings));
 }
 
 /**
- * Resolves exact linear ink-coverage scaling parameters.
- * CSS chain `contrast(c) brightness(b)` with c = d/(2-d) and b = 2-d maps:
+ * Resolves exact linear ink-coverage scaling parameters and optional CamScanner-style
+ * pure black-and-white document scan mode.
+ *
+ * Normal ink scaling CSS chain `contrast(c) brightness(b)` with c = d/(2-d) and b = 2-d maps:
  *   white (1.0) -> 1.0 (zero background tint)
  *   black (0.0) -> 1 - d (exact d ink coverage, e.g. 78% => crisp #383838)
  */
@@ -390,11 +403,18 @@ export function resolveInkProfile(
   settings: Pick<
     PrintSettings,
     'colorMode' | 'qualityPreset' | 'inkDensityPercent' | 'lightenHeavyFills' | 'backgroundGraphics'
-  >
+  > & { documentScan?: boolean; scanThreshold?: number }
 ): ResolvedInkProfile {
   const qualityPreset = normalizeQualityPreset(settings.qualityPreset);
   const presetSpec = PRINT_QUALITY_PRESETS[qualityPreset];
-  const grayscale = settings.colorMode === 'grayscale';
+  const documentScan = Boolean(settings.documentScan);
+  const scanThreshold = clampPrintNumber(
+    Number(settings.scanThreshold ?? DEFAULT_SCAN_THRESHOLD),
+    MIN_SCAN_THRESHOLD,
+    MAX_SCAN_THRESHOLD,
+    DEFAULT_SCAN_THRESHOLD
+  );
+  const grayscale = documentScan || settings.colorMode === 'grayscale';
   const inkDensityPercent = clampPrintNumber(
     settings.inkDensityPercent,
     MIN_INK_DENSITY_PERCENT,
@@ -409,13 +429,26 @@ export function resolveInkProfile(
   const cssBrightness = Number((2 - densityFactor).toFixed(4));
 
   const filters: string[] = [];
-  if (grayscale) filters.push('grayscale(100%)');
-  if (inkDensityPercent < 100) {
-    filters.push(`contrast(${cssContrast})`);
-    filters.push(`brightness(${cssBrightness})`);
-  }
-  if (!settings.backgroundGraphics && !grayscale && inkDensityPercent === 100) {
-    filters.push('brightness(1.03)');
+  if (documentScan) {
+    // High-contrast B&W scan approximation for live CSS preview & native web print
+    // Higher scanThreshold => brighter threshold => picks up fainter handwriting/strokes
+    const scanBrightness = Number((1.0 + ((scanThreshold - 30) / 100) * 0.72).toFixed(4));
+    filters.push('grayscale(100%)');
+    filters.push(`brightness(${scanBrightness})`);
+    filters.push('contrast(4.2)');
+    if (inkDensityPercent < 100) {
+      filters.push(`contrast(${cssContrast})`);
+      filters.push(`brightness(${cssBrightness})`);
+    }
+  } else {
+    if (grayscale) filters.push('grayscale(100%)');
+    if (inkDensityPercent < 100) {
+      filters.push(`contrast(${cssContrast})`);
+      filters.push(`brightness(${cssBrightness})`);
+    }
+    if (!settings.backgroundGraphics && !grayscale && inkDensityPercent === 100) {
+      filters.push('brightness(1.03)');
+    }
   }
 
   return {
@@ -424,33 +457,42 @@ export function resolveInkProfile(
     inkDensityPercent,
     densityFactor,
     lightenHeavyFills,
+    documentScan,
+    scanThreshold,
     cssContrast,
     cssBrightness,
     cssFilter: filters.length > 0 ? filters.join(' ') : 'none',
-    renderWidth: presetSpec.renderWidth,
-    jpegQuality: presetSpec.jpegQuality,
-    isLosslessDefault: !grayscale && inkDensityPercent === 100 && !lightenHeavyFills,
+    renderWidth: documentScan ? Math.max(1480, presetSpec.renderWidth) : presetSpec.renderWidth,
+    jpegQuality: documentScan ? Math.max(0.92, presetSpec.jpegQuality) : presetSpec.jpegQuality,
+    isLosslessDefault:
+      !documentScan && !grayscale && inkDensityPercent === 100 && !lightenHeavyFills,
     estimatedInkSavingsPercent: estimateInkSavingsPercent({
       colorMode: settings.colorMode,
       inkDensityPercent,
       lightenHeavyFills,
       backgroundGraphics: settings.backgroundGraphics,
+      documentScan,
     }),
   };
 }
 
 /**
- * Applies exact linear ink-density scaling and optional edge-aware heavy-fill softening
- * directly to an RGBA pixel buffer (in-place on `out`, leaving `src` intact).
- * Thin dark text strokes touch light paper neighbors and remain crisp; large dark solid
- * fills have all 4 cardinal neighbors dark and are gently lightened to save toner/ink.
+ * Applies either:
+ *  1) CamScanner-style adaptive local thresholding (pure white paper #FFFFFF + crisp dark ink), OR
+ *  2) Exact linear ink-density scaling with optional edge-aware heavy-fill softening.
+ *
+ * Uses an O(W*H) integral image so photos with uneven lighting, shadows, or tinted paper
+ * turn cleanly into pure white-and-black without blacking out shadowed corners.
  */
 export function applyInkSaverToRgba(
   src: Uint8ClampedArray,
   out: Uint8ClampedArray,
   width: number,
   height: number,
-  profile: Pick<ResolvedInkProfile, 'grayscale' | 'densityFactor' | 'lightenHeavyFills'>
+  profile: Pick<ResolvedInkProfile, 'grayscale' | 'densityFactor' | 'lightenHeavyFills'> & {
+    documentScan?: boolean;
+    scanThreshold?: number;
+  }
 ): void {
   const safeW = Math.max(0, Math.floor(width));
   const safeH = Math.max(0, Math.floor(height));
@@ -460,6 +502,104 @@ export function applyInkSaverToRgba(
   const density = Math.max(0.45, Math.min(1, profile.densityFactor));
   const toGray = Boolean(profile.grayscale);
   const softenFills = Boolean(profile.lightenHeavyFills);
+  const docScan = Boolean(profile.documentScan);
+
+  if (docScan) {
+    const threshold = clampPrintNumber(
+      Number(profile.scanThreshold ?? DEFAULT_SCAN_THRESHOLD),
+      MIN_SCAN_THRESHOLD,
+      MAX_SCAN_THRESHOLD,
+      DEFAULT_SCAN_THRESHOLD
+    );
+    // Map threshold 10..90 -> local-mean offset bias:
+    // Lower threshold (e.g. 15) => larger bias (~28) => only very dark strokes become black (ultra-clean paper)
+    // Higher threshold (e.g. 85) => tiny bias (~4) => captures faint pencil/handwriting strokes too
+    const bias = Math.max(3, Math.round(32 - ((threshold - MIN_SCAN_THRESHOLD) / (MAX_SCAN_THRESHOLD - MIN_SCAN_THRESHOLD)) * 27));
+    // Output ink value respects inkDensityPercent (100% => pure #000000, 78% => crisp #383838)
+    const baseInkVal = Math.round(255 * (1 - density));
+    const fillInkVal = softenFills ? Math.round(255 * (1 - Math.max(0.28, density * 0.56))) : baseInkVal;
+
+    const luma = new Uint8Array(totalPixels);
+    for (let i = 0; i < totalPixels; i += 1) {
+      const o = i * 4;
+      luma[i] = Math.round(0.299 * src[o] + 0.587 * src[o + 1] + 0.114 * src[o + 2]);
+    }
+
+    // Integral image of size (safeW + 1) x (safeH + 1) for O(1) local mean calculation
+    const iw = safeW + 1;
+    const integral = new Float64Array(iw * (safeH + 1));
+    for (let y = 0; y < safeH; y += 1) {
+      let rowSum = 0;
+      const rowOff = y * safeW;
+      const intRow = (y + 1) * iw;
+      const prevRow = y * iw;
+      for (let x = 0; x < safeW; x += 1) {
+        rowSum += luma[rowOff + x];
+        integral[intRow + x + 1] = integral[prevRow + x + 1] + rowSum;
+      }
+    }
+
+    const radius = Math.max(2, Math.min(28, Math.round(Math.min(safeW, safeH) * 0.04)));
+    const binary = new Uint8Array(totalPixels); // 1 = ink, 0 = pure white paper
+    const darkFloor = 42; // Protect solid black text interiors inside large headings/fills
+
+    for (let y = 0; y < safeH; y += 1) {
+      const y0 = Math.max(0, y - radius);
+      const y1 = Math.min(safeH - 1, y + radius);
+      const topRow = y0 * iw;
+      const botRow = (y1 + 1) * iw;
+      const rowOff = y * safeW;
+      for (let x = 0; x < safeW; x += 1) {
+        const x0 = Math.max(0, x - radius);
+        const x1 = Math.min(safeW - 1, x + radius);
+        const count = (x1 - x0 + 1) * (y1 - y0 + 1);
+        const sum =
+          integral[botRow + x1 + 1] -
+          integral[topRow + x1 + 1] -
+          integral[botRow + x0] +
+          integral[topRow + x0];
+        const mean = sum / count;
+        const idx = rowOff + x;
+        const lum = luma[idx];
+        // Pure paper stays strictly 0 (white #FFFFFF); true ink/strokes become 1 (black)
+        const isInk = lum < mean - bias || (lum < darkFloor && mean < 105 && !softenFills);
+        binary[idx] = isInk ? 1 : 0;
+      }
+    }
+
+    // Write pure white background (#FFFFFF) and pure/density-scaled ink strokes
+    for (let y = 0; y < safeH; y += 1) {
+      const rowOff = y * safeW;
+      const interiorY = y > 0 && y < safeH - 1;
+      for (let x = 0; x < safeW; x += 1) {
+        const idx = rowOff + x;
+        const o = idx * 4;
+        if (binary[idx] === 0) {
+          out[o] = 255;
+          out[o + 1] = 255;
+          out[o + 2] = 255;
+        } else {
+          let val = baseInkVal;
+          if (softenFills && interiorY && x > 0 && x < safeW - 1) {
+            // Interior of large solid black fill => lighten to save toner while keeping thin text sharp
+            if (
+              binary[idx - safeW] === 1 &&
+              binary[idx + safeW] === 1 &&
+              binary[idx - 1] === 1 &&
+              binary[idx + 1] === 1
+            ) {
+              val = fillInkVal;
+            }
+          }
+          out[o] = val;
+          out[o + 1] = val;
+          out[o + 2] = val;
+        }
+        out[o + 3] = src[o + 3];
+      }
+    }
+    return;
+  }
 
   if (!toGray && density >= 0.999 && !softenFills) {
     out.set(src.subarray(0, totalPixels * 4));
@@ -523,19 +663,28 @@ export function buildWebPrintFilterCss(options: {
   color?: boolean;
   inkDensityPercent?: number;
   lightenHeavyFills?: boolean;
+  documentScan?: boolean;
+  scanThreshold?: number;
   printBackground?: boolean;
 }): string {
-  const grayscale = options.color === false;
+  const docScan = Boolean(options.documentScan);
+  const grayscale = docScan || options.color === false;
   const density = clampPrintNumber(
     Number(options.inkDensityPercent ?? 100),
     MIN_INK_DENSITY_PERCENT,
     MAX_INK_DENSITY_PERCENT,
     100
   );
+  const scanThreshold = clampPrintNumber(
+    Number(options.scanThreshold ?? DEFAULT_SCAN_THRESHOLD),
+    MIN_SCAN_THRESHOLD,
+    MAX_SCAN_THRESHOLD,
+    DEFAULT_SCAN_THRESHOLD
+  );
   const lightenFills = Boolean(options.lightenHeavyFills);
-  const stripBackground = options.printBackground === false || lightenFills;
+  const stripBackground = options.printBackground === false || lightenFills || docScan;
 
-  if (!grayscale && density === 100 && !stripBackground) {
+  if (!grayscale && density === 100 && !stripBackground && !docScan) {
     return '';
   }
 
@@ -543,17 +692,28 @@ export function buildWebPrintFilterCss(options: {
   const c = (d / (2 - d)).toFixed(4);
   const b = (2 - d).toFixed(4);
   const filterParts: string[] = [];
-  if (grayscale) filterParts.push('grayscale(100%)');
-  if (density < 100) {
-    filterParts.push(`contrast(${c})`);
-    filterParts.push(`brightness(${b})`);
+  if (docScan) {
+    const scanB = (1.0 + ((scanThreshold - 30) / 100) * 0.72).toFixed(4);
+    filterParts.push('grayscale(100%)');
+    filterParts.push(`brightness(${scanB})`);
+    filterParts.push('contrast(4.2)');
+    if (density < 100) {
+      filterParts.push(`contrast(${c})`);
+      filterParts.push(`brightness(${b})`);
+    }
+  } else {
+    if (grayscale) filterParts.push('grayscale(100%)');
+    if (density < 100) {
+      filterParts.push(`contrast(${c})`);
+      filterParts.push(`brightness(${b})`);
+    }
   }
 
   const rules: string[] = [];
   if (filterParts.length > 0) {
     rules.push(`html { filter: ${filterParts.join(' ')} !important; }`);
   }
-  if (lightenFills) {
+  if (lightenFills || docScan) {
     rules.push(
       `*, *::before, *::after { box-shadow: none !important; text-shadow: none !important; }`
     );
@@ -565,9 +725,9 @@ export function buildWebPrintFilterCss(options: {
     rules.push(
       `body, main, article, section, header, footer, nav, aside, table, thead, tbody, tr, td, th { background-color: #ffffff !important; }`
     );
-    if (lightenFills) {
+    if (lightenFills || docScan) {
       rules.push(
-        `th, td, blockquote, pre, code { border-color: #cbd5e1 !important; }`
+        `th, td, blockquote, pre, code { border-color: ${docScan ? '#000000' : '#cbd5e1'} !important; }`
       );
     }
   }
@@ -585,6 +745,8 @@ export interface ElectronPrintJobOptions {
   qualityPreset: PrintQualityPreset;
   inkDensityPercent: number;
   lightenHeavyFills: boolean;
+  documentScan: boolean;
+  scanThreshold: number;
   estimatedInkSavingsPercent: number;
   scaleFactor: number;
   duplexMode: PrintDuplexMode;
@@ -620,6 +782,8 @@ export function buildElectronPrintOptions(
     qualityPreset: inkProfile.qualityPreset,
     inkDensityPercent: inkProfile.inkDensityPercent,
     lightenHeavyFills: inkProfile.lightenHeavyFills,
+    documentScan: inkProfile.documentScan,
+    scanThreshold: inkProfile.scanThreshold,
     estimatedInkSavingsPercent: inkProfile.estimatedInkSavingsPercent,
     scaleFactor: clampPrintNumber(settings.scalePercent, 25, 200, 100),
     duplexMode:

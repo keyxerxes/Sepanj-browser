@@ -17,6 +17,7 @@ import {
   Loader2,
   Printer,
   RotateCcw,
+  ScanLine,
   X,
   ZoomIn,
   ZoomOut,
@@ -25,8 +26,11 @@ import { useI18n } from '../i18n';
 import { exportAnnotatedPdfBytes, hasAnyPdfAnnotations } from '../utils/pdfAnnotator';
 import {
   DEFAULT_PRINT_SETTINGS,
+  DEFAULT_SCAN_THRESHOLD,
   MAX_INK_DENSITY_PERCENT,
+  MAX_SCAN_THRESHOLD,
   MIN_INK_DENSITY_PERCENT,
+  MIN_SCAN_THRESHOLD,
   PAPER_SIZES_MM,
   PRINT_QUALITY_PRESETS,
   SAVE_AS_PDF_PRINTER_ID,
@@ -203,6 +207,8 @@ export function PrintPreviewModal({ open, source, onClose }: PrintPreviewModalPr
       qualityPreset: prev.qualityPreset,
       inkDensityPercent: prev.inkDensityPercent,
       lightenHeavyFills: prev.lightenHeavyFills,
+      documentScan: prev.documentScan,
+      scanThreshold: prev.scanThreshold,
       duplexMode: prev.duplexMode,
       destination: prev.destination || SAVE_AS_PDF_PRINTER_ID,
       customPageRange:
@@ -1089,7 +1095,12 @@ export function PrintPreviewModal({ open, source, onClose }: PrintPreviewModalPr
                   <button
                     key={cm}
                     type="button"
-                    onClick={() => updateSettings({ colorMode: cm })}
+                    onClick={() =>
+                      updateSettings({
+                        colorMode: cm,
+                        ...(cm === 'color' ? { documentScan: false } : {}),
+                      })
+                    }
                     className={`rounded-md py-1.5 text-xs font-medium transition-colors ${
                       active
                         ? 'bg-white dark:bg-[#262B38] text-slate-900 dark:text-slate-100 shadow-xs'
@@ -1220,20 +1231,25 @@ export function PrintPreviewModal({ open, source, onClose }: PrintPreviewModalPr
                   />
                 </div>
                 <p className="text-[10.5px] leading-snug text-slate-500 dark:text-slate-400">
-                  {inkProfile.inkDensityPercent >= 95
+                  {inkProfile.documentScan
                     ? tr(
-                        'پررنگی کامل؛ برای صرفه‌جویی در تونر، حالت «صرفه‌جویی» را بزنید.',
-                        'Full density. Pick Eco for lighter, crisp prints that save ink.'
+                        'حالت اسکن سند فعال است؛ پس‌زمینه عکس‌ها کاملاً سفید می‌شود و میزان سیاهی متن با این اسلایدر تنظیم می‌گردد.',
+                        'Document Scan active — photo backgrounds turn pure white; adjust text darkness with this slider.'
                       )
-                    : inkProfile.inkDensityPercent >= 70
+                    : inkProfile.inkDensityPercent >= 95
                       ? tr(
-                          'متعادل و کاملاً خوانا — از غلظت سیاهی اضافی کم می‌کند تا جوهر کمتری مصرف شود.',
-                          'Crisp & easy to read — gently lifts excess darkness to save ink.'
+                          'پررنگی کامل؛ برای صرفه‌جویی در تونر، حالت «صرفه‌جویی» را بزنید.',
+                          'Full density. Pick Eco for lighter, crisp prints that save ink.'
                         )
-                      : tr(
-                          'حالت اقتصادی شدید؛ مناسب جزوه، مرور و چاپ‌های پیش‌نویس.',
-                          'Extra-light toner mode, ideal for notes and draft handouts.'
-                        )}
+                      : inkProfile.inkDensityPercent >= 70
+                        ? tr(
+                            'متعادل و کاملاً خوانا — از غلظت سیاهی اضافی کم می‌کند تا جوهر کمتری مصرف شود.',
+                            'Crisp & easy to read — gently lifts excess darkness to save ink.'
+                          )
+                        : tr(
+                            'حالت اقتصادی شدید؛ مناسب جزوه، مرور و چاپ‌های پیش‌نویس.',
+                            'Extra-light toner mode, ideal for notes and draft handouts.'
+                          )}
                 </p>
               </div>
             </div>
@@ -1248,6 +1264,101 @@ export function PrintPreviewModal({ open, source, onClose }: PrintPreviewModalPr
               checked={settings.lightenHeavyFills}
               onChange={(next) => updateSettings({ lightenHeavyFills: next })}
             />
+
+            <div className="h-px bg-slate-200/80 dark:bg-slate-700/70" />
+
+            {/* CamScanner-style Pure Black & White Document Scan */}
+            <div className="space-y-2.5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-0.5 min-w-0">
+                  <div className="flex items-center gap-1.5 text-[12px] font-semibold text-slate-800 dark:text-slate-100">
+                    <ScanLine className="h-3.5 w-3.5 text-slate-700 dark:text-slate-200 shrink-0" />
+                    <span>
+                      {tr('اسکن سند (فقط سفید و سیاه)', 'Document Scan (Pure B&W)')}
+                    </span>
+                  </div>
+                  <p className="text-[10.5px] leading-snug text-slate-500 dark:text-slate-400">
+                    {tr(
+                      'مشابه CamScanner؛ پس‌زمینه عکس‌ها را کاملاً سفید و متن را سیاه و شفاف می‌کند.',
+                      'Like CamScanner: turns photo backgrounds pure white and keeps ink crisp black.'
+                    )}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={settings.documentScan}
+                  aria-label={tr('اسکن سند سفید و سیاه خالص', 'Toggle pure B&W document scan')}
+                  onClick={() =>
+                    updateSettings({
+                      documentScan: !settings.documentScan,
+                      ...(!settings.documentScan ? { colorMode: 'grayscale' } : {}),
+                    })
+                  }
+                  className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors ${
+                    settings.documentScan
+                      ? 'bg-slate-900 dark:bg-emerald-500'
+                      : 'bg-slate-300 dark:bg-slate-700'
+                  }`}
+                >
+                  <span
+                    className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${
+                      settings.documentScan ? 'left-[18px]' : 'left-0.5'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {settings.documentScan && (
+                <div className="space-y-1.5 rounded-lg border border-slate-200/80 dark:border-slate-700/70 bg-white/80 dark:bg-[#131720] px-2.5 py-2">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <label className="font-medium text-slate-600 dark:text-slate-300">
+                      {tr('حساسیت تشخیص متن', 'Stroke sensitivity')}
+                    </label>
+                    <div className="flex items-center gap-1">
+                      <span className="font-mono-code tabular-nums font-semibold text-slate-800 dark:text-slate-100">
+                        {inkProfile.scanThreshold}%
+                      </span>
+                      {inkProfile.scanThreshold !== DEFAULT_SCAN_THRESHOLD && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateSettings({ scanThreshold: DEFAULT_SCAN_THRESHOLD })
+                          }
+                          title={tr('بازنشانی حساسیت', 'Reset sensitivity')}
+                          className="p-0.5 text-slate-400 hover:text-indigo-600"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <input
+                    type="range"
+                    min={MIN_SCAN_THRESHOLD}
+                    max={MAX_SCAN_THRESHOLD}
+                    step={1}
+                    value={inkProfile.scanThreshold}
+                    onChange={(e) =>
+                      updateSettings({
+                        scanThreshold: clampPrintNumber(
+                          Number(e.target.value),
+                          MIN_SCAN_THRESHOLD,
+                          MAX_SCAN_THRESHOLD,
+                          DEFAULT_SCAN_THRESHOLD
+                        ),
+                      })
+                    }
+                    aria-label={tr('تنظیم حساسیت اسکن سند', 'Adjust document scan sensitivity')}
+                    className="w-full accent-slate-800 dark:accent-emerald-400"
+                  />
+                  <div className="flex items-center justify-between text-[10px] text-slate-400 dark:text-slate-500">
+                    <span>{tr('کاغذ تمیزتر', 'Cleaner paper')}</span>
+                    <span>{tr('جذب خط‌های کمرنگ', 'Keep faint ink')}</span>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="h-px bg-slate-200/80 dark:bg-slate-800" />

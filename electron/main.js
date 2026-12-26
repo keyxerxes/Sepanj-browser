@@ -3256,37 +3256,53 @@ function registerIpcHandlers() {
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
   const PRINT_ALLOWED_QUALITY_PRESETS = new Set(['best', 'normal', 'eco', 'draft']);
-  const buildInjectedPrintInkCss = ({ color, inkDensityPercent, lightenHeavyFills, printBackground }) => {
-    const grayscale = color === false;
+  const buildInjectedPrintInkCss = ({ color, inkDensityPercent, lightenHeavyFills, documentScan, scanThreshold, printBackground }) => {
+    const docScan = Boolean(documentScan);
+    const grayscale = docScan || color === false;
     const rawDensity = Number(inkDensityPercent);
     const density = Number.isFinite(rawDensity)
       ? Math.max(45, Math.min(100, Math.round(rawDensity)))
       : 100;
+    const rawThresh = Number(scanThreshold);
+    const clampedThreshold = Number.isFinite(rawThresh)
+      ? Math.max(10, Math.min(90, Math.round(rawThresh)))
+      : 52;
     const softenFills = Boolean(lightenHeavyFills);
-    const stripBg = printBackground === false || softenFills;
-    if (!grayscale && density === 100 && !stripBg) return '';
+    const stripBg = printBackground === false || softenFills || docScan;
+    if (!grayscale && density === 100 && !stripBg && !docScan) return '';
 
     const d = density / 100;
     const c = (d / (2 - d)).toFixed(4);
     const b = (2 - d).toFixed(4);
     const filterParts = [];
-    if (grayscale) filterParts.push('grayscale(100%)');
-    if (density < 100) {
-      filterParts.push(`contrast(${c})`);
-      filterParts.push(`brightness(${b})`);
+    if (docScan) {
+      const scanB = (1.0 + ((clampedThreshold - 30) / 100) * 0.72).toFixed(4);
+      filterParts.push('grayscale(100%)');
+      filterParts.push(`brightness(${scanB})`);
+      filterParts.push('contrast(4.2)');
+      if (density < 100) {
+        filterParts.push(`contrast(${c})`);
+        filterParts.push(`brightness(${b})`);
+      }
+    } else {
+      if (grayscale) filterParts.push('grayscale(100%)');
+      if (density < 100) {
+        filterParts.push(`contrast(${c})`);
+        filterParts.push(`brightness(${b})`);
+      }
     }
     const rules = [];
     if (filterParts.length > 0) {
       rules.push(`html { filter: ${filterParts.join(' ')} !important; }`);
     }
-    if (softenFills) {
+    if (softenFills || docScan) {
       rules.push(`*, *::before, *::after { box-shadow: none !important; text-shadow: none !important; }`);
       rules.push(`html, body, main, article, section, header, footer, nav, aside, div { background-image: none !important; }`);
     }
     if (stripBg) {
       rules.push(`body, main, article, section, header, footer, nav, aside, table, thead, tbody, tr, td, th { background-color: #ffffff !important; }`);
-      if (softenFills) {
-        rules.push(`th, td, blockquote, pre, code { border-color: #cbd5e1 !important; }`);
+      if (softenFills || docScan) {
+        rules.push(`th, td, blockquote, pre, code { border-color: ${docScan ? '#000000' : '#cbd5e1'} !important; }`);
       }
     }
     return `@media print { ${rules.join(' ')} }`;
@@ -3299,6 +3315,10 @@ function registerIpcHandlers() {
     const inkDensityPercent = Number.isFinite(Number(raw.inkDensityPercent))
       ? Math.max(45, Math.min(100, Math.round(Number(raw.inkDensityPercent))))
       : 100;
+    const documentScan = Boolean(raw.documentScan);
+    const scanThreshold = Number.isFinite(Number(raw.scanThreshold))
+      ? Math.max(10, Math.min(90, Math.round(Number(raw.scanThreshold))))
+      : 52;
     const lightenHeavyFills = Boolean(raw.lightenHeavyFills);
     const copies = Number.isFinite(Number(raw.copies))
       ? Math.max(1, Math.min(99, Math.round(Number(raw.copies))))
@@ -3329,8 +3349,8 @@ function registerIpcHandlers() {
       : undefined;
     const opts = {
       silent: Boolean(raw.deviceName),
-      printBackground: raw.printBackground !== false && !lightenHeavyFills,
-      color: raw.color !== false,
+      printBackground: raw.printBackground !== false && !lightenHeavyFills && !documentScan,
+      color: raw.color !== false && !documentScan,
       landscape: Boolean(raw.landscape),
       copies,
       scaleFactor,
@@ -3355,9 +3375,11 @@ function registerIpcHandlers() {
       color: opts.color,
       inkDensityPercent,
       lightenHeavyFills,
+      documentScan,
+      scanThreshold,
       printBackground: opts.printBackground,
     });
-    return { opts, pageSize, duplexMode, marginsMm, qualityPreset, inkDensityPercent, lightenHeavyFills, inkCss };
+    return { opts, pageSize, duplexMode, marginsMm, qualityPreset, inkDensityPercent, lightenHeavyFills, documentScan, scanThreshold, inkCss };
   };
 
   ipcMain.handle('print:get-printers', async (event) => {
