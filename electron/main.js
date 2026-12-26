@@ -3255,9 +3255,51 @@ function registerIpcHandlers() {
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  const PRINT_ALLOWED_QUALITY_PRESETS = new Set(['best', 'normal', 'eco', 'draft']);
+  const buildInjectedPrintInkCss = ({ color, inkDensityPercent, lightenHeavyFills, printBackground }) => {
+    const grayscale = color === false;
+    const rawDensity = Number(inkDensityPercent);
+    const density = Number.isFinite(rawDensity)
+      ? Math.max(45, Math.min(100, Math.round(rawDensity)))
+      : 100;
+    const softenFills = Boolean(lightenHeavyFills);
+    const stripBg = printBackground === false || softenFills;
+    if (!grayscale && density === 100 && !stripBg) return '';
+
+    const d = density / 100;
+    const c = (d / (2 - d)).toFixed(4);
+    const b = (2 - d).toFixed(4);
+    const filterParts = [];
+    if (grayscale) filterParts.push('grayscale(100%)');
+    if (density < 100) {
+      filterParts.push(`contrast(${c})`);
+      filterParts.push(`brightness(${b})`);
+    }
+    const rules = [];
+    if (filterParts.length > 0) {
+      rules.push(`html { filter: ${filterParts.join(' ')} !important; }`);
+    }
+    if (softenFills) {
+      rules.push(`*, *::before, *::after { box-shadow: none !important; text-shadow: none !important; }`);
+      rules.push(`html, body, main, article, section, header, footer, nav, aside, div { background-image: none !important; }`);
+    }
+    if (stripBg) {
+      rules.push(`body, main, article, section, header, footer, nav, aside, table, thead, tbody, tr, td, th { background-color: #ffffff !important; }`);
+      if (softenFills) {
+        rules.push(`th, td, blockquote, pre, code { border-color: #cbd5e1 !important; }`);
+      }
+    }
+    return `@media print { ${rules.join(' ')} }`;
+  };
+
   const buildValidatedPrintOptions = (raw = {}) => {
     const pageSize = PRINT_ALLOWED_PAPER_SIZES.has(raw.pageSize) ? raw.pageSize : 'A4';
     const duplexMode = PRINT_ALLOWED_DUPLEX.has(raw.duplexMode) ? raw.duplexMode : 'simplex';
+    const qualityPreset = PRINT_ALLOWED_QUALITY_PRESETS.has(raw.qualityPreset) ? raw.qualityPreset : 'normal';
+    const inkDensityPercent = Number.isFinite(Number(raw.inkDensityPercent))
+      ? Math.max(45, Math.min(100, Math.round(Number(raw.inkDensityPercent))))
+      : 100;
+    const lightenHeavyFills = Boolean(raw.lightenHeavyFills);
     const copies = Number.isFinite(Number(raw.copies))
       ? Math.max(1, Math.min(99, Math.round(Number(raw.copies))))
       : 1;
@@ -3287,7 +3329,7 @@ function registerIpcHandlers() {
       : undefined;
     const opts = {
       silent: Boolean(raw.deviceName),
-      printBackground: raw.printBackground !== false,
+      printBackground: raw.printBackground !== false && !lightenHeavyFills,
       color: raw.color !== false,
       landscape: Boolean(raw.landscape),
       copies,
@@ -3309,7 +3351,13 @@ function registerIpcHandlers() {
       opts.headerTemplate = `<div style="width:100%;font-size:8px;color:#64748B;padding:0 10mm;display:flex;justify-content:space-between;font-family:Arial,sans-serif;"><span>${safeTitle}</span><span class="date"></span></div>`;
       opts.footerTemplate = `<div style="width:100%;font-size:8px;color:#64748B;padding:0 10mm;display:flex;justify-content:space-between;font-family:Arial,sans-serif;"><span style="max-width:75%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${safeUrl}</span><span><span class="pageNumber"></span> / <span class="totalPages"></span></span></div>`;
     }
-    return { opts, pageSize, duplexMode, marginsMm };
+    const inkCss = buildInjectedPrintInkCss({
+      color: opts.color,
+      inkDensityPercent,
+      lightenHeavyFills,
+      printBackground: opts.printBackground,
+    });
+    return { opts, pageSize, duplexMode, marginsMm, qualityPreset, inkDensityPercent, lightenHeavyFills, inkCss };
   };
 
   ipcMain.handle('print:get-printers', async (event) => {
@@ -3339,20 +3387,34 @@ function registerIpcHandlers() {
     if (!wc || wc.isDestroyed()) {
       return { ok: false, error: browserLanguage === 'en' ? 'Tab view is not available.' : 'نمای صفحه برای چاپ در دسترس نیست.' };
     }
-    const { opts } = buildValidatedPrintOptions(options);
-    return new Promise((resolve) => {
-      try {
-        wc.print(opts, (success, failureReason) => {
-          if (success) {
-            resolve({ ok: true });
-          } else {
-            resolve({ ok: false, canceled: failureReason === 'cancelled', error: failureReason || 'Print failed' });
-          }
-        });
-      } catch (err) {
-        resolve({ ok: false, error: err?.message || 'Print failed' });
+    const { opts, inkCss } = buildValidatedPrintOptions(options);
+    let injectedCssKey = null;
+    try {
+      if (inkCss) {
+        injectedCssKey = await wc.insertCSS(inkCss);
       }
-    });
+      return await new Promise((resolve) => {
+        try {
+          wc.print(opts, (success, failureReason) => {
+            if (success) {
+              resolve({ ok: true });
+            } else {
+              resolve({ ok: false, canceled: failureReason === 'cancelled', error: failureReason || 'Print failed' });
+            }
+          });
+        } catch (err) {
+          resolve({ ok: false, error: err?.message || 'Print failed' });
+        }
+      });
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Print failed' };
+    } finally {
+      if (injectedCssKey && !wc.isDestroyed()) {
+        try {
+          await wc.removeInsertedCSS(injectedCssKey);
+        } catch {}
+      }
+    }
   });
 
   ipcMain.handle('print:save-tab-pdf', async (event, { tabId, suggestedName, options } = {}) => {
@@ -3364,6 +3426,7 @@ function registerIpcHandlers() {
     if (!wc || wc.isDestroyed()) {
       return { ok: false, error: browserLanguage === 'en' ? 'Tab view is not available.' : 'نمای صفحه برای ذخیره PDF در دسترس نیست.' };
     }
+    let injectedCssKey = null;
     try {
       const cleanName = String(suggestedName || 'page.pdf')
         .replace(/[\\/:*?"<>|]/g, '_')
@@ -3377,7 +3440,10 @@ function registerIpcHandlers() {
       if (saveRes.canceled || !saveRes.filePath) {
         return { ok: false, canceled: true };
       }
-      const { opts, pageSize, marginsMm } = buildValidatedPrintOptions(options);
+      const { opts, pageSize, marginsMm, inkCss } = buildValidatedPrintOptions(options);
+      if (inkCss) {
+        injectedCssKey = await wc.insertCSS(inkCss);
+      }
       const pdfBuf = await wc.printToPDF({
         printBackground: opts.printBackground,
         landscape: opts.landscape,
@@ -3397,6 +3463,12 @@ function registerIpcHandlers() {
       return { ok: true, filePath: saveRes.filePath, fileSizeBytes: pdfBuf.length };
     } catch (err) {
       return { ok: false, error: err?.message || 'Save as PDF failed' };
+    } finally {
+      if (injectedCssKey && !wc.isDestroyed()) {
+        try {
+          await wc.removeInsertedCSS(injectedCssKey);
+        } catch {}
+      }
     }
   });
 
@@ -3420,7 +3492,7 @@ function registerIpcHandlers() {
       const bottomMm = Number.isFinite(Number(marginsMm.bottom)) ? Math.max(0, Math.min(50, Number(marginsMm.bottom))) : 12;
       const leftMm = Number.isFinite(Number(marginsMm.left)) ? Math.max(0, Math.min(50, Number(marginsMm.left))) : 12;
       const orient = opts.landscape ? 'landscape' : 'portrait';
-      const grayCss = opts.color ? '' : 'filter: grayscale(100%);';
+      const grayCss = payload.preFiltered || opts.color ? '' : 'filter: grayscale(100%);';
       const scaleNum = Math.max(0.25, Math.min(2, opts.scaleFactor / 100));
       const headerText = opts.displayHeaderFooter ? escapePrintHtml(String(payload.options?.headerTitle || '')) : '';
       const footerText = opts.displayHeaderFooter ? escapePrintHtml(String(payload.options?.footerUrl || '')) : '';

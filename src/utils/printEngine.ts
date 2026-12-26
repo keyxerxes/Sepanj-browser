@@ -11,6 +11,7 @@ export type PrintMarginMode = 'default' | 'none' | 'minimum' | 'custom';
 export type PrintColorMode = 'color' | 'grayscale';
 export type PrintDuplexMode = 'simplex' | 'longEdge' | 'shortEdge';
 export type PrintPageRangeMode = 'all' | 'current' | 'custom';
+export type PrintQualityPreset = 'best' | 'normal' | 'eco' | 'draft';
 
 export interface PrintMarginsMm {
   top: number;
@@ -36,6 +37,9 @@ export interface PrintSettings {
   marginMode: PrintMarginMode;
   customMarginsMm: PrintMarginsMm;
   colorMode: PrintColorMode;
+  qualityPreset: PrintQualityPreset;
+  inkDensityPercent: number;
+  lightenHeavyFills: boolean;
   scalePercent: number;
   headersFooters: boolean;
   backgroundGraphics: boolean;
@@ -79,6 +83,24 @@ export const PAPER_SIZES_MM: Record<PrintPaperSize, { w: number; h: number; labe
   Legal: { w: 215.9, h: 355.6, label: 'Legal (8.5 × 14 in)' },
 };
 
+export const MIN_INK_DENSITY_PERCENT = 45;
+export const MAX_INK_DENSITY_PERCENT = 100;
+
+export const PRINT_QUALITY_PRESETS: Record<
+  PrintQualityPreset,
+  {
+    inkDensityPercent: number;
+    lightenHeavyFills: boolean;
+    renderWidth: number;
+    jpegQuality: number;
+  }
+> = {
+  best: { inkDensityPercent: 100, lightenHeavyFills: false, renderWidth: 1850, jpegQuality: 0.96 },
+  normal: { inkDensityPercent: 100, lightenHeavyFills: false, renderWidth: 1480, jpegQuality: 0.92 },
+  eco: { inkDensityPercent: 78, lightenHeavyFills: true, renderWidth: 1480, jpegQuality: 0.9 },
+  draft: { inkDensityPercent: 62, lightenHeavyFills: true, renderWidth: 1200, jpegQuality: 0.84 },
+};
+
 export const DEFAULT_PRINT_SETTINGS: PrintSettings = {
   destination: SAVE_AS_PDF_PRINTER_ID,
   copies: 1,
@@ -89,6 +111,9 @@ export const DEFAULT_PRINT_SETTINGS: PrintSettings = {
   marginMode: 'default',
   customMarginsMm: { top: 12, right: 12, bottom: 12, left: 12 },
   colorMode: 'color',
+  qualityPreset: 'normal',
+  inkDensityPercent: 100,
+  lightenHeavyFills: false,
   scalePercent: 100,
   headersFooters: false,
   backgroundGraphics: true,
@@ -313,6 +338,242 @@ export function sanitizePrintFilename(rawTitle: string): string {
   return `${cleaned || 'document'}.pdf`;
 }
 
+export interface ResolvedInkProfile {
+  qualityPreset: PrintQualityPreset;
+  grayscale: boolean;
+  inkDensityPercent: number;
+  densityFactor: number;
+  lightenHeavyFills: boolean;
+  cssContrast: number;
+  cssBrightness: number;
+  cssFilter: string;
+  renderWidth: number;
+  jpegQuality: number;
+  isLosslessDefault: boolean;
+  estimatedInkSavingsPercent: number;
+}
+
+export function normalizeQualityPreset(value: unknown): PrintQualityPreset {
+  if (value === 'best' || value === 'eco' || value === 'draft' || value === 'normal') {
+    return value;
+  }
+  return 'normal';
+}
+
+export function estimateInkSavingsPercent(
+  settings: Pick<
+    PrintSettings,
+    'colorMode' | 'inkDensityPercent' | 'lightenHeavyFills' | 'backgroundGraphics'
+  >
+): number {
+  const density = clampPrintNumber(
+    settings.inkDensityPercent,
+    MIN_INK_DENSITY_PERCENT,
+    MAX_INK_DENSITY_PERCENT,
+    100
+  );
+  let savings = 0;
+  if (settings.colorMode === 'grayscale') savings += 10;
+  savings += Math.round((100 - density) * 0.72);
+  if (settings.lightenHeavyFills) savings += 11;
+  if (!settings.backgroundGraphics) savings += 9;
+  return Math.max(0, Math.min(65, savings));
+}
+
+/**
+ * Resolves exact linear ink-coverage scaling parameters.
+ * CSS chain `contrast(c) brightness(b)` with c = d/(2-d) and b = 2-d maps:
+ *   white (1.0) -> 1.0 (zero background tint)
+ *   black (0.0) -> 1 - d (exact d ink coverage, e.g. 78% => crisp #383838)
+ */
+export function resolveInkProfile(
+  settings: Pick<
+    PrintSettings,
+    'colorMode' | 'qualityPreset' | 'inkDensityPercent' | 'lightenHeavyFills' | 'backgroundGraphics'
+  >
+): ResolvedInkProfile {
+  const qualityPreset = normalizeQualityPreset(settings.qualityPreset);
+  const presetSpec = PRINT_QUALITY_PRESETS[qualityPreset];
+  const grayscale = settings.colorMode === 'grayscale';
+  const inkDensityPercent = clampPrintNumber(
+    settings.inkDensityPercent,
+    MIN_INK_DENSITY_PERCENT,
+    MAX_INK_DENSITY_PERCENT,
+    presetSpec.inkDensityPercent
+  );
+  const densityFactor = inkDensityPercent / 100;
+  const lightenHeavyFills = Boolean(settings.lightenHeavyFills);
+
+  // Exact linear ink scaling in CSS: pure white stays #FFFFFF while blacks lighten cleanly
+  const cssContrast = Number((densityFactor / (2 - densityFactor)).toFixed(4));
+  const cssBrightness = Number((2 - densityFactor).toFixed(4));
+
+  const filters: string[] = [];
+  if (grayscale) filters.push('grayscale(100%)');
+  if (inkDensityPercent < 100) {
+    filters.push(`contrast(${cssContrast})`);
+    filters.push(`brightness(${cssBrightness})`);
+  }
+  if (!settings.backgroundGraphics && !grayscale && inkDensityPercent === 100) {
+    filters.push('brightness(1.03)');
+  }
+
+  return {
+    qualityPreset,
+    grayscale,
+    inkDensityPercent,
+    densityFactor,
+    lightenHeavyFills,
+    cssContrast,
+    cssBrightness,
+    cssFilter: filters.length > 0 ? filters.join(' ') : 'none',
+    renderWidth: presetSpec.renderWidth,
+    jpegQuality: presetSpec.jpegQuality,
+    isLosslessDefault: !grayscale && inkDensityPercent === 100 && !lightenHeavyFills,
+    estimatedInkSavingsPercent: estimateInkSavingsPercent({
+      colorMode: settings.colorMode,
+      inkDensityPercent,
+      lightenHeavyFills,
+      backgroundGraphics: settings.backgroundGraphics,
+    }),
+  };
+}
+
+/**
+ * Applies exact linear ink-density scaling and optional edge-aware heavy-fill softening
+ * directly to an RGBA pixel buffer (in-place on `out`, leaving `src` intact).
+ * Thin dark text strokes touch light paper neighbors and remain crisp; large dark solid
+ * fills have all 4 cardinal neighbors dark and are gently lightened to save toner/ink.
+ */
+export function applyInkSaverToRgba(
+  src: Uint8ClampedArray,
+  out: Uint8ClampedArray,
+  width: number,
+  height: number,
+  profile: Pick<ResolvedInkProfile, 'grayscale' | 'densityFactor' | 'lightenHeavyFills'>
+): void {
+  const safeW = Math.max(0, Math.floor(width));
+  const safeH = Math.max(0, Math.floor(height));
+  const totalPixels = safeW * safeH;
+  if (totalPixels === 0 || src.length < totalPixels * 4 || out.length < totalPixels * 4) return;
+
+  const density = Math.max(0.45, Math.min(1, profile.densityFactor));
+  const toGray = Boolean(profile.grayscale);
+  const softenFills = Boolean(profile.lightenHeavyFills);
+
+  if (!toGray && density >= 0.999 && !softenFills) {
+    out.set(src.subarray(0, totalPixels * 4));
+    return;
+  }
+
+  // Precompute luminance only when softening solid dark fills
+  let luma: Uint8Array | null = null;
+  if (softenFills && safeW >= 3 && safeH >= 3) {
+    luma = new Uint8Array(totalPixels);
+    for (let i = 0; i < totalPixels; i += 1) {
+      const o = i * 4;
+      luma[i] = Math.round(0.299 * src[o] + 0.587 * src[o + 1] + 0.114 * src[o + 2]);
+    }
+  }
+
+  for (let y = 0; y < safeH; y += 1) {
+    const rowOff = y * safeW;
+    const interiorY = y > 0 && y < safeH - 1;
+    for (let x = 0; x < safeW; x += 1) {
+      const idx = rowOff + x;
+      const o = idx * 4;
+      const r = src[o];
+      const g = src[o + 1];
+      const b = src[o + 2];
+      const a = src[o + 3];
+
+      let pixelDensity = density;
+      if (luma && interiorY && x > 0 && x < safeW - 1) {
+        const lum = luma[idx];
+        // Only soften genuinely dark interior fill pixels surrounded on all 4 sides by dark pixels.
+        // Thin text strokes touch bright background on >=1 side, keeping text crisp & readable.
+        if (lum < 155) {
+          const nUp = luma[idx - safeW];
+          const nDown = luma[idx + safeW];
+          const nLeft = luma[idx - 1];
+          const nRight = luma[idx + 1];
+          if (nUp < 165 && nDown < 165 && nLeft < 165 && nRight < 165) {
+            pixelDensity = Math.max(0.28, density * 0.56);
+          }
+        }
+      }
+
+      if (toGray) {
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        const nextVal = Math.round(255 - (255 - lum) * pixelDensity);
+        out[o] = nextVal;
+        out[o + 1] = nextVal;
+        out[o + 2] = nextVal;
+      } else {
+        out[o] = Math.round(255 - (255 - r) * pixelDensity);
+        out[o + 1] = Math.round(255 - (255 - g) * pixelDensity);
+        out[o + 2] = Math.round(255 - (255 - b) * pixelDensity);
+      }
+      out[o + 3] = a;
+    }
+  }
+}
+
+export function buildWebPrintFilterCss(options: {
+  color?: boolean;
+  inkDensityPercent?: number;
+  lightenHeavyFills?: boolean;
+  printBackground?: boolean;
+}): string {
+  const grayscale = options.color === false;
+  const density = clampPrintNumber(
+    Number(options.inkDensityPercent ?? 100),
+    MIN_INK_DENSITY_PERCENT,
+    MAX_INK_DENSITY_PERCENT,
+    100
+  );
+  const lightenFills = Boolean(options.lightenHeavyFills);
+  const stripBackground = options.printBackground === false || lightenFills;
+
+  if (!grayscale && density === 100 && !stripBackground) {
+    return '';
+  }
+
+  const d = density / 100;
+  const c = (d / (2 - d)).toFixed(4);
+  const b = (2 - d).toFixed(4);
+  const filterParts: string[] = [];
+  if (grayscale) filterParts.push('grayscale(100%)');
+  if (density < 100) {
+    filterParts.push(`contrast(${c})`);
+    filterParts.push(`brightness(${b})`);
+  }
+
+  const rules: string[] = [];
+  if (filterParts.length > 0) {
+    rules.push(`html { filter: ${filterParts.join(' ')} !important; }`);
+  }
+  if (lightenFills) {
+    rules.push(
+      `*, *::before, *::after { box-shadow: none !important; text-shadow: none !important; }`
+    );
+    rules.push(
+      `html, body, main, article, section, header, footer, nav, aside, div { background-image: none !important; }`
+    );
+  }
+  if (stripBackground) {
+    rules.push(
+      `body, main, article, section, header, footer, nav, aside, table, thead, tbody, tr, td, th { background-color: #ffffff !important; }`
+    );
+    if (lightenFills) {
+      rules.push(
+        `th, td, blockquote, pre, code { border-color: #cbd5e1 !important; }`
+      );
+    }
+  }
+  return `@media print { ${rules.join(' ')} }`;
+}
+
 export interface ElectronPrintJobOptions {
   silent: boolean;
   deviceName?: string;
@@ -321,6 +582,10 @@ export interface ElectronPrintJobOptions {
   pageSize: PrintPaperSize;
   marginsMm: PrintMarginsMm;
   color: boolean;
+  qualityPreset: PrintQualityPreset;
+  inkDensityPercent: number;
+  lightenHeavyFills: boolean;
+  estimatedInkSavingsPercent: number;
   scaleFactor: number;
   duplexMode: PrintDuplexMode;
   printBackground: boolean;
@@ -342,6 +607,7 @@ export function buildElectronPrintOptions(
     selected.ok && settings.pageRangeMode !== 'all'
       ? compressPagesToRanges(selected.pages)
       : undefined;
+  const inkProfile = resolveInkProfile(settings);
 
   return {
     silent: false,
@@ -350,7 +616,11 @@ export function buildElectronPrintOptions(
     landscape: settings.orientation === 'landscape',
     pageSize: PAPER_SIZES_MM[settings.paperSize] ? settings.paperSize : 'A4',
     marginsMm: resolveMarginsMm(settings),
-    color: settings.colorMode !== 'grayscale',
+    color: !inkProfile.grayscale,
+    qualityPreset: inkProfile.qualityPreset,
+    inkDensityPercent: inkProfile.inkDensityPercent,
+    lightenHeavyFills: inkProfile.lightenHeavyFills,
+    estimatedInkSavingsPercent: inkProfile.estimatedInkSavingsPercent,
     scaleFactor: clampPrintNumber(settings.scalePercent, 25, 200, 100),
     duplexMode:
       settings.duplexMode === 'longEdge' || settings.duplexMode === 'shortEdge'

@@ -95,11 +95,16 @@ import {
 } from './timeMirrorEngine';
 import {
   DEFAULT_PRINT_SETTINGS,
+  PRINT_QUALITY_PRESETS,
   SAVE_AS_PDF_PRINTER_ID,
+  applyInkSaverToRgba,
   buildElectronPrintOptions,
+  buildWebPrintFilterCss,
+  estimateInkSavingsPercent,
   estimatePhysicalSheets,
   getPaperDimensionsMm,
   parsePrintPageRanges,
+  resolveInkProfile,
   resolveMarginsMm,
   resolveSelectedPages,
   sanitizePrintFilename,
@@ -2331,6 +2336,143 @@ test('sanitizes, targets, schedules, and gates remote global announcements safel
   assert.ok(mainSrc.indexOf('function isMainUiSender(event)') < mainSrc.indexOf('function registerIpcHandlers()'));
   assert.ok(mainSrc.includes('}).catch((err) => {'));
 });
+
+test('computes readable linear ink-saving profiles, softens heavy dark fills while keeping thin text crisp, and cleans up native print CSS', async () => {
+  const fs = await import('node:fs');
+
+  // Default profile is lossless with 0% estimated savings
+  const baseProfile = resolveInkProfile(DEFAULT_PRINT_SETTINGS);
+  assert.equal(baseProfile.isLosslessDefault, true);
+  assert.equal(baseProfile.cssFilter, 'none');
+  assert.equal(baseProfile.estimatedInkSavingsPercent, 0);
+
+  // Eco grayscale profile reduces darkness measurably while keeping pure white at 1.0 and black readable
+  const ecoProfile = resolveInkProfile({
+    colorMode: 'grayscale',
+    qualityPreset: 'eco',
+    inkDensityPercent: PRINT_QUALITY_PRESETS.eco.inkDensityPercent,
+    lightenHeavyFills: true,
+    backgroundGraphics: true,
+  });
+  assert.equal(ecoProfile.isLosslessDefault, false);
+  assert.equal(ecoProfile.inkDensityPercent, 78);
+  assert.ok(ecoProfile.cssFilter.includes('grayscale(100%)'));
+  // Exact algebra check: b * ((1 - 0.5) * c + 0.5) === 1 (pure white stays pure white)
+  const whiteOut = ecoProfile.cssBrightness * ((1 - 0.5) * ecoProfile.cssContrast + 0.5);
+  const blackOut = ecoProfile.cssBrightness * ((0 - 0.5) * ecoProfile.cssContrast + 0.5);
+  assert.ok(Math.abs(whiteOut - 1) < 0.002);
+  assert.ok(Math.abs(blackOut - 0.22) < 0.005); // 78% ink density => 22% luminance (~#383838 crisp charcoal)
+  assert.ok(ecoProfile.estimatedInkSavingsPercent >= 30 && ecoProfile.estimatedInkSavingsPercent <= 65);
+
+  // Lower clamp protects readability (never allows <45% ink density)
+  const clamped = resolveInkProfile({
+    colorMode: 'grayscale',
+    qualityPreset: 'draft',
+    inkDensityPercent: 5,
+    lightenHeavyFills: true,
+    backgroundGraphics: false,
+  });
+  assert.equal(clamped.inkDensityPercent, 45);
+  assert.equal(
+    estimateInkSavingsPercent({
+      colorMode: 'grayscale',
+      inkDensityPercent: 45,
+      lightenHeavyFills: true,
+      backgroundGraphics: false,
+    }),
+    65
+  );
+
+  // Pixel-level edge-aware heavy-fill softening on a 5x5 image:
+  // Center (2,2) is surrounded by a solid black 5x5 block; row 0 or isolated edge stroke touches white paper.
+  const w = 7;
+  const h = 5;
+  const src = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i += 1) {
+    src[i * 4] = 255;
+    src[i * 4 + 1] = 255;
+    src[i * 4 + 2] = 255;
+    src[i * 4 + 3] = 255;
+  }
+  // Solid 5x5 black block at x=0..4, y=0..4
+  for (let y = 0; y < 5; y += 1) {
+    for (let x = 0; x < 5; x += 1) {
+      const o = (y * w + x) * 4;
+      src[o] = 0;
+      src[o + 1] = 0;
+      src[o + 2] = 0;
+    }
+  }
+  // Thin 1px vertical black stroke at x=6, y=1..3 (surrounded by white paper on left!)
+  for (let y = 1; y <= 3; y += 1) {
+    const o = (y * w + 6) * 4;
+    src[o] = 0;
+    src[o + 1] = 0;
+    src[o + 2] = 0;
+  }
+  const out = new Uint8ClampedArray(src.length);
+  applyInkSaverToRgba(src, out, w, h, {
+    grayscale: true,
+    densityFactor: 0.78,
+    lightenHeavyFills: true,
+  });
+
+  // Interior fill pixel (2,2) should be substantially lighter than the thin text stroke pixel (6,2)
+  const fillVal = out[(2 * w + 2) * 4];
+  const strokeVal = out[(2 * w + 6) * 4];
+  const whiteVal = out[(0 * w + 5) * 4];
+  assert.equal(whiteVal, 255); // Pure white paper untouched
+  assert.equal(strokeVal, 56); // Thin black text stays crisp dark charcoal (#383838)
+  assert.ok(fillVal > strokeVal + 70); // Solid dark block lightened dramatically to save toner
+
+  // Lossless copy check when color + 100% + no fill softening
+  const losslessOut = new Uint8ClampedArray(src.length);
+  applyInkSaverToRgba(src, losslessOut, w, h, {
+    grayscale: false,
+    densityFactor: 1,
+    lightenHeavyFills: false,
+  });
+  assert.deepEqual(losslessOut, src);
+
+  // Sanitized web print CSS builder
+  assert.equal(buildWebPrintFilterCss({ color: true, inkDensityPercent: 100, printBackground: true }), '');
+  const ecoCss = buildWebPrintFilterCss({
+    color: false,
+    inkDensityPercent: 78,
+    lightenHeavyFills: true,
+    printBackground: true,
+  });
+  assert.ok(ecoCss.startsWith('@media print {'));
+  assert.ok(ecoCss.includes('grayscale(100%)'));
+  assert.ok(ecoCss.includes('contrast('));
+  assert.ok(ecoCss.includes('background-color: #ffffff !important'));
+
+  // Electron print option forwarding
+  const ecoOpts = buildElectronPrintOptions(
+    {
+      ...DEFAULT_PRINT_SETTINGS,
+      colorMode: 'grayscale',
+      qualityPreset: 'eco',
+      inkDensityPercent: 78,
+      lightenHeavyFills: true,
+    },
+    3,
+    1
+  );
+  assert.equal(ecoOpts.color, false);
+  assert.equal(ecoOpts.qualityPreset, 'eco');
+  assert.equal(ecoOpts.inkDensityPercent, 78);
+  assert.equal(ecoOpts.lightenHeavyFills, true);
+  assert.ok(ecoOpts.estimatedInkSavingsPercent >= 30);
+
+  // Verify electron/main.js injects strictly sanitized CSS and ALWAYS cleans it up in finally
+  const mainSrc = fs.readFileSync(new URL('../../electron/main.js', import.meta.url), 'utf8');
+  assert.ok(mainSrc.includes('buildInjectedPrintInkCss'));
+  assert.ok(mainSrc.includes('wc.insertCSS(inkCss)'));
+  assert.ok(mainSrc.includes('wc.removeInsertedCSS(injectedCssKey)'));
+  assert.ok(mainSrc.includes('payload.preFiltered || opts.color'));
+});
+
 
 
 
