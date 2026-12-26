@@ -7,7 +7,6 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const AdmZip = require('adm-zip');
 
 function extractChromeExtensionId(input) {
   const trimmed = String(input || '').trim();
@@ -65,6 +64,7 @@ function extractZipSafely(zipBuffer, destDir) {
   const MAX_UNCOMPRESSED_BYTES = 120 * 1024 * 1024;
   let totalUncompressed = 0;
 
+  const AdmZip = require('adm-zip');
   const zip = new AdmZip(zipBuffer);
   const entries = zip.getEntries();
   if (entries.length > MAX_ENTRIES) {
@@ -82,6 +82,10 @@ function extractZipSafely(zipBuffer, destDir) {
     if (entry.isDirectory) {
       fs.mkdirSync(targetPath, { recursive: true });
     } else {
+      const declaredSize = Number(entry.header?.size || 0);
+      if (declaredSize > MAX_UNCOMPRESSED_BYTES || totalUncompressed + declaredSize > MAX_UNCOMPRESSED_BYTES) {
+        throw new Error('Extension archive exceeds maximum extracted size limit');
+      }
       const data = entry.getData();
       totalUncompressed += data.length;
       if (totalUncompressed > MAX_UNCOMPRESSED_BYTES) {
@@ -103,9 +107,13 @@ const CLEAN_CHROME_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36';
 
 function loadLocaleMessages(extDir, defaultLocale) {
+  const resolvedExt = path.resolve(extDir);
   const candidates = [defaultLocale, 'en', 'en_US', 'en-US', 'fa'].filter(Boolean);
   for (const loc of candidates) {
-    const msgFile = path.join(extDir, '_locales', String(loc), 'messages.json');
+    const cleanLoc = String(loc).trim();
+    if (!/^[A-Za-z0-9_-]{1,24}$/.test(cleanLoc)) continue;
+    const msgFile = path.resolve(resolvedExt, '_locales', cleanLoc, 'messages.json');
+    if (!msgFile.startsWith(resolvedExt + path.sep)) continue;
     if (fs.existsSync(msgFile)) {
       try {
         return JSON.parse(fs.readFileSync(msgFile, 'utf-8'));
@@ -227,17 +235,32 @@ async function downloadCrxFromWebStore(
     `https://clients2.google.com/service/update2/crx?response=redirect&prodversion=${encodeURIComponent(chromeVersion)}` +
     `&acceptformat=crx2,crx3&x=id%3D${encodeURIComponent(id)}%26uc`;
 
-  const response = await fetchImpl(url, {
-    redirect: 'follow',
-    headers: {
-      'User-Agent': CLEAN_CHROME_UA,
-    },
-  });
-  if (!response.ok) {
-    throw new Error(`Chrome Web Store download failed (${response.status})`);
+  const MAX_CRX_BYTES = 60 * 1024 * 1024;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30000);
+  try {
+    const response = await fetchImpl(url, {
+      redirect: 'follow',
+      signal: controller.signal,
+      headers: {
+        'User-Agent': CLEAN_CHROME_UA,
+      },
+    });
+    if (!response.ok) {
+      throw new Error(`Chrome Web Store download failed (${response.status})`);
+    }
+    const contentLen = Number(response.headers?.get?.('content-length') || 0);
+    if (contentLen > MAX_CRX_BYTES) {
+      throw new Error('Extension package exceeds maximum allowed size (60 MB)');
+    }
+    const arrayBuffer = await response.arrayBuffer();
+    if (arrayBuffer.byteLength > MAX_CRX_BYTES) {
+      throw new Error('Extension package exceeds maximum allowed size (60 MB)');
+    }
+    return { id, crxBuffer: Buffer.from(arrayBuffer) };
+  } finally {
+    clearTimeout(timeout);
   }
-  const arrayBuffer = await response.arrayBuffer();
-  return { id, crxBuffer: Buffer.from(arrayBuffer) };
 }
 
 async function installCrxBuffer(crxBuffer, extensionsRootDir, preferredId) {

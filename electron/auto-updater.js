@@ -207,6 +207,7 @@ function createAutoUpdaterController({
   shell,
   net,
   getMainWindow,
+  isMainUiSender,
   beforeInstall,
   isNationalMode,
 }) {
@@ -508,12 +509,24 @@ function createAutoUpdaterController({
     return { ok: true };
   }
 
+  function isAllowedSender(event) {
+    return typeof isMainUiSender === 'function' ? Boolean(isMainUiSender(event)) : true;
+  }
+
   function registerIpc() {
-    ipcMain.handle('updater:get-state', () => state);
-    ipcMain.handle('updater:check', () => checkForUpdates({ manual: true }));
-    ipcMain.handle('updater:download', () => downloadUpdate());
-    ipcMain.handle('updater:install', () => installUpdate());
-    ipcMain.handle('updater:open-release', (_e, url) => openReleaseUrl(url));
+    ipcMain.handle('updater:get-state', (event) => (isAllowedSender(event) ? state : null));
+    ipcMain.handle('updater:check', (event) =>
+      isAllowedSender(event) ? checkForUpdates({ manual: true }) : { ok: false, error: 'Unauthorized' }
+    );
+    ipcMain.handle('updater:download', (event) =>
+      isAllowedSender(event) ? downloadUpdate() : { ok: false, error: 'Unauthorized' }
+    );
+    ipcMain.handle('updater:install', (event) =>
+      isAllowedSender(event) ? installUpdate() : { ok: false, error: 'Unauthorized' }
+    );
+    ipcMain.handle('updater:open-release', (event, url) =>
+      isAllowedSender(event) ? openReleaseUrl(url) : { ok: false, error: 'Unauthorized' }
+    );
   }
 
   function scheduleBackgroundCheck(delayMs = 7000) {

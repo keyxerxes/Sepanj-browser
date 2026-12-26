@@ -991,25 +991,36 @@ export default function App() {
     }
   }, [activeTab?.id, activeTab?.url]);
 
-  // Persist session to localStorage
+  // Persist session to localStorage (debounced to avoid blocking rapid UI interactions)
+  const latestStateRef = useRef(state);
+  latestStateRef.current = state;
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignore quota errors
-    }
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(latestStateRef.current));
+      } catch {
+        // Ignore quota errors
+      }
+    }, 250);
+    return () => window.clearTimeout(timer);
   }, [state]);
 
-  // Optional clear-on-exit hook
+  // Flush pending session write or clear-on-exit hook
   useEffect(() => {
     const onBeforeUnload = () => {
-      if (state.privacy.clearDataOnExit) {
+      if (latestStateRef.current.privacy.clearDataOnExit) {
         localStorage.removeItem(STORAGE_KEY);
+      } else {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(latestStateRef.current));
+        } catch {
+          // Ignore quota errors
+        }
       }
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [state.privacy.clearDataOnExit]);
+  }, []);
 
   // =========================================================================
   // ELECTRON REAL WEBCONTENTSVIEW SYNCHRONIZATION

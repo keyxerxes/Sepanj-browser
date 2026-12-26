@@ -1688,11 +1688,14 @@ async function openExtensionPopupWindow(idOrRuntimeId) {
   // Ensure loaded in session
   if (!record.runtimeId && record.path && fs.existsSync(record.path)) {
     try {
-      persistentSettings.disabledExtensions = persistentSettings.disabledExtensions.filter(
-        (x) => x !== record.id
-      );
-      savePersistentSettings();
-      record = await loadExtensionDirIntoSession(record.path, record.id, record.source);
+      const nextRecord = await loadExtensionDirIntoSession(record.path, record.id, record.source);
+      if (persistentSettings.disabledExtensions.includes(record.id)) {
+        persistentSettings.disabledExtensions = persistentSettings.disabledExtensions.filter(
+          (x) => x !== record.id
+        );
+        savePersistentSettings();
+      }
+      record = nextRecord;
     } catch (err) {
       return {
         ok: false,
@@ -2310,6 +2313,9 @@ function registerIpcHandlers() {
       layoutState.splitTabId = layoutState.activeTabId;
     }
     layoutState.activeTabId = tabId;
+    if (layoutState.splitTabId === layoutState.activeTabId) {
+      layoutState.splitTabId = null;
+    }
     applySplitBounds();
     return { ok: true };
   });
@@ -2410,6 +2416,14 @@ function registerIpcHandlers() {
     if (!trimmed || isDangerousProtocol(trimmed) || trimmed.startsWith('file:')) {
       return { ok: false, error: 'Blocked or unsupported PDF URL' };
     }
+    try {
+      const parsedUrl = new URL(trimmed);
+      if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+        return { ok: false, error: 'Only HTTP/HTTPS PDF URLs are supported' };
+      }
+    } catch {
+      return { ok: false, error: 'Invalid PDF URL' };
+    }
     const evalRes = evaluateNetworkRequest(trimmed, browserConfig, 'mainFrame', '');
     if (evalRes.action === 'block') {
       return {
@@ -2438,6 +2452,10 @@ function registerIpcHandlers() {
       if (!res.ok) {
         return { ok: false, status: res.status, error: `HTTP ${res.status}` };
       }
+      const declaredLength = Number(res.headers.get('content-length') || '0');
+      if (Number.isFinite(declaredLength) && declaredLength > MAX_PDF_STUDIO_BYTES) {
+        return { ok: false, error: browserLanguage === 'en' ? 'PDF exceeds 150 MB limit.' : 'حجم فایل PDF بیش از ۱۵۰ مگابایت است.' };
+      }
       const ctype = String(res.headers.get('content-type') || '').toLowerCase();
       const buf = Buffer.from(await res.arrayBuffer());
       if (buf.length > MAX_PDF_STUDIO_BYTES) {
@@ -2465,6 +2483,19 @@ function registerIpcHandlers() {
     }
   });
 
+  const toValidatedPdfBuffer = (rawBytes) => {
+    if (!rawBytes) return null;
+    if (ArrayBuffer.isView(rawBytes)) {
+      if (rawBytes.byteLength > MAX_PDF_STUDIO_BYTES) return 'too_large';
+      return Buffer.from(rawBytes.buffer, rawBytes.byteOffset, rawBytes.byteLength);
+    }
+    if (rawBytes instanceof ArrayBuffer) {
+      if (rawBytes.byteLength > MAX_PDF_STUDIO_BYTES) return 'too_large';
+      return Buffer.from(rawBytes);
+    }
+    return null;
+  };
+
   ipcMain.handle('pdf:save-file', async (event, { fileUrl, bytes } = {}) => {
     if (!isMainUiSender(event) || typeof fileUrl !== 'string' || !bytes) {
       return { ok: false, error: 'Invalid save request' };
@@ -2478,7 +2509,13 @@ function registerIpcHandlers() {
       if (!/\.pdf$/i.test(filePath)) {
         return { ok: false, error: 'Target must have .pdf extension' };
       }
-      const buf = Buffer.from(bytes);
+      const buf = toValidatedPdfBuffer(bytes);
+      if (buf === 'too_large') {
+        return { ok: false, error: browserLanguage === 'en' ? 'PDF exceeds 150 MB limit.' : 'حجم فایل PDF بیش از ۱۵۰ مگابایت است.' };
+      }
+      if (!buf) {
+        return { ok: false, error: 'Invalid PDF byte payload' };
+      }
       fs.writeFileSync(filePath, buf);
       return { ok: true, filePath, fileSizeBytes: buf.length };
     } catch (err) {
@@ -2491,6 +2528,13 @@ function registerIpcHandlers() {
       return { ok: false, error: 'Invalid save request' };
     }
     try {
+      const buf = toValidatedPdfBuffer(bytes);
+      if (buf === 'too_large') {
+        return { ok: false, error: browserLanguage === 'en' ? 'PDF exceeds 150 MB limit.' : 'حجم فایل PDF بیش از ۱۵۰ مگابایت است.' };
+      }
+      if (!buf) {
+        return { ok: false, error: 'Invalid PDF byte payload' };
+      }
       const cleanName = String(suggestedName || 'annotated-document.pdf')
         .replace(/[\\/:*?"<>|]/g, '_')
         .slice(0, 80);
@@ -2503,7 +2547,6 @@ function registerIpcHandlers() {
       if (saveRes.canceled || !saveRes.filePath) {
         return { ok: false, canceled: true };
       }
-      const buf = Buffer.from(bytes);
       fs.writeFileSync(saveRes.filePath, buf);
       return { ok: true, filePath: saveRes.filePath, fileSizeBytes: buf.length };
     } catch (err) {
@@ -2513,14 +2556,18 @@ function registerIpcHandlers() {
 
   ipcMain.handle('tabs:reload', (event, tabId) => {
     if (!isMainUiSender(event)) return { ok: false };
-    tabViews.get(tabId)?.view?.webContents.reload();
-    return { ok: true };
+    const wc = tabViews.get(tabId)?.view?.webContents;
+    if (wc && !wc.isDestroyed()) {
+      wc.reload();
+      return { ok: true };
+    }
+    return { ok: false };
   });
 
   ipcMain.handle('tabs:back', (event, tabId) => {
     if (!isMainUiSender(event)) return { ok: false };
     const wc = tabViews.get(tabId)?.view?.webContents;
-    if (wc && (wc.navigationHistory ? wc.navigationHistory.canGoBack() : wc.canGoBack())) {
+    if (wc && !wc.isDestroyed() && (wc.navigationHistory ? wc.navigationHistory.canGoBack() : wc.canGoBack())) {
       wc.goBack();
       return { ok: true };
     }
@@ -2530,7 +2577,7 @@ function registerIpcHandlers() {
   ipcMain.handle('tabs:forward', (event, tabId) => {
     if (!isMainUiSender(event)) return { ok: false };
     const wc = tabViews.get(tabId)?.view?.webContents;
-    if (wc && (wc.navigationHistory ? wc.navigationHistory.canGoForward() : wc.canGoForward())) {
+    if (wc && !wc.isDestroyed() && (wc.navigationHistory ? wc.navigationHistory.canGoForward() : wc.canGoForward())) {
       wc.goForward();
       return { ok: true };
     }
@@ -2551,7 +2598,11 @@ function registerIpcHandlers() {
     if (!isMainUiSender(event)) return { ok: false };
     const entry = tabViews.get(tabId);
     if (entry && entry.view && !entry.sleeping) {
-      destroyTabViewOnly(tabId);
+      if (!entry.view.webContents || !entry.view.webContents.isDestroyed()) {
+        destroyTabViewOnly(tabId);
+      } else {
+        entry.view = null;
+      }
       entry.sleeping = true;
     }
     applySplitBounds();
@@ -2622,7 +2673,9 @@ function registerIpcHandlers() {
 
   // Privacy, Data Saver, National Internet Mode, Spoofing & Force Dark
   ipcMain.handle('privacy:update', (event, config) => {
-    if (!isMainUiSender(event)) return { ok: false };
+    if (!isMainUiSender(event) || !config || typeof config !== 'object' || Array.isArray(config)) {
+      return { ok: false };
+    }
     browserConfig = { ...browserConfig, ...config };
     const nextNational = Boolean(browserConfig.nationalInternetMode);
     const validEngines = ['zarebin', 'parsijoo', 'gerdoo', 'local'];
@@ -3005,6 +3058,12 @@ function registerIpcHandlers() {
       allowed = false;
     }
     if (!allowed) return { ok: false };
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      const evalRes = evaluateNetworkRequest(trimmed, browserConfig, 'other', '');
+      if (evalRes.action === 'block') {
+        return { ok: false, blocked: true, error: evalRes.reason || 'blocked' };
+      }
+    }
     try {
       mainWindow.webContents.downloadURL(trimmed);
       return { ok: true };
@@ -3413,7 +3472,11 @@ function registerIpcHandlers() {
     let injectedCssKey = null;
     try {
       if (inkCss) {
-        injectedCssKey = await wc.insertCSS(inkCss);
+        try {
+          injectedCssKey = await wc.insertCSS(inkCss);
+        } catch {
+          injectedCssKey = null;
+        }
       }
       return await new Promise((resolve) => {
         try {
@@ -3462,9 +3525,16 @@ function registerIpcHandlers() {
       if (saveRes.canceled || !saveRes.filePath) {
         return { ok: false, canceled: true };
       }
+      if (wc.isDestroyed()) {
+        return { ok: false, error: browserLanguage === 'en' ? 'Tab was closed before export finished.' : 'تب پیش از تکمیل خروجی بسته شد.' };
+      }
       const { opts, pageSize, marginsMm, inkCss } = buildValidatedPrintOptions(options);
       if (inkCss) {
-        injectedCssKey = await wc.insertCSS(inkCss);
+        try {
+          injectedCssKey = await wc.insertCSS(inkCss);
+        } catch {
+          injectedCssKey = null;
+        }
       }
       const pdfBuf = await wc.printToPDF({
         printBackground: opts.printBackground,
@@ -3772,6 +3842,7 @@ function registerIpcHandlers() {
     return installWebStoreExtensionById(idOrUrl);
   });
 
+  const MAX_CRX_FILE_BYTES = 60 * 1024 * 1024;
   ipcMain.handle('extensions:install-crx', async (event, filePath) => {
     if (!isMainUiSender(event)) return { ok: false };
     if (
@@ -3783,13 +3854,21 @@ function registerIpcHandlers() {
         browserLanguage === 'en' ? 'Invalid extension file path.' : 'مسیر فایل افزونه معتبر نیست.'
       );
     }
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile() || stat.size > MAX_CRX_FILE_BYTES) {
+      throw new Error(
+        browserLanguage === 'en'
+          ? 'Extension archive exceeds the 60 MB limit.'
+          : 'حجم فایل افزونه بیش از حد مجاز (۶۰ مگابایت) است.'
+      );
+    }
     const crxBuffer = fs.readFileSync(filePath);
     const meta = await installCrxBuffer(crxBuffer, getExtensionsDir());
     return loadExtensionDirIntoSession(meta.path, meta.id, 'crx');
   });
 
   ipcMain.handle('extensions:install-crx-dialog', async (event) => {
-    if (!isMainUiSender(event)) return { ok: false };
+    if (!isMainUiSender(event) || !mainWindow || mainWindow.isDestroyed()) return { ok: false };
     const result = await dialog.showOpenDialog(mainWindow, {
       properties: ['openFile'],
       title:
@@ -3799,13 +3878,22 @@ function registerIpcHandlers() {
       filters: [{ name: 'Chrome Extension', extensions: ['crx', 'zip'] }],
     });
     if (result.canceled || !result.filePaths[0]) return { ok: false, canceled: true };
-    const crxBuffer = fs.readFileSync(result.filePaths[0]);
+    const selectedPath = result.filePaths[0];
+    const stat = fs.statSync(selectedPath);
+    if (!stat.isFile() || stat.size > MAX_CRX_FILE_BYTES) {
+      throw new Error(
+        browserLanguage === 'en'
+          ? 'Extension archive exceeds the 60 MB limit.'
+          : 'حجم فایل افزونه بیش از حد مجاز (۶۰ مگابایت) است.'
+      );
+    }
+    const crxBuffer = fs.readFileSync(selectedPath);
     const meta = await installCrxBuffer(crxBuffer, getExtensionsDir());
     return loadExtensionDirIntoSession(meta.path, meta.id, 'crx');
   });
 
   ipcMain.handle('extensions:load-unpacked', async (event) => {
-    if (!isMainUiSender(event)) return { ok: false };
+    if (!isMainUiSender(event) || !mainWindow || mainWindow.isDestroyed()) return { ok: false };
     const result = await dialog.showOpenDialog(mainWindow, {
       properties: ['openDirectory'],
       title:
@@ -3828,15 +3916,17 @@ function registerIpcHandlers() {
     const wantEnabled = Boolean(enabled);
 
     if (wantEnabled) {
-      persistentSettings.disabledExtensions = persistentSettings.disabledExtensions.filter(
-        (x) => x !== record.id
-      );
-      savePersistentSettings();
       if (!record.runtimeId && record.path && fs.existsSync(record.path)) {
         const loaded = await session.defaultSession.loadExtension(record.path, {
           allowFileAccess: true,
         });
         record.runtimeId = loaded.id;
+      }
+      if (persistentSettings.disabledExtensions.includes(record.id)) {
+        persistentSettings.disabledExtensions = persistentSettings.disabledExtensions.filter(
+          (x) => x !== record.id
+        );
+        savePersistentSettings();
       }
       record.enabled = true;
     } else {
@@ -3864,7 +3954,7 @@ function registerIpcHandlers() {
       try {
         await session.defaultSession.removeExtension(record.runtimeId);
       } catch {}
-    } else {
+    } else if (typeof id === 'string' && id) {
       try {
         await session.defaultSession.removeExtension(id);
       } catch {}
@@ -3880,7 +3970,15 @@ function registerIpcHandlers() {
       }
     }
 
-    if (record) extensionRegistry.delete(record.id);
+    if (record) {
+      extensionRegistry.delete(record.id);
+      if (persistentSettings.disabledExtensions.includes(record.id)) {
+        persistentSettings.disabledExtensions = persistentSettings.disabledExtensions.filter(
+          (x) => x !== record.id
+        );
+        savePersistentSettings();
+      }
+    }
     emitExtensionsUpdated();
     return { ok: true };
   });
@@ -3996,6 +4094,7 @@ app.whenReady().then(async () => {
     shell,
     net,
     getMainWindow: () => mainWindow,
+    isMainUiSender,
     isNationalMode: () => Boolean(browserConfig.nationalInternetMode),
     beforeInstall: () => {
       isInstallingUpdate = true;
@@ -4069,12 +4168,14 @@ app.on('before-quit', (event) => {
   if (!mainWindow) return;
 
   try {
-    const tabsSnapshot = Array.from(tabViews.entries()).map(([id, entry]) => ({
-      id,
-      url: entry.url,
-      sleeping: entry.sleeping,
-      muted: entry.muted,
-    }));
+    const tabsSnapshot = Array.from(tabViews.entries())
+      .filter(([, entry]) => !(entry?.partition && !entry.partition.startsWith('persist:')))
+      .map(([id, entry]) => ({
+        id,
+        url: entry.url,
+        sleeping: entry.sleeping,
+        muted: entry.muted,
+      }));
     fs.writeFileSync(getSessionFilePath(), JSON.stringify({ tabs: tabsSnapshot }, null, 2));
   } catch (_) {}
 

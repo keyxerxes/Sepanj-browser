@@ -111,14 +111,28 @@ function matchesBlocklist(hostname, customDomains = []) {
 }
 
 function isLocalOrPrivateHost(hostname) {
-  const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+  let host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
   if (!host) return true;
+  if (host.startsWith('::ffff:')) {
+    const mapped = host.slice('::ffff:'.length);
+    const hexMatch = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(mapped);
+    if (hexMatch) {
+      const hi = parseInt(hexMatch[1], 16);
+      const lo = parseInt(hexMatch[2], 16);
+      host = `${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`;
+    } else {
+      host = mapped;
+    }
+  }
   if (
     host === 'localhost' ||
     host === '::1' ||
     host === '127.0.0.1' ||
     host.endsWith('.local') ||
-    host.endsWith('.internal')
+    host.endsWith('.internal') ||
+    host.startsWith('fe80:') ||
+    host.startsWith('fc') ||
+    host.startsWith('fd')
   ) {
     return true;
   }

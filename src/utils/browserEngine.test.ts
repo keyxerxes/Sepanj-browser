@@ -2574,6 +2574,130 @@ test('converts unevenly lit photos to pure white-and-black in CamScanner-style D
   assert.ok(mainSrc.includes('contrast(4.2)'));
 });
 
+test('enforces audit hardening across auto-updater, CRX installer, IPv6 privacy blocker, and main IPC guards', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const require = createRequire(import.meta.url);
+
+  // 1. Auto-updater enforces isMainUiSender when supplied
+  const { createAutoUpdaterController } = require('../../electron/auto-updater.js') as {
+    createAutoUpdaterController: (opts: Record<string, unknown>) => {
+      registerIpc: () => void;
+    };
+  };
+  const registered = new Map<string, (event: unknown, arg?: unknown) => unknown>();
+  const uiToken = { id: 'main-ui' };
+  const guestToken = { id: 'guest-tab' };
+  const updater = createAutoUpdaterController({
+    app: { getVersion: () => '1.3.0', isPackaged: false },
+    ipcMain: {
+      handle: (channel: string, fn: (event: unknown, arg?: unknown) => unknown) => {
+        registered.set(channel, fn);
+      },
+    },
+    shell: { openExternal: async () => {} },
+    net: { fetch: async () => ({ ok: false, status: 404 }) },
+    getMainWindow: () => null,
+    isMainUiSender: (event: { sender?: unknown }) => event?.sender === uiToken,
+    isNationalMode: () => true,
+  });
+  updater.registerIpc();
+  assert.equal(registered.get('updater:get-state')?.({ sender: guestToken }), null);
+  assert.ok(registered.get('updater:get-state')?.({ sender: uiToken }));
+  assert.deepEqual(registered.get('updater:check')?.({ sender: guestToken }), {
+    ok: false,
+    error: 'Unauthorized',
+  });
+  assert.deepEqual(registered.get('updater:download')?.({ sender: guestToken }), {
+    ok: false,
+    error: 'Unauthorized',
+  });
+  assert.deepEqual(registered.get('updater:install')?.({ sender: guestToken }), {
+    ok: false,
+    error: 'Unauthorized',
+  });
+  assert.deepEqual(
+    registered.get('updater:open-release')?.(
+      { sender: guestToken },
+      'https://github.com/keyxerxes/sepanj-browser/releases'
+    ),
+    { ok: false, error: 'Unauthorized' }
+  );
+
+  // 2. CRX installer rejects locale path traversal and oversized packages cleanly
+  const { readExtensionMetadata, downloadCrxFromWebStore } = require('../../electron/crx-installer.js') as {
+    readExtensionMetadata: (extDir: string, fallbackId?: string) => { name: string };
+    downloadCrxFromWebStore: (
+      id: string,
+      chromeVersion?: string,
+      fetchImpl?: () => Promise<{ ok: boolean; status: number; headers: { get: (k: string) => string }; arrayBuffer: () => Promise<ArrayBuffer> }>
+    ) => Promise<unknown>;
+  };
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sepanj-crx-audit-'));
+  try {
+    const secretFile = path.join(tmpDir, 'messages.json');
+    fs.writeFileSync(secretFile, JSON.stringify({ title: { message: 'secret' } }));
+    const extDir = path.join(tmpDir, 'ext');
+    fs.mkdirSync(extDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(extDir, 'manifest.json'),
+      JSON.stringify({ name: '__MSG_title__', version: '1.0.0', manifest_version: 3, default_locale: '../..' })
+    );
+    const travMeta = readExtensionMetadata(extDir, 'test-ext');
+    assert.equal(travMeta.name, '__MSG_title__');
+
+    fs.mkdirSync(path.join(extDir, '_locales', 'en'), { recursive: true });
+    fs.writeFileSync(
+      path.join(extDir, '_locales', 'en', 'messages.json'),
+      JSON.stringify({ title: { message: 'Hello' } })
+    );
+    const validMeta = readExtensionMetadata(extDir, 'test-ext');
+    assert.equal(validMeta.name, 'Hello');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+  await assert.rejects(
+    () =>
+      downloadCrxFromWebStore('a'.repeat(32), '132.0.0.0', async () => ({
+        ok: true,
+        status: 200,
+        headers: { get: (k: string) => (k === 'content-length' ? String(65 * 1024 * 1024) : '') },
+        arrayBuffer: async () => new ArrayBuffer(0),
+      })),
+    /60 MB/
+  );
+
+  // 3. Privacy blocker recognizes IPv4-mapped IPv6 and link-local/ULA IPv6 hosts
+  const { upgradeToHttpsIfNeeded } = require('../../electron/privacy-blocker.js') as {
+    upgradeToHttpsIfNeeded: (url: string, httpsOnly?: boolean) => string | null;
+  };
+  assert.equal(upgradeToHttpsIfNeeded('http://[::ffff:127.0.0.1]:3000/', true), null);
+  assert.equal(upgradeToHttpsIfNeeded('http://[::ffff:192.168.1.5]/', true), null);
+  assert.equal(upgradeToHttpsIfNeeded('http://[fe80::1]/', true), null);
+  assert.equal(upgradeToHttpsIfNeeded('http://[fd12:3456::1]/', true), null);
+  assert.equal(upgradeToHttpsIfNeeded('http://[fc00::abcd]/', true), null);
+  assert.equal(upgradeToHttpsIfNeeded('http://example.com/', true), 'https://example.com/');
+
+  // 4. electron/main.js audit invariants
+  const mainSrc = fs.readFileSync(new URL('../../electron/main.js', import.meta.url), 'utf8');
+  assert.ok(mainSrc.includes('isMainUiSender,'));
+  assert.ok(mainSrc.includes("entry?.partition && !entry.partition.startsWith('persist:')"));
+  assert.ok(mainSrc.includes('if (layoutState.splitTabId === layoutState.activeTabId)'));
+  assert.ok(mainSrc.includes('MAX_CRX_FILE_BYTES'));
+  assert.ok(mainSrc.includes('toValidatedPdfBuffer'));
+  assert.ok(
+    mainSrc.includes("const declaredLength = Number(res.headers.get('content-length') || '0')")
+  );
+  assert.ok(
+    mainSrc.includes("parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:'")
+  );
+  assert.ok(mainSrc.includes('injectedCssKey = await wc.insertCSS(inkCss);'));
+  assert.ok(mainSrc.includes('if (wc.isDestroyed())'));
+  assert.ok(mainSrc.includes('Array.isArray(config)'));
+  assert.ok(mainSrc.includes("evaluateNetworkRequest(trimmed, browserConfig, 'other', '')"));
+});
+
 
 
 

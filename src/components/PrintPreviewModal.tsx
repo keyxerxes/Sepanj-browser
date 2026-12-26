@@ -134,12 +134,19 @@ function ToggleRow({
 export function PrintPreviewModal({ open, source, onClose }: PrintPreviewModalProps) {
   const { dir, isEn, language, tr } = useI18n();
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const webScanCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const basePreviewImageRef = useRef<{
     width: number;
     height: number;
     data: Uint8ClampedArray;
   } | null>(null);
+  const webBaseImageRef = useRef<{
+    width: number;
+    height: number;
+    data: Uint8ClampedArray;
+  } | null>(null);
   const statusTimerRef = useRef<number | null>(null);
+  const cancelRenderRef = useRef(false);
 
   const [settings, setSettings] = useState<PrintSettings>(DEFAULT_PRINT_SETTINGS);
   const [printers, setPrinters] = useState<PrintPrinterInfo[]>([]);
@@ -151,6 +158,7 @@ export function PrintPreviewModal({ open, source, onClose }: PrintPreviewModalPr
   const [previewPageIdx, setPreviewPageIdx] = useState(0);
   const [previewZoom, setPreviewZoom] = useState(1);
   const [previewRenderTick, setPreviewRenderTick] = useState(0);
+  const [webRenderTick, setWebRenderTick] = useState(0);
   const [compareOriginal, setCompareOriginal] = useState(false);
   const [webScreenshot, setWebScreenshot] = useState<string | null>(null);
 
@@ -191,6 +199,8 @@ export function PrintPreviewModal({ open, source, onClose }: PrintPreviewModalPr
   // Reset state and fetch printers whenever the overlay opens with a new source
   useEffect(() => {
     if (!open || !source) return;
+    let active = true;
+    cancelRenderRef.current = false;
     setFeedback(null);
     setSubmitProgress(null);
     setSubmitting(false);
@@ -199,6 +209,7 @@ export function PrintPreviewModal({ open, source, onClose }: PrintPreviewModalPr
     setCompareOriginal(false);
     setWebScreenshot(null);
     basePreviewImageRef.current = null;
+    webBaseImageRef.current = null;
     setSettings((prev) => ({
       ...DEFAULT_PRINT_SETTINGS,
       paperSize: prev.paperSize,
@@ -222,11 +233,16 @@ export function PrintPreviewModal({ open, source, onClose }: PrintPreviewModalPr
       bridge
         .getPrinters()
         .then((res) => {
+          if (!active) return;
           const list = Array.isArray(res?.printers) ? res.printers : [];
           setPrinters(list);
         })
-        .catch(() => setPrinters([]))
-        .finally(() => setLoadingPrinters(false));
+        .catch(() => {
+          if (active) setPrinters([]);
+        })
+        .finally(() => {
+          if (active) setLoadingPrinters(false);
+        });
     } else {
       setPrinters([]);
     }
@@ -235,12 +251,18 @@ export function PrintPreviewModal({ open, source, onClose }: PrintPreviewModalPr
       bridge
         .captureScreenshot(source.tabId)
         .then((img) => {
+          if (!active) return;
           if (typeof img === 'string' && img.startsWith('data:image/')) {
             setWebScreenshot(img);
           }
         })
         .catch(() => {});
     }
+
+    return () => {
+      active = false;
+      cancelRenderRef.current = true;
+    };
   }, [open, source]);
 
   // Build PDF preview document whenever source or includeAnnotations toggles
@@ -384,6 +406,55 @@ export function PrintPreviewModal({ open, source, onClose }: PrintPreviewModalPr
     ctx.putImageData(out, 0, 0);
   }, [compareOriginal, inkProfile, isPdf, open, previewRenderTick]);
 
+  // Decode web screenshot once so Document Scan mode can render true adaptive B&W preview
+  useEffect(() => {
+    if (!open || isPdf || !webScreenshot) {
+      webBaseImageRef.current = null;
+      return;
+    }
+    let active = true;
+    const img = new Image();
+    img.onload = () => {
+      if (!active) return;
+      const maxW = 900;
+      const scale = img.naturalWidth > maxW ? maxW / img.naturalWidth : 1;
+      const w = Math.max(32, Math.round(img.naturalWidth * scale));
+      const h = Math.max(32, Math.round(img.naturalHeight * scale));
+      const off = document.createElement('canvas');
+      off.width = w;
+      off.height = h;
+      const offCtx = off.getContext('2d', { willReadFrequently: true });
+      if (!offCtx) return;
+      offCtx.fillStyle = '#FFFFFF';
+      offCtx.fillRect(0, 0, w, h);
+      offCtx.drawImage(img, 0, 0, w, h);
+      const data = offCtx.getImageData(0, 0, w, h).data;
+      webBaseImageRef.current = { width: w, height: h, data: new Uint8ClampedArray(data) };
+      setWebRenderTick((t) => t + 1);
+    };
+    img.src = webScreenshot;
+    return () => {
+      active = false;
+    };
+  }, [isPdf, open, webScreenshot]);
+
+  // Repaint cached web screenshot with adaptive Document Scan threshold in real time
+  useEffect(() => {
+    if (!open || isPdf || !webScreenshot || !inkProfile.documentScan || compareOriginal) return;
+    const canvas = webScanCanvasRef.current;
+    const base = webBaseImageRef.current;
+    if (!canvas || !base) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    if (canvas.width !== base.width || canvas.height !== base.height) {
+      canvas.width = base.width;
+      canvas.height = base.height;
+    }
+    const out = ctx.createImageData(base.width, base.height);
+    applyInkSaverToRgba(base.data, out.data, base.width, base.height, inkProfile);
+    ctx.putImageData(out, 0, 0);
+  }, [compareOriginal, inkProfile, isPdf, open, webRenderTick, webScreenshot]);
+
   // Keyboard navigation inside overlay (Escape closes)
   useEffect(() => {
     if (!open) return;
@@ -433,6 +504,9 @@ export function PrintPreviewModal({ open, source, onClose }: PrintPreviewModalPr
       const rendered: string[] = [];
       const activeProfile = resolveInkProfile(settings);
       for (let i = 0; i < pagesToRender.length; i += 1) {
+        if (cancelRenderRef.current) {
+          throw new Error('__PRINT_CANCELLED__');
+        }
         const pNum = pagesToRender[i];
         setSubmitProgress(
           tr(
@@ -441,6 +515,9 @@ export function PrintPreviewModal({ open, source, onClose }: PrintPreviewModalPr
           )
         );
         const page = await doc.getPage(pNum);
+        if (cancelRenderRef.current) {
+          throw new Error('__PRINT_CANCELLED__');
+        }
         const rotation = ((page.rotate || 0) + (rotationMap[pNum] || 0)) % 360;
         const baseVp = page.getViewport({ scale: 1, rotation });
         const vp = page.getViewport({
@@ -458,6 +535,9 @@ export function PrintPreviewModal({ open, source, onClose }: PrintPreviewModalPr
         ctx.fillStyle = '#FFFFFF';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         await page.render({ canvasContext: ctx, canvas, viewport: vp }).promise;
+        if (cancelRenderRef.current) {
+          throw new Error('__PRINT_CANCELLED__');
+        }
         if (!activeProfile.isLosslessDefault) {
           const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
           const out = new Uint8ClampedArray(imgData.data.length);
@@ -474,6 +554,7 @@ export function PrintPreviewModal({ open, source, onClose }: PrintPreviewModalPr
 
   const handleExecutePrint = useCallback(async () => {
     if (!source || submitting || !parsedRange.ok || selectedPages.length === 0) return;
+    cancelRenderRef.current = false;
     setSubmitting(true);
     setFeedback(null);
     setSubmitProgress(null);
@@ -618,11 +699,16 @@ export function PrintPreviewModal({ open, source, onClose }: PrintPreviewModalPr
       window.print();
       showFeedback('ok', tr('دیالوگ چاپ مرورگر باز شد.', 'Browser print dialog opened.'));
     } catch (err) {
+      if (err instanceof Error && err.message === '__PRINT_CANCELLED__') {
+        showFeedback('ok', tr('آماده‌سازی صفحات لغو شد.', 'Page rendering canceled.'));
+        return;
+      }
       showFeedback(
         'err',
         err instanceof Error ? err.message : tr('خطا در اجرای چاپ.', 'Print failed.')
       );
     } finally {
+      cancelRenderRef.current = false;
       setSubmitting(false);
       setSubmitProgress(null);
     }
@@ -816,15 +902,25 @@ export function PrintPreviewModal({ open, source, onClose }: PrintPreviewModalPr
                       />
                     )
                   ) : webScreenshot ? (
-                    <img
-                      src={webScreenshot}
-                      alt={source.title}
-                      className="max-h-full max-w-full object-contain transition-transform duration-150"
-                      style={{
-                        transform: `scale(${settings.scalePercent / 100})`,
-                        filter: compareOriginal ? 'none' : inkProfile.cssFilter,
-                      }}
-                    />
+                    inkProfile.documentScan && !compareOriginal && webBaseImageRef.current ? (
+                      <canvas
+                        ref={webScanCanvasRef}
+                        className="max-h-full max-w-full object-contain transition-transform duration-150"
+                        style={{
+                          transform: `scale(${settings.scalePercent / 100})`,
+                        }}
+                      />
+                    ) : (
+                      <img
+                        src={webScreenshot}
+                        alt={source.title}
+                        className="max-h-full max-w-full object-contain transition-transform duration-150"
+                        style={{
+                          transform: `scale(${settings.scalePercent / 100})`,
+                          filter: compareOriginal ? 'none' : inkProfile.cssFilter,
+                        }}
+                      />
+                    )
                   ) : (
                     <div
                       className="flex h-full w-full flex-col justify-start p-5 space-y-3 transition-transform duration-150"
@@ -1569,11 +1665,17 @@ export function PrintPreviewModal({ open, source, onClose }: PrintPreviewModalPr
             </button>
             <button
               type="button"
-              disabled={submitting}
-              onClick={onClose}
-              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#1B1F2A] hover:bg-slate-100 dark:hover:bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
+              disabled={submitting && !submitProgress}
+              onClick={() => {
+                if (submitting && submitProgress) {
+                  cancelRenderRef.current = true;
+                  return;
+                }
+                onClose();
+              }}
+              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#1B1F2A] hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
             >
-              {tr('انصراف', 'Cancel')}
+              {submitting && submitProgress ? tr('لغو آماده‌سازی', 'Stop') : tr('انصراف', 'Cancel')}
             </button>
           </div>
         </div>
