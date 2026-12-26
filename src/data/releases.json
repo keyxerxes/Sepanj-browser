@@ -1,6 +1,54 @@
 {
   "releases": [
     {
+      "version": "1.4.0",
+      "date": "2026-12-26",
+      "title": {
+        "fa": "استودیوی هوشمند چاپ، اسکن سند و ۱۰ زبان و گویش جدید",
+        "en": "Smart Ink-Saver Print, Document Scan & 10 Opt-In Languages"
+      },
+      "summary": {
+        "fa": "این نسخه امکانات حرفه‌ای صرفه‌جویی جوهر و اسکن سفید و سیاه سند را به چاپ اضافه می‌کند، ۱۰ زبان و گویش جدید به‌صورت اختیاری در تنظیمات ارائه می‌دهد و نتیجه بازبینی کامل امنیت و پایداری هسته مرورگر است.",
+        "en": "This release introduces Smart Ink-Saver printing with CamScanner-style pure B&W Document Scan, 10 opt-in additional languages and dialects inside Settings, and comprehensive stability and security hardening."
+      },
+      "features": {
+        "fa": [
+          "کیفیت چاپ و صرفه‌جویی هوشمند جوهر (بهترین، عادی، اقتصادی و پیش‌نویس) با تنظیم دقیق غلظت جوهر، روشن‌کردن پس‌زمینه‌های تیره و پیش‌نمایش زنده و مقایسه با نسخه اصلی",
+          "حالت «اسکن سند» مشابه CamScanner برای تبدیل عکس‌ها و اسناد کم‌نور به سفید و سیاه خالص با اسلایدر حساسیت تشخیص متن",
+          "پشتیبانی آفلاین از ۱۰ زبان و گویش بیشتر (دری، تاجیکی، لهستانی، روسی، آلمانی، آذری ایرانی، کردی سورانی، لری، بلوچی و گیلکی) — غیرفعال به‌صورت پیش‌فرض و قابل فعال‌سازی فقط از تنظیمات",
+          "نوار عنوان یکپارچه هماهنگ با تم روشن/تاریک، حذف نوار منوی کلاسیک، آپدیت تفاضلی کم‌حجم و نصب بی‌صدا داخل برنامه"
+        ],
+        "en": [
+          "Smart Ink-Saver print presets (Best, Normal, Eco, Draft) with exact ink-density scaling, heavy-fill softening, instant live preview, and Compare Original toggle",
+          "CamScanner-style pure B&W Document Scan mode with adaptive local thresholding and stroke sensitivity slider for both PDFs and captured web pages",
+          "10 built-in opt-in additional languages and dialects (Dari, Tajik, Polish, Russian, German, Iranian Azerbaijani, Sorani Kurdish, Luri, Balochi, and Gilaki) — disabled by default and enabled only inside Settings",
+          "Unified theme-matched title bar, removed OS menu bar, smaller differential updates, and silent in-app installation"
+        ]
+      },
+      "improvements": {
+        "fa": [
+          "دکمه سریع تغییر زبان بالای صفحه همچنان فقط بین فارسی و انگلیسی جابه‌جا می‌شود تا دسترسی روزمره ساده بماند",
+          "ذخیره‌سازی هوشمند و بدون لگ وضعیت مرورگر، لغو آماده‌سازی چاپ چندصفحه‌ای و پیش‌نمایش دقیق‌تر اسکن سند روی صفحات وب",
+          "سیستم اعلان‌های سراسری و به‌روزرسانی‌های امن‌تر بدون نیاز به تنظیمات دستی"
+        ],
+        "en": [
+          "The quick top-bar language button stays strictly Persian/English so everyday switching remains fast and uncluttered",
+          "Debounced session persistence, cancelable multi-page PDF print rendering, and true adaptive Document Scan preview on web screenshots",
+          "Remote global announcements support with safe National Internet Mode gating"
+        ]
+      },
+      "fixes": {
+        "fa": [
+          "رفع خطای اجرا نشدن مرورگر پس از برخی آپدیت‌های خودکار درون‌برنامه‌ای",
+          "تقویت بررسی سلامت تب‌ها، محدودیت حجم فایل‌های PDF و افزونه‌ها، پاک‌سازی کامل داده افزونه‌های حذف‌شده و تفکیک کامل تب‌های مهمان هنگام خروج"
+        ],
+        "en": [
+          "Fixed silent post-update startup failure caused by sender-guard scoping during initialization",
+          "Hardened IPC sender authorization, tab lifecycle destruction guards, PDF/CRX size limits, IPv4-mapped IPv6 local host detection, and Guest session exclusion on exit"
+        ]
+      }
+    },
+    {
       "version": "1.3.0",
       "date": "2026-12-25",
       "title": {

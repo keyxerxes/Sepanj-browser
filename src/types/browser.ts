@@ -1,5 +1,17 @@
 export type ThemeMode = 'light' | 'dark';
-export type BrowserLanguage = 'fa' | 'en';
+export type CoreBrowserLanguage = 'fa' | 'en';
+export type ExtendedBrowserLanguage =
+  | 'prs'
+  | 'tg'
+  | 'pl'
+  | 'ru'
+  | 'de'
+  | 'az-IR'
+  | 'ckb'
+  | 'lrc'
+  | 'bal'
+  | 'glk';
+export type BrowserLanguage = CoreBrowserLanguage | ExtendedBrowserLanguage;
 
 export type CameraPolicy =
   | 'allow'
@@ -475,6 +487,7 @@ export interface ToolbarLayoutConfig {
 
 export interface BrowserPersistedState {
   language?: BrowserLanguage;
+  additionalLanguagesEnabled?: boolean;
   theme: ThemeMode;
   forceDark: boolean;
   wallpaperId: string;

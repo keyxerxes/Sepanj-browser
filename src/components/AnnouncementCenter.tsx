@@ -20,7 +20,7 @@ import {
   type AnnouncementTone,
   pickLocalizedAnnouncement,
 } from '../utils/announcementEngine';
-import { useI18n } from '../i18n';
+import { getBaseFallbackLanguage, useI18n } from '../i18n';
 
 interface AnnouncementActionCallbacks {
   onAction: (item: AnnouncementItem, action: AnnouncementAction) => void;
@@ -131,7 +131,7 @@ export function AnnouncementBanner({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   if (!item) return null;
 
-  const localized = pickLocalizedAnnouncement(item, language);
+  const localized = pickLocalizedAnnouncement(item, getBaseFallbackLanguage(language));
   const style = ACCENT_STYLES[resolveAccent(item)];
   const Icon = TONE_ICON_MAP[item.tone] || Megaphone;
 
@@ -237,7 +237,7 @@ export function AnnouncementOverlays({
     <>
       {/* Modal Popup Announcement */}
       {modalItem && (() => {
-        const localized = pickLocalizedAnnouncement(modalItem, language);
+        const localized = pickLocalizedAnnouncement(modalItem, getBaseFallbackLanguage(language));
         const style = ACCENT_STYLES[resolveAccent(modalItem)];
         const Icon = TONE_ICON_MAP[modalItem.tone] || Megaphone;
         const showImage = Boolean(modalItem.imageUrl && !brokenImages[modalItem.id]);
@@ -378,7 +378,7 @@ export function AnnouncementOverlays({
 
       {/* Floating Corner Toast Announcement */}
       {!modalItem && !hideToast && toastItem && (() => {
-        const localized = pickLocalizedAnnouncement(toastItem, language);
+        const localized = pickLocalizedAnnouncement(toastItem, getBaseFallbackLanguage(language));
         const style = ACCENT_STYLES[resolveAccent(toastItem)];
         const Icon = TONE_ICON_MAP[toastItem.tone] || Megaphone;
         const showImage = Boolean(toastItem.imageUrl && !brokenImages[toastItem.id]);

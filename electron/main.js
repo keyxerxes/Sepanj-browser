@@ -1395,7 +1395,21 @@ function loadPersistentSettings() {
     if (!fs.existsSync(file)) return;
     const raw = JSON.parse(fs.readFileSync(file, 'utf-8'));
     if (raw && typeof raw === 'object') {
-      const savedLang = raw.language === 'en' ? 'en' : 'fa';
+      const VALID_BROWSER_LANGUAGES = new Set([
+        'fa',
+        'en',
+        'prs',
+        'tg',
+        'pl',
+        'ru',
+        'de',
+        'az-IR',
+        'ckb',
+        'lrc',
+        'bal',
+        'glk',
+      ]);
+      const savedLang = VALID_BROWSER_LANGUAGES.has(raw.language) ? raw.language : 'fa';
       const savedTheme = raw.theme === 'dark' ? 'dark' : 'light';
       const validEngines = ['zarebin', 'parsijoo', 'gerdoo', 'local'];
       const savedEngine = validEngines.includes(raw.nationalSearchEngine)
@@ -4034,17 +4048,33 @@ function registerIpcHandlers() {
     return { ok: true, enabled: persistentSettings.hardwareAcceleration };
   });
 
+  const BROWSER_LANGUAGE_TITLES = {
+    fa: 'مرورگر سپنج — Sepanj Browser',
+    en: 'Sepanj Browser',
+    prs: 'مرورگر سپنج — Sepanj Browser',
+    tg: 'Браузери Сепанҷ — Sepanj Browser',
+    pl: 'Przeglądarka Sepanj — Sepanj Browser',
+    ru: 'Браузер Сепандж — Sepanj Browser',
+    de: 'Sepanj-Browser',
+    'az-IR': 'سپنج مرورگری — Sepanj Browser',
+    ckb: 'وێبگەڕی سپەنج — Sepanj Browser',
+    lrc: 'مرورگر سپنج — Sepanj Browser',
+    bal: 'سپنج براؤزر — Sepanj Browser',
+    glk: 'سپنج مرورگر — Sepanj Browser',
+  };
+
   ipcMain.handle('browser:set-language', (event, lang) => {
     if (!isMainUiSender(event)) return { ok: false };
-    const nextLang = lang === 'en' ? 'en' : lang === 'fa' ? 'fa' : null;
+    const nextLang =
+      typeof lang === 'string' && Object.prototype.hasOwnProperty.call(BROWSER_LANGUAGE_TITLES, lang)
+        ? lang
+        : null;
     if (!nextLang) return { ok: false };
     browserLanguage = nextLang;
     persistentSettings.language = nextLang;
     savePersistentSettings();
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.setTitle(
-        nextLang === 'en' ? 'Sepanj Browser' : 'مرورگر سپنج — Sepanj Browser'
-      );
+      mainWindow.setTitle(BROWSER_LANGUAGE_TITLES[nextLang]);
     }
     return { ok: true, language: nextLang };
   });

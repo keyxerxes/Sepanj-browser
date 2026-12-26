@@ -120,7 +120,15 @@ import {
   DEFAULT_TOOLBAR_LAYOUT,
   sanitizeToolbarLayout,
 } from './utils/toolbarWidgets';
-import { LanguageProvider, localizePair } from './i18n';
+import {
+  LanguageProvider,
+  getBaseFallbackLanguage,
+  getDirectionForLanguage,
+  getLocaleForLanguage,
+  localizePair,
+  normalizeBrowserLanguage,
+  translateExtraLanguagePhrase,
+} from './i18n';
 import {
   getLocalizedCameraPolicyMeta,
   getLocalizedWidgetMeta,
@@ -536,13 +544,13 @@ const LAST_SEEN_VERSION_KEY = 'sepanj_last_seen_version_v1';
 
 function buildInitialState(): BrowserPersistedState {
   let savedLang: BrowserLanguage = 'fa';
+  let savedAdditionalLanguages = false;
   try {
     const rawCheck = localStorage.getItem(STORAGE_KEY);
     if (rawCheck) {
       const parsedCheck = JSON.parse(rawCheck) as Partial<BrowserPersistedState>;
-      if (parsedCheck.language === 'en' || parsedCheck.language === 'fa') {
-        savedLang = parsedCheck.language;
-      }
+      savedAdditionalLanguages = parsedCheck.additionalLanguagesEnabled === true;
+      savedLang = normalizeBrowserLanguage(parsedCheck.language, savedAdditionalLanguages);
     }
   } catch {
     // ignore storage read error
@@ -556,6 +564,7 @@ function buildInitialState(): BrowserPersistedState {
   // Clean everyday browser defaults with zero demo tabs or fake stub extensions
   const fallback: BrowserPersistedState = {
     language: savedLang,
+    additionalLanguagesEnabled: savedAdditionalLanguages,
     theme: 'light',
     forceDark: false,
     wallpaperId: 'persian-dawn',
@@ -666,12 +675,17 @@ function buildInitialState(): BrowserPersistedState {
       // Ignore storage migration errors
     }
 
-    const hydratedLang: BrowserLanguage = parsed.language === 'en' ? 'en' : 'fa';
+    const hydratedAdditionalLanguages = parsed.additionalLanguagesEnabled === true;
+    const hydratedLang: BrowserLanguage = normalizeBrowserLanguage(
+      parsed.language,
+      hydratedAdditionalLanguages
+    );
     const hydrated = hydrateWorkspaceFields(
       {
         ...fallback,
         ...parsed,
         language: hydratedLang,
+        additionalLanguagesEnabled: hydratedAdditionalLanguages,
         privacy: { ...fallback.privacy, ...(parsed.privacy || {}) },
         performance: sanitizePerformanceSettings(parsed.performance),
         bossMode: sanitizeBossModeSettings(parsed.bossMode),
@@ -693,11 +707,18 @@ function buildInitialState(): BrowserPersistedState {
 
 export default function App() {
   const [state, setState] = useState<BrowserPersistedState>(buildInitialState);
-  const language: BrowserLanguage = state.language === 'en' ? 'en' : 'fa';
-  const isEn = language === 'en';
-  const dir: 'rtl' | 'ltr' = isEn ? 'ltr' : 'rtl';
-  const locale: 'fa-IR' | 'en-US' = isEn ? 'en-US' : 'fa-IR';
-  const tr = useCallback((fa: string, en: string) => (isEn ? en : fa), [isEn]);
+  const additionalLanguagesEnabled = state.additionalLanguagesEnabled === true;
+  const language: BrowserLanguage = normalizeBrowserLanguage(
+    state.language,
+    additionalLanguagesEnabled
+  );
+  const isEn = getBaseFallbackLanguage(language) === 'en';
+  const dir: 'rtl' | 'ltr' = getDirectionForLanguage(language);
+  const locale: string = getLocaleForLanguage(language);
+  const tr = useCallback(
+    (fa: string, en: string) => translateExtraLanguagePhrase(language, fa, en),
+    [language]
+  );
   const languageRef = useRef<BrowserLanguage>(language);
   languageRef.current = language;
   const [showWelcome, setShowWelcome] = useState<boolean>(() => {
@@ -726,7 +747,7 @@ export default function App() {
   const [passwordPrompt, setPasswordPrompt] = useState<PasswordPromptRequest | null>(null);
   const [updateState, setUpdateState] = useState<AppUpdateState>({
     status: 'idle',
-    currentVersion: '1.3.0',
+    currentVersion: '1.4.0',
     latestVersion: null,
     releaseNotes: '',
     isPortable: false,
@@ -1115,8 +1136,8 @@ export default function App() {
       filterActiveAnnouncements(
         announcementFeed,
         {
-          currentVersion: updateState.currentVersion || '1.3.0',
-          language: state.language === 'en' ? 'en' : 'fa',
+          currentVersion: updateState.currentVersion || '1.4.0',
+          language: getBaseFallbackLanguage(language),
           isPortable: Boolean(updateState.isPortable),
           platform: getElectronBridge()?.platform || '',
         },
@@ -4465,7 +4486,15 @@ export default function App() {
   return (
     <LanguageProvider
       language={language}
+      additionalLanguagesEnabled={additionalLanguagesEnabled}
       onChangeLanguage={(next) => setState((p) => ({ ...p, language: next }))}
+      onChangeAdditionalLanguagesEnabled={(enabled) =>
+        setState((p) => ({
+          ...p,
+          additionalLanguagesEnabled: enabled,
+          language: normalizeBrowserLanguage(p.language, enabled),
+        }))
+      }
     >
     <div
       dir="ltr"
@@ -5102,7 +5131,10 @@ export default function App() {
             <button
               type="button"
               onClick={() =>
-                setState((p) => ({ ...p, language: p.language === 'en' ? 'fa' : 'en' }))
+                setState((p) => ({
+                  ...p,
+                  language: getBaseFallbackLanguage(p.language || 'fa') === 'en' ? 'fa' : 'en',
+                }))
               }
               data-testid="language-toggle-btn"
               aria-label={tr('تغییر زبان مرورگر به انگلیسی', 'Switch browser language to Persian')}

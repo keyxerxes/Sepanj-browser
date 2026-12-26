@@ -564,7 +564,7 @@ export function BrowserViewport({
       const { fromVersion } = parseWhatsNewUrl(tab.url);
       return (
         <WhatsNewPage
-          currentVersion={updateState?.currentVersion || '1.3.0'}
+          currentVersion={updateState?.currentVersion || '1.4.0'}
           fromVersion={fromVersion}
           updateState={updateState}
           onGoHome={() => onNavigate(tab.id, 'sepanj://newtab')}

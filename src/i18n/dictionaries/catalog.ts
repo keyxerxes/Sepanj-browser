@@ -27,6 +27,7 @@ import {
   type SepanjStoreApp,
   type SepanjStoreCategory,
 } from '../../utils/sepanjStoreCatalog';
+import { getBaseFallbackLanguage } from '../extraLanguages';
 
 // ======================== TOOLBAR WIDGETS (37) ========================
 export const TOOLBAR_WIDGET_EN: Record<
@@ -241,13 +242,13 @@ export function getLocalizedWidgetMeta(
 ): ToolbarWidgetMeta | undefined {
   const base = TOOLBAR_WIDGET_CATALOG.find((w) => w.id === id);
   if (!base) return undefined;
-  if (lang !== 'en') return base;
+  if (getBaseFallbackLanguage(lang) !== 'en') return base;
   const en = TOOLBAR_WIDGET_EN[id];
   return en ? { ...base, ...en } : base;
 }
 
 export function getLocalizedWidgetCatalog(lang: BrowserLanguage): ToolbarWidgetMeta[] {
-  if (lang !== 'en') return TOOLBAR_WIDGET_CATALOG;
+  if (getBaseFallbackLanguage(lang) !== 'en') return TOOLBAR_WIDGET_CATALOG;
   return TOOLBAR_WIDGET_CATALOG.map((item) => {
     const en = TOOLBAR_WIDGET_EN[item.id];
     return en ? { ...item, ...en } : item;
@@ -308,14 +309,14 @@ export const MIC_INTENSITY_EN: Record<MicDegradeIntensity, string> = {
 };
 
 export function getLocalizedCameraPolicyMeta(policy: CameraPolicy, lang: BrowserLanguage) {
-  return lang === 'en' ? CAMERA_POLICY_EN[policy] : CAMERA_POLICY_META[policy];
+  return getBaseFallbackLanguage(lang) === 'en' ? CAMERA_POLICY_EN[policy] : CAMERA_POLICY_META[policy];
 }
 
 export function getLocalizedMicPresetLabel(
   intensity: MicDegradeIntensity,
   lang: BrowserLanguage
 ): string {
-  return lang === 'en' ? MIC_INTENSITY_EN[intensity] : MIC_DEGRADE_PRESETS[intensity].label;
+  return getBaseFallbackLanguage(lang) === 'en' ? MIC_INTENSITY_EN[intensity] : MIC_DEGRADE_PRESETS[intensity].label;
 }
 
 // ======================== WALLPAPERS, SPOOF & BOOKMARKS ========================
@@ -327,12 +328,12 @@ export const WALLPAPER_NAMES_EN: Record<string, string> = {
 };
 
 export function getLocalizedWallpaperName(wp: WallpaperOption, lang: BrowserLanguage): string {
-  if (lang !== 'en') return wp.name;
+  if (getBaseFallbackLanguage(lang) !== 'en') return wp.name;
   return WALLPAPER_NAMES_EN[wp.id] || wp.name;
 }
 
 export function getLocalizedSpoofLabel(profile: SpoofProfile, lang: BrowserLanguage): string {
-  if (lang !== 'en') return profile.label;
+  if (getBaseFallbackLanguage(lang) !== 'en') return profile.label;
   if (profile.id === 'native') return 'Default Real Browser (Standard Chrome — Recommended)';
   return profile.label;
 }
@@ -345,7 +346,7 @@ export const BOOKMARK_TITLES_EN: Record<string, string> = {
 };
 
 export function getLocalizedBookmarkTitle(bm: BookmarkItem, lang: BrowserLanguage): string {
-  if (lang !== 'en') return bm.title;
+  if (getBaseFallbackLanguage(lang) !== 'en') return bm.title;
   return BOOKMARK_TITLES_EN[bm.id] || bm.title;
 }
 
@@ -591,12 +592,12 @@ export const HELP_TOPICS_EN: Record<
 export function getLocalizedHelpCategories(
   lang: BrowserLanguage
 ): { id: HelpCategory; label: string }[] {
-  if (lang !== 'en') return HELP_CATEGORIES;
+  if (getBaseFallbackLanguage(lang) !== 'en') return HELP_CATEGORIES;
   return HELP_CATEGORIES.map((c) => ({ id: c.id, label: HELP_CATEGORIES_EN[c.id] || c.label }));
 }
 
 export function getLocalizedHelpTopics(lang: BrowserLanguage): BrowserHelpTopic[] {
-  if (lang !== 'en') return BROWSER_HELP_TOPICS;
+  if (getBaseFallbackLanguage(lang) !== 'en') return BROWSER_HELP_TOPICS;
   return BROWSER_HELP_TOPICS.map((topic) => {
     const en = HELP_TOPICS_EN[topic.id];
     if (!en) return topic;
@@ -932,7 +933,7 @@ export const STORE_APPS_EN: Record<
 export function getLocalizedStoreCategories(
   lang: BrowserLanguage
 ): { id: SepanjStoreCategory; label: string }[] {
-  if (lang !== 'en') return SEPANJ_STORE_CATEGORIES;
+  if (getBaseFallbackLanguage(lang) !== 'en') return SEPANJ_STORE_CATEGORIES;
   return SEPANJ_STORE_CATEGORIES.map((c) => ({
     id: c.id,
     label: STORE_CATEGORIES_EN[c.id] || c.label,
@@ -943,13 +944,13 @@ export function getLocalizedStoreApp(
   app: SepanjStoreApp,
   lang: BrowserLanguage
 ): SepanjStoreApp {
-  if (lang !== 'en') return app;
+  if (getBaseFallbackLanguage(lang) !== 'en') return app;
   const en = STORE_APPS_EN[app.id];
   return en ? { ...app, ...en } : app;
 }
 
 export function getLocalizedStoreApps(lang: BrowserLanguage): SepanjStoreApp[] {
-  if (lang !== 'en') return SEPANJ_STORE_APPS;
+  if (getBaseFallbackLanguage(lang) !== 'en') return SEPANJ_STORE_APPS;
   return SEPANJ_STORE_APPS.map((app) => getLocalizedStoreApp(app, lang));
 }
 

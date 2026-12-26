@@ -55,7 +55,7 @@ import {
 import { applyPerformancePreset } from '../utils/performanceControl';
 import { ToolbarCustomizer } from './ToolbarCustomizer';
 import { ReleaseNotesView } from './ReleaseNotesView';
-import { useI18n } from '../i18n';
+import { EXTENDED_LANGUAGES, isExtendedLanguage, useI18n } from '../i18n';
 import {
   getLocalizedCameraPolicyMeta,
   getLocalizedSpoofLabel,
@@ -164,9 +164,17 @@ export function SettingsModal({
   onOpenReleasePage,
   onOpenWhatsNew,
 }: SettingsModalProps) {
-  const { language, isEn, dir, tr, setLanguage } = useI18n();
+  const {
+    language,
+    isEn,
+    dir,
+    tr,
+    setLanguage,
+    additionalLanguagesEnabled,
+    setAdditionalLanguagesEnabled,
+  } = useI18n();
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
-  const [notesLang, setNotesLang] = useState<'fa' | 'en'>(language);
+  const [notesLang, setNotesLang] = useState<'fa' | 'en'>(isEn ? 'en' : 'fa');
   const [domainInput, setDomainInput] = useState('');
   const [domainError, setDomainError] = useState('');
   const [customUa, setCustomUa] = useState(spoofProfile.userAgent);
@@ -1679,6 +1687,96 @@ export function SettingsModal({
                   </div>
                 </div>
 
+                {/* Opt-in Additional Languages & Dialects (hidden from top bar; OFF by default) */}
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        {tr('زبان‌ها و گویش‌های بیشتر', 'Additional Languages & Dialects')}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                        {tr(
+                          'به‌صورت پیش‌فرض خاموش است و در دکمه سریع بالای صفحه نمایش داده نمی‌شود؛ فقط با فعال‌سازی این بخش می‌توانید از ۱۰ زبان و گویش جدید استفاده کنید.',
+                          'Disabled by default and kept out of the quick top-bar toggle. Turn this on to unlock 10 extra offline languages and regional dialects.'
+                        )}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={additionalLanguagesEnabled}
+                      data-testid="additional-languages-toggle"
+                      aria-label={tr(
+                        'فعال‌سازی زبان‌ها و گویش‌های بیشتر',
+                        'Enable additional languages and dialects'
+                      )}
+                      onClick={() => setAdditionalLanguagesEnabled(!additionalLanguagesEnabled)}
+                      className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors ${
+                        additionalLanguagesEnabled
+                          ? 'bg-indigo-600 dark:bg-indigo-500'
+                          : 'bg-slate-300 dark:bg-slate-700'
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${
+                          additionalLanguagesEnabled ? 'left-[18px]' : 'left-0.5'
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  {additionalLanguagesEnabled && (
+                    <div className="space-y-3 border-t border-slate-200/80 dark:border-slate-800 pt-3">
+                      {(['regional', 'international'] as const).map((group) => {
+                        const items = EXTENDED_LANGUAGES.filter((l) => l.group === group);
+                        return (
+                          <div key={group} className="space-y-1.5">
+                            <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                              {group === 'regional'
+                                ? tr(
+                                    'زبان‌ها و گویش‌های ایرانی و فارسی‌زبان',
+                                    'Regional & Persian Dialects'
+                                  )
+                                : tr('زبان‌های بین‌المللی', 'International Languages')}
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                              {items.map((meta) => {
+                                const active = language === meta.code;
+                                return (
+                                  <button
+                                    key={meta.code}
+                                    type="button"
+                                    data-testid={`extra-lang-${meta.code}`}
+                                    onClick={() => setLanguage(meta.code)}
+                                    className={`flex flex-col items-start rounded-xl border px-3 py-2 text-start transition-colors ${
+                                      active
+                                        ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-500/20 text-indigo-800 dark:text-indigo-200'
+                                        : 'border-slate-200 dark:border-slate-700/80 bg-white dark:bg-[#191D26] text-slate-700 dark:text-slate-200 hover:border-indigo-300 dark:hover:border-indigo-700'
+                                    }`}
+                                  >
+                                    <span className="text-xs font-semibold">{meta.nativeName}</span>
+                                    <span className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                      {isEn ? meta.enLabel : meta.faLabel} · {meta.dir.toUpperCase()}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                      {isExtendedLanguage(language) && (
+                        <p className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                          {tr(
+                            'بخش‌های اصلی رابط کاربری به زبان انتخاب‌شده ترجمه می‌شوند و عبارت‌های تخصصی تکمیلی به‌صورت خوانا از زبان پایه هم‌جهت نمایش داده خواهند شد.',
+                            'Core interface labels use your selected language; specialized secondary strings seamlessly fall back to the matching script direction.'
+                          )}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+
                 <div className="flex items-center justify-between rounded-xl border border-slate-200 dark:border-slate-800 p-4">
                   <div>
                     <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
@@ -1851,7 +1949,7 @@ export function SettingsModal({
                       dir="ltr"
                       className="font-mono-code rounded-xl border border-indigo-200 dark:border-indigo-900/70 bg-white dark:bg-[#10131A] px-3 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300"
                     >
-                      v{updateState?.currentVersion || '1.3.0'}
+                      v{updateState?.currentVersion || '1.4.0'}
                     </span>
                     <span className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#10131A] px-2.5 py-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
                       {!isElectron

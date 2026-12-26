@@ -8,6 +8,7 @@ import type {
   BrowserLanguage,
   NationalSearchEngine,
 } from '../types/browser';
+import { getBaseFallbackLanguage } from '../i18n/extraLanguages';
 
 export const WALLPAPER_OPTIONS: WallpaperOption[] = [
   {
@@ -429,7 +430,7 @@ export function extractLocalDisplayPath(fileUrl: string): string {
 }
 
 export function extractDisplayTitleFromUrl(rawUrl: string, lang: BrowserLanguage = 'fa'): string {
-  const isEn = lang === 'en';
+  const isEn = getBaseFallbackLanguage(lang) === 'en';
   const trimmed = String(rawUrl || '').trim();
   if (trimmed.toLowerCase().startsWith('file://')) {
     const displayPath = extractLocalDisplayPath(trimmed);
@@ -459,7 +460,7 @@ export function resolveNavigationInput(
   privacy: PrivacySettings,
   options: ResolveNavigationOptions = {}
 ): NavigationResolution {
-  const isEn = options.lang === 'en';
+  const isEn = getBaseFallbackLanguage(options.lang || 'fa') === 'en';
   const trimmed = rawInput.trim();
   if (!trimmed || trimmed === 'sepanj://newtab') {
     return { status: 'ok', url: 'sepanj://newtab', displayTitle: isEn ? 'New Tab' : 'تب جدید' };
@@ -819,7 +820,7 @@ export function validateCustomBlockedDomain(
   existingDomains: string[],
   lang: BrowserLanguage = 'fa'
 ): { ok: true; domain: string } | { ok: false; error: string } {
-  const isEn = lang === 'en';
+  const isEn = getBaseFallbackLanguage(lang) === 'en';
   const cleaned = normalizeDomain(rawInput);
   if (!cleaned) {
     return {

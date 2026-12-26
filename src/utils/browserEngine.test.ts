@@ -160,6 +160,7 @@ import {
   buildWhatsNewUrl,
   formatReleaseEntryMarkdown,
   getReleasesSince,
+  getSortedReleases,
   parseBilingualReleaseMarkdown,
   parseWhatsNewUrl,
   pickLocalizedReleaseSection,
@@ -2696,6 +2697,82 @@ test('enforces audit hardening across auto-updater, CRX installer, IPv6 privacy 
   assert.ok(mainSrc.includes('if (wc.isDestroyed())'));
   assert.ok(mainSrc.includes('Array.isArray(config)'));
   assert.ok(mainSrc.includes("evaluateNetworkRequest(trimmed, browserConfig, 'other', '')"));
+});
+
+test('supports 10 opt-in additional languages/dialects in Settings while keeping quick toggle strictly FA/EN for v1.4.0', async () => {
+  const fs = await import('node:fs');
+  const {
+    EXTENDED_LANGUAGES,
+    EXTENDED_LANGUAGE_CODES,
+    ALL_LANGUAGE_CODES,
+    getBaseFallbackLanguage,
+    getLanguageMeta,
+    normalizeBrowserLanguage,
+    translateExtraLanguagePhrase,
+  } = await import('../i18n/extraLanguages');
+
+  // 1. Exactly 10 opt-in languages/dialects + 2 core languages (fa, en)
+  assert.equal(EXTENDED_LANGUAGES.length, 10);
+  assert.equal(ALL_LANGUAGE_CODES.length, 12);
+  assert.deepEqual([...EXTENDED_LANGUAGE_CODES], [
+    'prs',
+    'tg',
+    'pl',
+    'ru',
+    'de',
+    'az-IR',
+    'ckb',
+    'lrc',
+    'bal',
+    'glk',
+  ]);
+
+  // 2. When additionalLanguagesEnabled is false (default), extended codes normalize back to base fa/en
+  for (const code of EXTENDED_LANGUAGE_CODES) {
+    assert.equal(normalizeBrowserLanguage(code, true), code);
+    const fallback = getBaseFallbackLanguage(code);
+    assert.equal(normalizeBrowserLanguage(code, false), fallback);
+    assert.equal(getLanguageMeta(code).dir, fallback === 'en' ? 'ltr' : 'rtl');
+  }
+
+  // 3. Every extended language translates core UI labels and cleanly falls back on unknown strings
+  assert.equal(translateExtraLanguagePhrase('prs', 'تب جدید', 'New Tab'), 'صفحه نو');
+  assert.equal(translateExtraLanguagePhrase('tg', 'تب جدید', 'New Tab'), 'Варақаи нав');
+  assert.equal(translateExtraLanguagePhrase('pl', 'تنظیمات', 'Settings'), 'Ustawienia');
+  assert.equal(translateExtraLanguagePhrase('ru', 'تنظیمات', 'Settings'), 'Настройки');
+  assert.equal(translateExtraLanguagePhrase('de', 'تنظیمات', 'Settings'), 'Einstellungen');
+  assert.equal(translateExtraLanguagePhrase('az-IR', 'تنظیمات', 'Settings'), 'آیارلار');
+  assert.equal(translateExtraLanguagePhrase('ckb', 'تنظیمات', 'Settings'), 'ڕێکخستنەکان');
+  assert.equal(translateExtraLanguagePhrase('lrc', 'تب جدید', 'New Tab'), 'تب نو');
+  assert.equal(translateExtraLanguagePhrase('bal', 'تب جدید', 'New Tab'), 'نوکیں ٹیب');
+  assert.equal(translateExtraLanguagePhrase('glk', 'تب جدید', 'New Tab'), 'تازه تب');
+  assert.equal(translateExtraLanguagePhrase('de', 'متن تست', 'Fallback English'), 'Fallback English');
+  assert.equal(translateExtraLanguagePhrase('ckb', 'متن فارسی', 'English Text'), 'متن فارسی');
+
+  // 4. Version 1.4.0 synced across package.json, electron/package.json, and releases.json
+  const rootPkg = JSON.parse(
+    fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')
+  ) as { version: string };
+  const electronPkg = JSON.parse(
+    fs.readFileSync(new URL('../../electron/package.json', import.meta.url), 'utf8')
+  ) as { version: string };
+  assert.equal(rootPkg.version, '1.4.0');
+  assert.equal(electronPkg.version, '1.4.0');
+  assert.equal(getSortedReleases(RELEASES_CATALOG)[0]?.version, '1.4.0');
+
+  // 5. Quick toggle stays strictly FA/EN; Settings gates extra languages behind opt-in switch; Electron accepts all 12
+  const settingsSrc = fs.readFileSync(
+    new URL('../components/SettingsModal.tsx', import.meta.url),
+    'utf8'
+  );
+  const appSrc = fs.readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+  const mainSrc = fs.readFileSync(new URL('../../electron/main.js', import.meta.url), 'utf8');
+  assert.ok(settingsSrc.includes('data-testid="additional-languages-toggle"'));
+  assert.ok(settingsSrc.includes('{additionalLanguagesEnabled && ('));
+  assert.ok(appSrc.includes("getBaseFallbackLanguage(p.language || 'fa') === 'en' ? 'fa' : 'en'"));
+  for (const code of ALL_LANGUAGE_CODES) {
+    assert.ok(mainSrc.includes(code), `electron/main.js missing language code ${code}`);
+  }
 });
 
 

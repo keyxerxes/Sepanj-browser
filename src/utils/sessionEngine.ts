@@ -14,7 +14,7 @@ import {
   GUEST_WORKSPACE_ID,
   switchWorkspaceState,
 } from './workspaceEngine';
-import { localizePair } from '../i18n';
+import { getLocaleForLanguage, localizePair } from '../i18n';
 
 export const MAX_CLOSED_TABS = 25;
 export const MAX_SAVED_SESSIONS = 30;
@@ -494,7 +494,7 @@ export function createSavedSessionInState(
     .filter((g) => usedGroups.has(g.id))
     .map((g) => ({ ...g, workspaceId: wsId }));
 
-  const fallbackTime = new Date().toLocaleTimeString(lang === 'en' ? 'en-US' : 'fa-IR', {
+  const fallbackTime = new Date().toLocaleTimeString(getLocaleForLanguage(lang), {
     hour: '2-digit',
     minute: '2-digit',
   });

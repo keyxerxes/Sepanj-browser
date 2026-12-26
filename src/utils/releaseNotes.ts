@@ -1,4 +1,5 @@
 import type { BrowserLanguage } from '../types/browser';
+import { getBaseFallbackLanguage } from '../i18n/extraLanguages';
 import releasesCatalogJson from '../data/releases.json';
 
 export interface BilingualText {
@@ -338,14 +339,15 @@ export function pickLocalizedReleaseSection(
   parsed: ParsedReleaseNotes,
   preferredLang: BrowserLanguage
 ): { section: LocalizedReleaseSection; effectiveLang: BrowserLanguage; isFallback: boolean } {
-  if (preferredLang === 'fa') {
+  const baseLang = getBaseFallbackLanguage(preferredLang);
+  if (baseLang === 'fa') {
     if (parsed.hasFa) return { section: parsed.fa, effectiveLang: 'fa', isFallback: false };
     if (parsed.hasEn) return { section: parsed.en, effectiveLang: 'en', isFallback: true };
   } else {
     if (parsed.hasEn) return { section: parsed.en, effectiveLang: 'en', isFallback: false };
     if (parsed.hasFa) return { section: parsed.fa, effectiveLang: 'fa', isFallback: true };
   }
-  return { section: emptySection(), effectiveLang: preferredLang, isFallback: false };
+  return { section: emptySection(), effectiveLang: baseLang, isFallback: false };
 }
 
 export function formatReleaseEntryMarkdown(entry: ReleaseNoteEntry): string {

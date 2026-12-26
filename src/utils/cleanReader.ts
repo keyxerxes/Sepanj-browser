@@ -5,6 +5,7 @@ import type {
   CleanArticleData,
   PdfFooterOptions,
 } from '../types/browser';
+import { getBaseFallbackLanguage } from '../i18n/extraLanguages';
 
 export const BROWSER_PDF_CREDIT_TEXT = 'تهیه شده توسط مرورگر سپنج';
 export const BROWSER_PDF_CREDIT_TEXT_EN = 'Prepared with Sepanj Browser';
@@ -20,7 +21,7 @@ export function resolvePdfFooterParts(
 } {
   const includeCredit = options?.includeBrowserCredit !== false;
   const credit = includeCredit
-    ? lang === 'en'
+    ? getBaseFallbackLanguage(lang) === 'en'
       ? BROWSER_PDF_CREDIT_TEXT_EN
       : BROWSER_PDF_CREDIT_TEXT
     : '';
@@ -336,7 +337,7 @@ export function buildArticlePrintableHtml(
   footerOptions?: Partial<PdfFooterOptions> | null,
   lang: BrowserLanguage = 'fa'
 ): string {
-  const isEn = lang === 'en';
+  const isEn = getBaseFallbackLanguage(lang) === 'en';
   const dir = article.dir === 'ltr' ? 'ltr' : 'rtl';
   const footer = resolvePdfFooterParts(footerOptions, lang);
   const bodyHtml = article.blocks
@@ -422,7 +423,7 @@ export function buildSlidesPrintableHtml(
   const validSlides = slides.filter((s) => isSafeArticleImageUrl(s.dataUrl));
   if (validSlides.length === 0) return null;
 
-  const isEn = lang === 'en';
+  const isEn = getBaseFallbackLanguage(lang) === 'en';
   const footer = resolvePdfFooterParts(footerOptions, lang);
   const footerHtml = footer.hasFooter
     ? `<div class="pdf-footer">${

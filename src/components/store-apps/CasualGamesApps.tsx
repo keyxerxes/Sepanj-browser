@@ -785,8 +785,8 @@ const TYPING_SAMPLES = {
 };
 
 export function TypingSpeedApp() {
-  const { isEn, dir, language } = useI18n();
-  const [lang, setLang] = useState<'fa' | 'en'>(language);
+  const { isEn, dir } = useI18n();
+  const [lang, setLang] = useState<'fa' | 'en'>(isEn ? 'en' : 'fa');
   const [typed, setTyped] = useState('');
   const [startAt, setStartAt] = useState<number | null>(null);
   const [doneAt, setDoneAt] = useState<number | null>(null);

@@ -19,7 +19,7 @@ import {
   pickLocalizedReleaseSection,
 } from '../utils/releaseNotes';
 import { ReleaseNotesView } from './ReleaseNotesView';
-import { useI18n } from '../i18n';
+import { getBaseFallbackLanguage, useI18n } from '../i18n';
 
 interface WhatsNewPageProps {
   currentVersion: string;
@@ -34,13 +34,17 @@ interface WhatsNewPageProps {
 type ViewScope = 'since' | 'latest' | 'all';
 
 function entryToSection(entry: ReleaseNoteEntry, lang: BrowserLanguage) {
+  const baseLang = getBaseFallbackLanguage(lang);
   return {
-    title: entry.title[lang] || entry.title.en || entry.title.fa,
-    summary: entry.summary[lang] || entry.summary.en || entry.summary.fa,
-    features: entry.features[lang].length > 0 ? entry.features[lang] : entry.features.en,
+    title: entry.title[baseLang] || entry.title.en || entry.title.fa,
+    summary: entry.summary[baseLang] || entry.summary.en || entry.summary.fa,
+    features:
+      entry.features[baseLang].length > 0 ? entry.features[baseLang] : entry.features.en,
     improvements:
-      entry.improvements[lang].length > 0 ? entry.improvements[lang] : entry.improvements.en,
-    fixes: entry.fixes[lang].length > 0 ? entry.fixes[lang] : entry.fixes.en,
+      entry.improvements[baseLang].length > 0
+        ? entry.improvements[baseLang]
+        : entry.improvements.en,
+    fixes: entry.fixes[baseLang].length > 0 ? entry.fixes[baseLang] : entry.fixes.en,
   };
 }
 
@@ -61,11 +65,11 @@ export function WhatsNewPage({
     setPageLang(browserLang);
   }, [browserLang]);
 
-  const isEn = pageLang === 'en';
+  const isEn = getBaseFallbackLanguage(pageLang) === 'en';
   const dir = isEn ? 'ltr' : 'rtl';
   const t = (fa: string, en: string) => (isEn ? en : fa);
 
-  const normalizedCurrent = normalizeReleaseVersion(currentVersion) || '1.3.0';
+  const normalizedCurrent = normalizeReleaseVersion(currentVersion) || '1.4.0';
   const normalizedFrom = normalizeReleaseVersion(fromVersion);
 
   const allReleases = useMemo(() => getSortedReleases(), []);
@@ -165,7 +169,7 @@ export function WhatsNewPage({
         `Everything added, improved, and fixed across the ${catchUpReleases.length} releases since your last session, organized in one place.`
       )
     : latestEntry
-      ? latestEntry.summary[pageLang]
+      ? latestEntry.summary[getBaseFallbackLanguage(pageLang)]
       : t(
           'مرورگر دسکتاپ امن، سبک و دوزبانه با تمرکز بر آرامش و کنترل کامل کاربر.',
           'A calm, focused desktop browser with full local control and bilingual release notes.'

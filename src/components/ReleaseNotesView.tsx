@@ -6,6 +6,7 @@ import {
   parseBilingualReleaseMarkdown,
   pickLocalizedReleaseSection,
 } from '../utils/releaseNotes';
+import { getBaseFallbackLanguage } from '../i18n';
 
 interface ReleaseNotesViewProps {
   /** Either structured localized section or raw markdown (from GitHub Releases). */
@@ -15,7 +16,7 @@ interface ReleaseNotesViewProps {
   compact?: boolean;
   maxItemsPerCategory?: number;
   showLanguageToggle?: boolean;
-  onChangeLang?: (next: BrowserLanguage) => void;
+  onChangeLang?: (next: 'fa' | 'en') => void;
 }
 
 export function ReleaseNotesView({
@@ -47,7 +48,7 @@ export function ReleaseNotesView({
   }, [directSection, markdown, lang]);
 
   const { section, effectiveLang, hasBoth, isFallback } = resolved;
-  const isEn = effectiveLang === 'en';
+  const isEn = getBaseFallbackLanguage(effectiveLang) === 'en';
   const dir = isEn ? 'ltr' : 'rtl';
 
   const sliceList = (items: string[]) =>

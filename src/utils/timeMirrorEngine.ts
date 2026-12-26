@@ -1,5 +1,6 @@
 import type { BrowserLanguage } from '../types/browser';
 import { computeSignatureDiffPercent } from './slideSnapper';
+import { getBaseFallbackLanguage, getLanguageMeta } from '../i18n/extraLanguages';
 
 export type BeforeEraseSensitivity = 'low' | 'medium' | 'high';
 export type MirrorSplitLayout = 'side' | 'stack';
@@ -218,7 +219,7 @@ export function clearUnpinnedBeforeEraseFrames(
 
 export function formatSnapshotTime(timestamp: number, lang: BrowserLanguage): string {
   try {
-    return new Intl.DateTimeFormat(lang === 'en' ? 'en-US' : 'fa-IR', {
+    return new Intl.DateTimeFormat(getLanguageMeta(lang).locale, {
       hour: '2-digit',
       minute: '2-digit',
       second: '2-digit',
@@ -235,19 +236,20 @@ export function formatRelativeAge(
   now: number,
   lang: BrowserLanguage
 ): string {
+  const isEn = getBaseFallbackLanguage(lang) === 'en';
   const diffSec = Math.max(0, Math.floor((now - timestamp) / 1000));
   if (diffSec < 12) {
-    return lang === 'en' ? 'Just now' : 'لحظاتی پیش';
+    return isEn ? 'Just now' : 'لحظاتی پیش';
   }
   if (diffSec < 60) {
-    return lang === 'en' ? `${diffSec}s ago` : `${diffSec} ثانیه پیش`;
+    return isEn ? `${diffSec}s ago` : `${diffSec} ثانیه پیش`;
   }
   const mins = Math.floor(diffSec / 60);
   if (mins < 60) {
-    return lang === 'en' ? `${mins}m ago` : `${mins} دقیقه پیش`;
+    return isEn ? `${mins}m ago` : `${mins} دقیقه پیش`;
   }
   const hrs = Math.floor(mins / 60);
-  return lang === 'en' ? `${hrs}h ago` : `${hrs} ساعت پیش`;
+  return isEn ? `${hrs}h ago` : `${hrs} ساعت پیش`;
 }
 
 /**
