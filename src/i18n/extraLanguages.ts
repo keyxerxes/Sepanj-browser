@@ -3,6 +3,17 @@ import type {
   CoreBrowserLanguage,
   ExtendedBrowserLanguage,
 } from '../types/browser';
+import { SOURCE_PAIRS, TEMPLATE_RULES, type TemplateRule } from './packs/sourceManifest';
+import { PRS_PACK } from './packs/prs';
+import { TG_PACK } from './packs/tg';
+import { PL_PACK } from './packs/pl';
+import { RU_PACK } from './packs/ru';
+import { DE_PACK } from './packs/de';
+import { AZ_IR_PACK } from './packs/azIR';
+import { CKB_PACK } from './packs/ckb';
+import { LRC_PACK } from './packs/lrc';
+import { BAL_PACK } from './packs/bal';
+import { GLK_PACK } from './packs/glk';
 
 export type ExtraLanguageGroup = 'international' | 'regional';
 
@@ -199,577 +210,238 @@ export function getBaseFallbackLanguage(lang: BrowserLanguage): CoreBrowserLangu
   return getLanguageMeta(lang).baseFallback;
 }
 
+export interface LanguagePackData {
+  readonly staticValues: readonly string[];
+  readonly templateValues: Readonly<Record<string, string>>;
+}
+
+export const LANGUAGE_PACKS: Record<ExtendedBrowserLanguage, LanguagePackData> = {
+  prs: PRS_PACK,
+  tg: TG_PACK,
+  pl: PL_PACK,
+  ru: RU_PACK,
+  de: DE_PACK,
+  'az-IR': AZ_IR_PACK,
+  ckb: CKB_PACK,
+  lrc: LRC_PACK,
+  bal: BAL_PACK,
+  glk: GLK_PACK,
+};
+
+interface CompiledLanguagePack {
+  readonly baseFallback: CoreBrowserLanguage;
+  readonly pairMap: ReadonlyMap<string, string>;
+  readonly phraseDict: Readonly<Record<string, string>>;
+  readonly templateValues: Readonly<Record<string, string>>;
+}
+
+function buildCompiledPack(lang: ExtendedBrowserLanguage, pack: LanguagePackData): CompiledLanguagePack {
+  const meta = getLanguageMeta(lang);
+  const pairMap = new Map<string, string>();
+  const phraseDict: Record<string, string> = {};
+
+  // Populate exact (fa, en) pair lookup first so shared homographs resolve unambiguously.
+  const count = Math.min(SOURCE_PAIRS.length, pack.staticValues.length);
+  for (let i = 0; i < count; i += 1) {
+    const [fa, en] = SOURCE_PAIRS[i];
+    const translated = pack.staticValues[i];
+    if (!translated) continue;
+    const pairKey = `${fa}\0${en}`;
+    if (!pairMap.has(pairKey)) {
+      pairMap.set(pairKey, translated);
+    }
+  }
+
+  // Build single-key phrase map giving priority to the pack's primary direction (`en` vs `fa`),
+  // while still indexing secondary keys so recursive template args & single-key callers succeed.
+  const addSecondary = (i: number) => {
+    const [fa, en] = SOURCE_PAIRS[i];
+    const translated = pack.staticValues[i];
+    if (!translated) return;
+    const secondary = meta.baseFallback === 'en' ? fa : en;
+    if (secondary && !(secondary in phraseDict)) {
+      phraseDict[secondary] = translated;
+    }
+  };
+  const addPrimary = (i: number) => {
+    const [fa, en] = SOURCE_PAIRS[i];
+    const translated = pack.staticValues[i];
+    if (!translated) return;
+    const primary = meta.baseFallback === 'en' ? en : fa;
+    if (primary && !(primary in phraseDict)) {
+      phraseDict[primary] = translated;
+    }
+  };
+
+  for (let i = 0; i < count; i += 1) addPrimary(i);
+  for (let i = 0; i < count; i += 1) addSecondary(i);
+
+  return {
+    baseFallback: meta.baseFallback,
+    pairMap,
+    phraseDict,
+    templateValues: pack.templateValues,
+  };
+}
+
+const COMPILED_PACKS: Record<ExtendedBrowserLanguage, CompiledLanguagePack> = {
+  prs: buildCompiledPack('prs', PRS_PACK),
+  tg: buildCompiledPack('tg', TG_PACK),
+  pl: buildCompiledPack('pl', PL_PACK),
+  ru: buildCompiledPack('ru', RU_PACK),
+  de: buildCompiledPack('de', DE_PACK),
+  'az-IR': buildCompiledPack('az-IR', AZ_IR_PACK),
+  ckb: buildCompiledPack('ckb', CKB_PACK),
+  lrc: buildCompiledPack('lrc', LRC_PACK),
+  bal: buildCompiledPack('bal', BAL_PACK),
+  glk: buildCompiledPack('glk', GLK_PACK),
+};
+
 /**
- * Built-in offline phrase overrides for the 10 opt-in languages & dialects.
- * Regional/RTL packs map from Persian source strings (`fa`);
- * International/LTR packs map from English source strings (`en`).
+ * Full offline phrase dictionaries for all 10 opt-in languages & dialects.
  */
 export const EXTRA_LANGUAGE_PHRASES: Record<ExtendedBrowserLanguage, Readonly<Record<string, string>>> = {
-  prs: {
-    'تب جدید': 'صفحه نو',
-    'تنظیمات': 'تنظیمات',
-    'تنظیمات مرورگر': 'تنظیمات مرورگر',
-    'ظاهر': 'ظاهر',
-    'حریم خصوصی': 'حریم خصوصی',
-    'امنیت': 'امنیت',
-    'عملکرد': 'کارایی',
-    'افزونه‌ها': 'افزونه‌ها',
-    'بوکمارک‌ها': 'نشانک‌ها',
-    'تاریخچه': 'پیشینه',
-    'دانلودها': 'بارگیری‌ها',
-    'یادداشت': 'یادداشت',
-    'تایمر تمرکز': 'زمان‌سنج تمرکز',
-    'ترجمه': 'ترجمه',
-    'چاپ': 'چاپ',
-    'چاپ و پیش‌نمایش': 'چاپ و پیش‌نمایش',
-    'ذخیره PDF': 'ثبت PDF',
-    'ذخیره به‌عنوان PDF': 'ثبت به نام PDF',
-    'انصراف': 'لغو',
-    'بستن': 'بستن',
-    'ذخیره': 'ثبت',
-    'حذف': 'پاک کردن',
-    'جستجو': 'جستجو',
-    'بازنشانی': 'برگرداندن',
-    'تم مرورگر': 'ظاهر مرورگر',
-    'تم محیط مرورگر': 'پوسته محیط مرورگر',
-    'روشن': 'روشن',
-    'تاریک': 'تاریک',
-    'به‌روزرسانی': 'تازه‌سازی برنامه',
-    'بررسی به‌روزرسانی': 'جستجوی نسخه نو',
-    'زبان مرورگر (کاملاً آفلاین و داخلی)': 'زبان مرورگر (کاملاً آفلاین و داخلی)',
-    'زبان‌ها و گویش‌های بیشتر': 'زبان‌ها و گویش‌های بیشتر',
-    'زبان‌های بین‌المللی': 'زبان‌های بین‌المللی',
-    'زبان‌ها و گویش‌های ایرانی و فارسی‌زبان': 'زبان‌ها و گویش‌های فارسی‌زبان و منطقه‌ای',
-    'کیفیت و صرفه‌جویی جوهر': 'کیفیت و صرفه‌جویی رنگ',
-    'اسکن سند (فقط سفید و سیاه)': 'اسکن سند (تنها سیاه و سفید)',
-    'رنگ چاپ': 'رنگ چاپ',
-    'رنگی': 'رنگی',
-    'سیاه‌وسفید': 'سیاه و سفید',
-    'اندازه کاغذ': 'اندازه کاغذ',
-    'تعداد نسخه': 'شمار نسخه',
-    'جهت صفحه': 'جهت صفحه',
-    'عمودی': 'عمودی',
-    'افقی': 'افقی',
-    'مقصد / چاپگر': 'مقصد / چاپگر',
-    'صفحات': 'صفحه‌ها',
-    'حاشیه‌ها': 'حاشیه‌ها',
-    'بهترین': 'بهترین',
-    'عادی': 'عادی',
-    'صرفه‌جویی': 'کم‌مصرف',
-    'پیش‌نویس': 'پیش‌نویس',
-    'نشست‌ها': 'نشست‌ها',
-    'بازگردانی': 'بازگردانی',
-    'درباره و آپدیت': 'درباره و نسخه نو',
-  },
-  'az-IR': {
-    'تب جدید': 'یئنی تب',
-    'تنظیمات': 'آیارلار',
-    'تنظیمات مرورگر': 'مرورگر آیارلاری',
-    'ظاهر': 'گؤرونوش',
-    'حریم خصوصی': 'گیزلیدیرمه',
-    'امنیت': 'گوونلیک',
-    'عملکرد': 'ایشلک‌لیک',
-    'افزونه‌ها': 'آرتیرمالار',
-    'بوکمارک‌ها': 'نیشانلار',
-    'تاریخچه': 'گئچمیش',
-    'دانلودها': 'یوکله‌مه‌لر',
-    'یادداشت': 'نوت',
-    'تایمر تمرکز': 'دقت تایمری',
-    'ترجمه': 'ترجومه',
-    'چاپ': 'چاپ',
-    'چاپ و پیش‌نمایش': 'چاپ و اؤن‌باخیش',
-    'ذخیره PDF': 'PDF ساخلا',
-    'ذخیره به‌عنوان PDF': 'PDF کیمی ساخلا',
-    'انصراف': 'لغو',
-    'بستن': 'باغلا',
-    'ذخیره': 'ساخلا',
-    'حذف': 'سیل',
-    'جستجو': 'آختار',
-    'بازنشانی': 'صیفیرلا',
-    'تم مرورگر': 'مرورگر تمی',
-    'تم محیط مرورگر': 'مرورگر محیط تمی',
-    'روشن': 'آچیق',
-    'تاریک': 'قارانلیق',
-    'به‌روزرسانی': 'یئنی‌له‌مه',
-    'بررسی به‌روزرسانی': 'یئنی‌له‌مه‌یه باخ',
-    'زبان مرورگر (کاملاً آفلاین و داخلی)': 'مرورگر دیلی (آفلاین و داخیلده)',
-    'زبان‌ها و گویش‌های بیشتر': 'آرتیق دیل‌لر و لهجه‌لر',
-    'زبان‌های بین‌المللی': 'بین‌الخالق دیل‌لر',
-    'زبان‌ها و گویش‌های ایرانی و فارسی‌زبان': 'بؤلگه‌سل و ایران دیل‌لری',
-    'کیفیت و صرفه‌جویی جوهر': 'کیفیت و مورکب تصرفی',
-    'اسکن سند (فقط سفید و سیاه)': 'سند اسکنی (آغ و قارا)',
-    'رنگ چاپ': 'چاپ رنگی',
-    'رنگی': 'رنگلی',
-    'سیاه‌وسفید': 'آغ-قارا',
-    'اندازه کاغذ': 'کاغیذ اؤلچوسو',
-    'تعداد نسخه': 'نسخه سایی',
-    'جهت صفحه': 'صفحه یؤنو',
-    'عمودی': 'دیک',
-    'افقی': 'یاتای',
-    'مقصد / چاپگر': 'چاپگر / هدف',
-    'صفحات': 'صفحه‌لر',
-    'حاشیه‌ها': 'کنارلار',
-    'بهترین': 'ان یاخشی',
-    'عادی': 'عادی',
-    'صرفه‌جویی': 'تصرف',
-    'پیش‌نویس': 'قارالاما',
-    'نشست‌ها': 'اوتوروملار',
-    'بازگردانی': 'قایتارماق',
-    'درباره و آپدیت': 'حاقیندا و یئنی‌له‌مه',
-  },
-  ckb: {
-    'تب جدید': 'تابی نوێ',
-    'تنظیمات': 'ڕێکخستنەکان',
-    'تنظیمات مرورگر': 'ڕێکخستنی وێبگەڕ',
-    'ظاهر': 'ڕووکار',
-    'حریم خصوصی': 'تایبەتمەندی',
-    'امنیت': 'ئاسایش',
-    'عملکرد': 'کارایی',
-    'افزونه‌ها': 'پێوەکراوەکان',
-    'بوکمارک‌ها': 'دڵخوازەکان',
-    'تاریخچه': 'مێژوو',
-    'دانلودها': 'داگرتنەکان',
-    'یادداشت': 'تێبینی',
-    'تایمر تمرکز': 'کاتژمێری تەرکیز',
-    'ترجمه': 'وەرگێڕان',
-    'چاپ': 'چاپکردن',
-    'چاپ و پیش‌نمایش': 'چاپ و پێشبینین',
-    'ذخیره PDF': 'پاشەکەوتی PDF',
-    'ذخیره به‌عنوان PDF': 'پاشەکەوتکردن وەک PDF',
-    'انصراف': 'هەڵوەشاندنەوە',
-    'بستن': 'داخستن',
-    'ذخیره': 'پاشەکەوت',
-    'حذف': 'سڕینەوە',
-    'جستجو': 'گەڕان',
-    'بازنشانی': 'ڕێکخستنەوە',
-    'تم مرورگر': 'دۆخی ڕووکار',
-    'تم محیط مرورگر': 'دۆخی ڕووکاری وێبگەڕ',
-    'روشن': 'ڕووناک',
-    'تاریک': 'تاریک',
-    'به‌روزرسانی': 'نوێکردنەوە',
-    'بررسی به‌روزرسانی': 'پشکنینی نوێکردنەوە',
-    'زبان مرورگر (کاملاً آفلاین و داخلی)': 'زمانی وێبگەڕ (ئۆفلاین و ناوخۆیی)',
-    'زبان‌ها و گویش‌های بیشتر': 'زمان و شێوەزاری زیاتر',
-    'زبان‌های بین‌المللی': 'زمانە نێودەوڵەتییەکان',
-    'زبان‌ها و گویش‌های ایرانی و فارسی‌زبان': 'زمان و شێوەزارە هەرێمییەکان',
-    'کیفیت و صرفه‌جویی جوهر': 'کوالێتی و دەستگرتن بە مەرەکەب',
-    'اسکن سند (فقط سفید و سیاه)': 'سکانکردنی بەڵگەنامە (ڕەش و سپی)',
-    'رنگ چاپ': 'ڕەنگی چاپ',
-    'رنگی': 'ڕەنگاوڕەنگ',
-    'سیاه‌وسفید': 'ڕەش و سپی',
-    'اندازه کاغذ': 'قەبارەی کاغەز',
-    'تعداد نسخه': 'ژمارەی دانە',
-    'جهت صفحه': 'ئاراستەی پەڕە',
-    'عمودی': 'ستوونی',
-    'افقی': 'ئاسۆیی',
-    'مقصد / چاپگر': 'پرینتەر / مەبەست',
-    'صفحات': 'پەڕەکان',
-    'حاشیه‌ها': 'لێوارەکان',
-    'بهترین': 'باشترین',
-    'عادی': 'ئاسایی',
-    'صرفه‌جویی': 'ئابووری',
-    'پیش‌نویس': 'ڕەشنووس',
-    'نشست‌ها': 'دانیشتنەکان',
-    'بازگردانی': 'گەڕاندنەوە',
-    'درباره و آپدیت': 'دەربارە و نوێکردنەوە',
-  },
-  lrc: {
-    'تب جدید': 'تب نو',
-    'تنظیمات': 'میزان‌کاری',
-    'تنظیمات مرورگر': 'میزان‌کاری مرورگر',
-    'ظاهر': 'سیما',
-    'حریم خصوصی': 'خوسوسی',
-    'امنیت': 'امنیَت',
-    'عملکرد': 'سرعت و کار',
-    'افزونه‌ها': 'افزونه‌یا',
-    'بوکمارک‌ها': 'نیشونه‌یا',
-    'تاریخچه': 'گذشته',
-    'دانلودها': 'دانلودیا',
-    'یادداشت': 'یادداشت',
-    'تایمر تمرکز': 'ساعت تمرکز',
-    'ترجمه': 'ترجمه',
-    'چاپ': 'چاپ',
-    'چاپ و پیش‌نمایش': 'چاپ و پیش‌دیدن',
-    'ذخیره PDF': 'نگهداری PDF',
-    'ذخیره به‌عنوان PDF': 'ذخیره به نام PDF',
-    'انصراف': 'لغو',
-    'بستن': 'بستن',
-    'ذخیره': 'ذخیره کردن',
-    'حذف': 'پاک کردن',
-    'جستجو': 'گشتن',
-    'بازنشانی': 'برگشت به اول',
-    'تم مرورگر': 'رنگ مرورگر',
-    'تم محیط مرورگر': 'رنگ محیط مرورگر',
-    'روشن': 'روشن',
-    'تاریک': 'تاریک',
-    'به‌روزرسانی': 'تازه‌سازی',
-    'بررسی به‌روزرسانی': 'چک کردن نسخه نو',
-    'زبان مرورگر (کاملاً آفلاین و داخلی)': 'زون مرورگر (آفلاین و دلی)',
-    'زبان‌ها و گویش‌های بیشتر': 'زون‌یا و گویش‌یا بیشتر',
-    'زبان‌های بین‌المللی': 'زون‌یا بین‌المللی',
-    'زبان‌ها و گویش‌های ایرانی و فارسی‌زبان': 'زون‌یا و گویش‌یا ایرانی',
-    'کیفیت و صرفه‌جویی جوهر': 'کیفیت و کم‌خرجی جوهر',
-    'اسکن سند (فقط سفید و سیاه)': 'اسکن کاغذ (سپی و سیاه)',
-    'رنگ چاپ': 'رنگ چاپ',
-    'رنگی': 'رنگی',
-    'سیاه‌وسفید': 'سیاه و سپی',
-    'اندازه کاغذ': 'اندازه کاغذ',
-    'تعداد نسخه': 'چندتا نسخه',
-    'جهت صفحه': 'رو صفحه',
-    'عمودی': 'ایستا',
-    'افقی': 'خوابیده',
-    'مقصد / چاپگر': 'پرینتر / مقصد',
-    'صفحات': 'صفحه‌یا',
-    'حاشیه‌ها': 'حاشیه‌یا',
-    'بهترین': 'بهترین',
-    'عادی': 'معمولی',
-    'صرفه‌جویی': 'کم‌مصرف',
-    'پیش‌نویس': 'پیش‌نویس',
-    'نشست‌ها': 'نشست‌یا',
-    'بازگردانی': 'برگردوندن',
-    'درباره و آپدیت': 'درباره و نسخه نو',
-  },
-  bal: {
-    'تب جدید': 'نوکیں ٹیب',
-    'تنظیمات': 'تنظیمات',
-    'تنظیمات مرورگر': 'براؤزر تنظیمات',
-    'ظاهر': 'دروشم',
-    'حریم خصوصی': 'راجداری',
-    'امنیت': 'ایمنی',
-    'عملکرد': 'کارکرد',
-    'افزونه‌ها': 'گیشی',
-    'بوکمارک‌ها': 'نشان',
-    'تاریخچه': 'پیشین',
-    'دانلودها': 'ڈاؤنلوڈ',
-    'یادداشت': 'نوٹ',
-    'تایمر تمرکز': 'دلگوش وخت',
-    'ترجمه': 'بدلگال',
-    'چاپ': 'چاپ',
-    'چاپ و پیش‌نمایش': 'چاپ و پیش‌چار',
-    'ذخیره PDF': 'PDF ایرکن',
-    'ذخیره به‌عنوان PDF': 'PDF وڑیں ایرکن',
-    'انصراف': 'بےسود کن',
-    'بستن': 'بند کن',
-    'ذخیره': 'ایرکن',
-    'حذف': 'ھلاس کن',
-    'جستجو': 'شوہاز',
-    'بازنشانی': 'پدا ریسیٹ',
-    'تم مرورگر': 'تھیم',
-    'تم محیط مرورگر': 'براؤزر تھیم',
-    'روشن': 'روژنا',
-    'تاریک': 'تھار',
-    'به‌روزرسانی': 'نوک کنگ',
-    'بررسی به‌روزرسانی': 'نوکیں ورژن چار',
-    'زبان مرورگر (کاملاً آفلاین و داخلی)': 'براؤزر زبان (آفلاین و تہئی)',
-    'زبان‌ها و گویش‌های بیشتر': 'گیشیں زبان و گالوار',
-    'زبان‌های بین‌المللی': 'جهانی زبان',
-    'زبان‌ها و گویش‌های ایرانی و فارسی‌زبان': 'ایرانی و دمکی زبان',
-    'کیفیت و صرفه‌جویی جوهر': 'چاپ شرّی و سیاھی بچت',
-    'اسکن سند (فقط سفید و سیاه)': 'کاغذ اسکین (اسپیت و سیاہ)',
-    'رنگ چاپ': 'چاپ رنگ',
-    'رنگی': 'رنگین',
-    'سیاه‌وسفید': 'سیاہ و اسپیت',
-    'اندازه کاغذ': 'کاغذ کساس',
-    'تعداد نسخه': 'نسخہ حساب',
-    'جهت صفحه': 'تاک رخ',
-    'عمودی': 'اوشتاتگ',
-    'افقی': 'پھل',
-    'مقصد / چاپگر': 'پرنٹر / جاگہ',
-    'صفحات': 'تاک',
-    'حاشیه‌ها': 'کنار',
-    'بهترین': 'گھتریں',
-    'عادی': 'سادہ',
-    'صرفه‌جویی': 'کم خرج',
-    'پیش‌نویس': 'کچّا',
-    'نشست‌ها': 'دیوان',
-    'بازگردانی': 'پدا آرگ',
-    'درباره و آپدیت': 'بارہ و اپ ڈیٹ',
-  },
-  glk: {
-    'تب جدید': 'تازه تب',
-    'تنظیمات': 'تنظیمون',
-    'تنظیمات مرورگر': 'مرورگر تنظیمون',
-    'ظاهر': 'قیافه',
-    'حریم خصوصی': 'خوسوسی',
-    'امنیت': 'امنیت',
-    'عملکرد': 'سرعت و کار',
-    'افزونه‌ها': 'افزونه‌ئن',
-    'بوکمارک‌ها': 'نیشونه‌ئن',
-    'تاریخچه': 'گذشته',
-    'دانلودها': 'دانلودؤن',
-    'یادداشت': 'یادداشت',
-    'تایمر تمرکز': 'تمرکز تایمر',
-    'ترجمه': 'ترجمه',
-    'چاپ': 'چاپ',
-    'چاپ و پیش‌نمایش': 'چاپ و پیش‌دئن',
-    'ذخیره PDF': 'PDF ذخیره',
-    'ذخیره به‌عنوان PDF': 'PDF مورس ذخیره',
-    'انصراف': 'لغو',
-    'بستن': 'ببستن',
-    'ذخیره': 'ذخیره',
-    'حذف': 'پاک کودن',
-    'جستجو': 'چرخئن',
-    'بازنشانی': 'ریست',
-    'تم مرورگر': 'تم',
-    'تم محیط مرورگر': 'مرورگر تم',
-    'روشن': 'روشن',
-    'تاریک': 'سیا',
-    'به‌روزرسانی': 'تازه کودن',
-    'بررسی به‌روزرسانی': 'تازه نسخه چک',
-    'زبان مرورگر (کاملاً آفلاین و داخلی)': 'مرورگر زوان (آفلاین و داخلی)',
-    'زبان‌ها و گویش‌های بیشتر': 'ویشتر زوان و گویش',
-    'زبان‌های بین‌المللی': 'جهانی زوانؤن',
-    'زبان‌ها و گویش‌های ایرانی و فارسی‌زبان': 'ایرانی و محلی زوانؤن',
-    'کیفیت و صرفه‌جویی جوهر': 'کیفیت و جوهر کم‌مصرف',
-    'اسکن سند (فقط سفید و سیاه)': 'سند اسکن (سفید و سیا)',
-    'رنگ چاپ': 'چاپ رنگ',
-    'رنگی': 'رنگی',
-    'سیاه‌وسفید': 'سیا و سفید',
-    'اندازه کاغذ': 'کاغذ اندازه',
-    'تعداد نسخه': 'نسخه تعداد',
-    'جهت صفحه': 'صفحه جهت',
-    'عمودی': 'عمودی',
-    'افقی': 'افقی',
-    'مقصد / چاپگر': 'پرینتر / مقصد',
-    'صفحات': 'صفحه‌ئن',
-    'حاشیه‌ها': 'کنارئن',
-    'بهترین': 'بهترین',
-    'عادی': 'معمولی',
-    'صرفه‌جویی': 'کم‌مصرف',
-    'پیش‌نویس': 'پیش‌نویس',
-    'نشست‌ها': 'نشستؤن',
-    'بازگردانی': 'واگردندن',
-    'درباره و آپدیت': 'درباره و آپدیت',
-  },
-  tg: {
-    'New Tab': 'Варақаи нав',
-    'Settings': 'Танзимот',
-    'Browser Settings': 'Танзимоти браузер',
-    'Appearance': 'Намуди зоҳирӣ',
-    'Privacy': 'Махфият',
-    'Security': 'Амният',
-    'Performance': 'Самаранокӣ',
-    'Extensions': 'Васеъкуниҳо',
-    'Bookmarks': 'Нишонаҳо',
-    'History': 'Таърих',
-    'Downloads': 'Боргириҳо',
-    'Notes': 'Ёддоштҳо',
-    'Focus Timer': 'Вақтсанҷи тамаркуз',
-    'Translate': 'Тарҷума',
-    'Print': 'Чоп',
-    'Save PDF': 'Захираи PDF',
-    'Save as PDF': 'Захира ҳамчун PDF',
-    'Cancel': 'Бекор кардан',
-    'Close': 'Пӯшидан',
-    'Save': 'Захира',
-    'Delete': 'Нест кардан',
-    'Search': 'Ҷустуҷӯ',
-    'Reset': 'Бознишонӣ',
-    'Browser Theme': 'Мавзӯи браузер',
-    'Force Dark Mode': 'Ҳолати торики маҷбурӣ',
-    'Light': 'Равшан',
-    'Dark': 'Торик',
-    'Updates': 'Навсозиҳо',
-    'Check for Updates': 'Санҷиши навсозӣ',
-    'Browser Language (100% Offline Built-in)': 'Забони браузер (офлайн ва дохилӣ)',
-    'Additional Languages & Dialects': 'Забонҳо ва лаҳҷаҳои иловагӣ',
-    'International Languages': 'Забонҳои байналмилалӣ',
-    'Regional & Persian Dialects': 'Забонҳо ва лаҳҷаҳои минтақавӣ',
-    'Quality & Ink Saver': 'Сифат ва сарфаи ранг',
-    'Document Scan (Pure B&W)': 'Скани ҳуҷҷат (сиёҳу сафед)',
-    'Color': 'Ранг',
-    'Grayscale': 'Сиёҳу сафед',
-    'Paper size': 'Андозаи коғаз',
-    'Copies': 'Нусхаҳо',
-    'Layout': 'Самти саҳифа',
-    'Portrait': 'Амудӣ',
-    'Landscape': 'Уфуқӣ',
-    'Destination': 'Принтер / Ҳадаф',
-    'Pages': 'Саҳифаҳо',
-    'Margins': 'Ҳошияҳо',
-    'Best': 'Беҳтарин',
-    'Normal': 'Муқаррарӣ',
-    'Eco': 'Сарфакор',
-    'Draft': 'Сиёҳнавис',
-    'Sessions': 'Ҷаласаҳо',
-    'Restore': 'Барқарорсозӣ',
-    'About & Updates': 'Дар бораи мо ва навсозӣ',
-  },
-  pl: {
-    'New Tab': 'Nowa karta',
-    'Settings': 'Ustawienia',
-    'Browser Settings': 'Ustawienia przeglądarki',
-    'Appearance': 'Wygląd',
-    'Privacy': 'Prywatność',
-    'Security': 'Bezpieczeństwo',
-    'Performance': 'Wydajność',
-    'Extensions': 'Rozszerzenia',
-    'Bookmarks': 'Zakładki',
-    'History': 'Historia',
-    'Downloads': 'Pobrane',
-    'Notes': 'Notatki',
-    'Focus Timer': 'Timer skupienia',
-    'Translate': 'Tłumacz',
-    'Print': 'Drukuj',
-    'Save PDF': 'Zapisz PDF',
-    'Save as PDF': 'Zapisz jako PDF',
-    'Cancel': 'Anuluj',
-    'Close': 'Zamknij',
-    'Save': 'Zapisz',
-    'Delete': 'Usuń',
-    'Search': 'Szukaj',
-    'Reset': 'Resetuj',
-    'Browser Theme': 'Motyw przeglądarki',
-    'Force Dark Mode': 'Wymuś tryb ciemny',
-    'Light': 'Jasny',
-    'Dark': 'Ciemny',
-    'Updates': 'Aktualizacje',
-    'Check for Updates': 'Sprawdź aktualizacje',
-    'Browser Language (100% Offline Built-in)': 'Język przeglądarki (100% offline)',
-    'Additional Languages & Dialects': 'Dodatkowe języki i dialekty',
-    'International Languages': 'Języki międzynarodowe',
-    'Regional & Persian Dialects': 'Języki regionalne i dialekty perskie',
-    'Quality & Ink Saver': 'Jakość i oszczędzanie tuszu',
-    'Document Scan (Pure B&W)': 'Skan dokumentu (czarno-biały)',
-    'Color': 'Kolor',
-    'Grayscale': 'Odcienie szarości',
-    'Paper size': 'Rozmiar papieru',
-    'Copies': 'Kopie',
-    'Layout': 'Orientacja',
-    'Portrait': 'Pionowo',
-    'Landscape': 'Poziomo',
-    'Destination': 'Drukarka / Cel',
-    'Pages': 'Strony',
-    'Margins': 'Marginesy',
-    'Best': 'Najlepsza',
-    'Normal': 'Zwykła',
-    'Eco': 'Eko',
-    'Draft': 'Robocza',
-    'Sessions': 'Sesje',
-    'Restore': 'Przywróć',
-    'About & Updates': 'O aplikacji i aktualizacje',
-  },
-  ru: {
-    'New Tab': 'Новая вкладка',
-    'Settings': 'Настройки',
-    'Browser Settings': 'Настройки браузера',
-    'Appearance': 'Внешний вид',
-    'Privacy': 'Приватность',
-    'Security': 'Безопасность',
-    'Performance': 'Производительность',
-    'Extensions': 'Расширения',
-    'Bookmarks': 'Закладки',
-    'History': 'История',
-    'Downloads': 'Загрузки',
-    'Notes': 'Заметки',
-    'Focus Timer': 'Таймер фокуса',
-    'Translate': 'Переводчик',
-    'Print': 'Печать',
-    'Save PDF': 'Сохранить PDF',
-    'Save as PDF': 'Сохранить как PDF',
-    'Cancel': 'Отмена',
-    'Close': 'Закрыть',
-    'Save': 'Сохранить',
-    'Delete': 'Удалить',
-    'Search': 'Поиск',
-    'Reset': 'Сбросить',
-    'Browser Theme': 'Тема браузера',
-    'Force Dark Mode': 'Принудительная тёмная тема',
-    'Light': 'Светлая',
-    'Dark': 'Тёмная',
-    'Updates': 'Обновления',
-    'Check for Updates': 'Проверить обновления',
-    'Browser Language (100% Offline Built-in)': 'Язык браузера (встроенный, офлайн)',
-    'Additional Languages & Dialects': 'Дополнительные языки и диалекты',
-    'International Languages': 'Международные языки',
-    'Regional & Persian Dialects': 'Региональные и персидские диалекты',
-    'Quality & Ink Saver': 'Качество и экономия чернил',
-    'Document Scan (Pure B&W)': 'Скан документа (ч/б)',
-    'Color': 'Цвет',
-    'Grayscale': 'Оттенки серого',
-    'Paper size': 'Формат бумаги',
-    'Copies': 'Копии',
-    'Layout': 'Ориентация',
-    'Portrait': 'Книжная',
-    'Landscape': 'Альбомная',
-    'Destination': 'Принтер / Назначение',
-    'Pages': 'Страницы',
-    'Margins': 'Поля',
-    'Best': 'Лучшее',
-    'Normal': 'Обычное',
-    'Eco': 'Эко',
-    'Draft': 'Черновик',
-    'Sessions': 'Сеансы',
-    'Restore': 'Восстановить',
-    'About & Updates': 'О браузере и обновлениях',
-  },
-  de: {
-    'New Tab': 'Neuer Tab',
-    'Settings': 'Einstellungen',
-    'Browser Settings': 'Browser-Einstellungen',
-    'Appearance': 'Erscheinungsbild',
-    'Privacy': 'Datenschutz',
-    'Security': 'Sicherheit',
-    'Performance': 'Leistung',
-    'Extensions': 'Erweiterungen',
-    'Bookmarks': 'Lesezeichen',
-    'History': 'Verlauf',
-    'Downloads': 'Downloads',
-    'Notes': 'Notizen',
-    'Focus Timer': 'Fokus-Timer',
-    'Translate': 'Übersetzen',
-    'Print': 'Drucken',
-    'Save PDF': 'PDF speichern',
-    'Save as PDF': 'Als PDF speichern',
-    'Cancel': 'Abbrechen',
-    'Close': 'Schließen',
-    'Save': 'Speichern',
-    'Delete': 'Löschen',
-    'Search': 'Suchen',
-    'Reset': 'Zurücksetzen',
-    'Browser Theme': 'Browser-Design',
-    'Force Dark Mode': 'Dunkelmodus erzwingen',
-    'Light': 'Hell',
-    'Dark': 'Dunkel',
-    'Updates': 'Updates',
-    'Check for Updates': 'Nach Updates suchen',
-    'Browser Language (100% Offline Built-in)': 'Browser-Sprache (100 % offline)',
-    'Additional Languages & Dialects': 'Weitere Sprachen & Dialekte',
-    'International Languages': 'Internationale Sprachen',
-    'Regional & Persian Dialects': 'Regionale & persische Dialekte',
-    'Quality & Ink Saver': 'Qualität & Tintensparer',
-    'Document Scan (Pure B&W)': 'Dokumentenscan (Schwarz-Weiß)',
-    'Color': 'Farbe',
-    'Grayscale': 'Graustufen',
-    'Paper size': 'Papierformat',
-    'Copies': 'Kopien',
-    'Layout': 'Ausrichtung',
-    'Portrait': 'Hochformat',
-    'Landscape': 'Querformat',
-    'Destination': 'Drucker / Ziel',
-    'Pages': 'Seiten',
-    'Margins': 'Ränder',
-    'Best': 'Beste',
-    'Normal': 'Normal',
-    'Eco': 'Öko',
-    'Draft': 'Entwurf',
-    'Sessions': 'Sitzungen',
-    'Restore': 'Wiederherstellen',
-    'About & Updates': 'Info & Updates',
-  },
+  prs: COMPILED_PACKS.prs.phraseDict,
+  tg: COMPILED_PACKS.tg.phraseDict,
+  pl: COMPILED_PACKS.pl.phraseDict,
+  ru: COMPILED_PACKS.ru.phraseDict,
+  de: COMPILED_PACKS.de.phraseDict,
+  'az-IR': COMPILED_PACKS['az-IR'].phraseDict,
+  ckb: COMPILED_PACKS.ckb.phraseDict,
+  lrc: COMPILED_PACKS.lrc.phraseDict,
+  bal: COMPILED_PACKS.bal.phraseDict,
+  glk: COMPILED_PACKS.glk.phraseDict,
 };
+
+function ruleSpecificityScore(rule: TemplateRule): number {
+  const faStatic = rule.faTpl.replace(/\{\d+\}/g, '').length;
+  const enStatic = rule.enTpl.replace(/\{\d+\}/g, '').length;
+  return faStatic + enStatic;
+}
+
+const ORDERED_TEMPLATE_RULES: readonly TemplateRule[] = [...TEMPLATE_RULES].sort(
+  (a, b) => ruleSpecificityScore(b) - ruleSpecificityScore(a)
+);
+
+function extractCapturedArgs(match: RegExpMatchArray): string[] {
+  const out: string[] = [];
+  for (let i = 1; i < match.length; i += 1) {
+    if (match[i] !== undefined) {
+      out.push(match[i]);
+    }
+  }
+  return out;
+}
+
+function formatTemplateWithArgs(
+  lang: ExtendedBrowserLanguage,
+  tpl: string,
+  faArgs: readonly string[],
+  enArgs: readonly string[],
+  translateArgIndices: readonly number[] | undefined,
+  depth: number
+): string {
+  return tpl.replace(/\{(\d+)\}/g, (_whole, idxStr) => {
+    const idx = Number(idxStr);
+    const primaryArgs = getBaseFallbackLanguage(lang) === 'en' ? enArgs : faArgs;
+    const rawPrimary = primaryArgs[idx] ?? enArgs[idx] ?? faArgs[idx] ?? '';
+    if (!translateArgIndices?.includes(idx) || depth >= 2) {
+      return rawPrimary;
+    }
+    const faSub = faArgs[idx] ?? rawPrimary;
+    const enSub = enArgs[idx] ?? rawPrimary;
+    return translateExtraPhraseInternal(lang, faSub, enSub, depth + 1);
+  });
+}
+
+function matchDynamicTemplate(
+  lang: ExtendedBrowserLanguage,
+  compiled: CompiledLanguagePack,
+  fa: string,
+  en: string,
+  depth: number
+): string | null {
+  // Pass 1: Require BOTH faRegex and enRegex to match when both inputs are non-empty,
+  // avoiding false positives on shared patterns with differing intent.
+  if (fa && en && fa !== en) {
+    for (const rule of ORDERED_TEMPLATE_RULES) {
+      const faMatch = fa.match(rule.faRegex);
+      if (!faMatch) continue;
+      const enMatch = en.match(rule.enRegex);
+      if (!enMatch) continue;
+      const tpl = compiled.templateValues[rule.key];
+      if (!tpl) continue;
+      return formatTemplateWithArgs(
+        lang,
+        tpl,
+        extractCapturedArgs(faMatch),
+        extractCapturedArgs(enMatch),
+        rule.translateArgs,
+        depth
+      );
+    }
+  }
+
+  // Pass 2: Fall back to single-language regex matching in primary -> secondary order.
+  for (const rule of ORDERED_TEMPLATE_RULES) {
+    const primaryMatch =
+      compiled.baseFallback === 'en'
+        ? en.match(rule.enRegex) || fa.match(rule.faRegex)
+        : fa.match(rule.faRegex) || en.match(rule.enRegex);
+    if (!primaryMatch) continue;
+    const tpl = compiled.templateValues[rule.key];
+    if (!tpl) continue;
+    const faMatch = fa.match(rule.faRegex);
+    const enMatch = en.match(rule.enRegex);
+    const fallbackArgs = extractCapturedArgs(primaryMatch);
+    return formatTemplateWithArgs(
+      lang,
+      tpl,
+      faMatch ? extractCapturedArgs(faMatch) : fallbackArgs,
+      enMatch ? extractCapturedArgs(enMatch) : fallbackArgs,
+      rule.translateArgs,
+      depth
+    );
+  }
+
+  return null;
+}
+
+function translateExtraPhraseInternal(
+  lang: BrowserLanguage,
+  fa: string,
+  en: string,
+  depth: number
+): string {
+  if (lang === 'fa') return fa;
+  if (lang === 'en') return en;
+
+  const compiled = COMPILED_PACKS[lang];
+  if (!compiled) {
+    return getBaseFallbackLanguage(lang) === 'en' ? en : fa;
+  }
+
+  const exact = compiled.pairMap.get(`${fa}\0${en}`);
+  if (exact) return exact;
+
+  const dict = compiled.phraseDict;
+  const primary = compiled.baseFallback === 'en' ? en : fa;
+  const secondary = compiled.baseFallback === 'en' ? fa : en;
+  if (primary && primary in dict) return dict[primary];
+  if (secondary && secondary in dict) return dict[secondary];
+
+  if (depth < 2) {
+    const tplMatched = matchDynamicTemplate(lang, compiled, fa, en, depth);
+    if (tplMatched) return tplMatched;
+  }
+
+  return compiled.baseFallback === 'en' ? en : fa;
+}
 
 export function translateExtraLanguagePhrase(
   lang: BrowserLanguage,
   fa: string,
   en: string
 ): string {
-  if (lang === 'fa') return fa;
-  if (lang === 'en') return en;
-  const meta = getLanguageMeta(lang);
-  const dict = EXTRA_LANGUAGE_PHRASES[lang];
-  if (meta.baseFallback === 'en') {
-    return dict[en] || en;
-  }
-  return dict[fa] || fa;
+  return translateExtraPhraseInternal(lang, fa, en, 0);
 }

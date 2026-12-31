@@ -186,7 +186,7 @@ const PHASE_EN: Record<ChemicalElement['phase'], string> = {
 };
 
 export function PeriodicTableApp() {
-  const { isEn, dir } = useI18n();
+  const { isEn, dir, tr } = useI18n();
   const [selected, setSelected] = useState<ChemicalElement>(ELEMENTS_LIST[5]); // Carbon
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState<string>('all');
@@ -213,7 +213,7 @@ export function PeriodicTableApp() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={isEn ? 'Search name, symbol (Fe), or atomic number (26)...' : 'جستجوی نام فارسی، انگلیسی، نماد (Fe) یا عدد اتمی (26)...'}
+            placeholder={tr('جستجوی نام فارسی، انگلیسی، نماد (Fe) یا عدد اتمی (26)...', 'Search name, symbol (Fe), or atomic number (26)...')}
             className={`w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#12151C] ${isEn ? 'pl-9 pr-3' : 'pr-9 pl-3'} py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none`}
           />
         </div>
@@ -222,10 +222,10 @@ export function PeriodicTableApp() {
           onChange={(e) => setCatFilter(e.target.value)}
           className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#12151C] px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
         >
-          <option value="all">{isEn ? 'All groups (118 elements)' : 'همه گروه‌ها (۱۱۸ عنصر)'}</option>
+          <option value="all">{tr('همه گروه‌ها (۱۱۸ عنصر)', 'All groups (118 elements)')}</option>
           {Object.entries(CAT_META).map(([k, v]) => (
             <option key={k} value={k}>
-              {isEn ? v.enLabel : v.label}
+              {tr(v.label, v.enLabel)}
             </option>
           ))}
         </select>
@@ -245,31 +245,31 @@ export function PeriodicTableApp() {
             <div className="text-base font-bold text-slate-900 dark:text-slate-100">{isEn ? selected.en : selected.fa}</div>
             <div className="text-xs text-slate-500 dark:text-slate-400 font-mono-code">{isEn ? selected.fa : selected.en}</div>
             <div className="mt-1 text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
-              {isEn ? CAT_META[selected.cat].enLabel : CAT_META[selected.cat].label}
+              {tr(CAT_META[selected.cat].label, CAT_META[selected.cat].enLabel)}
             </div>
           </div>
         </div>
         <div className="md:col-span-9 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
           <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#181B22] p-2.5">
-            <div className="text-[10.5px] text-slate-400">{isEn ? 'Atomic # / Period' : 'عدد اتمی / دوره'}</div>
+            <div className="text-[10.5px] text-slate-400">{tr('عدد اتمی / دوره', 'Atomic # / Period')}</div>
             <div className="mt-0.5 font-mono-code font-semibold text-slate-900 dark:text-slate-100">
-              Z = {selected.z} · {isEn ? 'Period' : 'دوره'} {selected.period <= 7 ? selected.period : selected.period === 9 ? 6 : 7}
+              Z = {selected.z} · {tr('دوره', 'Period')} {selected.period <= 7 ? selected.period : selected.period === 9 ? 6 : 7}
             </div>
           </div>
           <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#181B22] p-2.5">
-            <div className="text-[10.5px] text-slate-400">{isEn ? 'Molar mass (g/mol)' : 'جرم مولی (g/mol)'}</div>
+            <div className="text-[10.5px] text-slate-400">{tr('جرم مولی (g/mol)', 'Molar mass (g/mol)')}</div>
             <div className="mt-0.5 font-mono-code font-semibold text-slate-900 dark:text-slate-100">
               {selected.mass}
             </div>
           </div>
           <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#181B22] p-2.5">
-            <div className="text-[10.5px] text-slate-400">{isEn ? 'State at room temp' : 'حالت در دمای اتاق'}</div>
+            <div className="text-[10.5px] text-slate-400">{tr('حالت در دمای اتاق', 'State at room temp')}</div>
             <div className="mt-0.5 font-semibold text-slate-900 dark:text-slate-100">
-              {isEn ? PHASE_EN[selected.phase] : selected.phase}
+              {tr(selected.phase, PHASE_EN[selected.phase])}
             </div>
           </div>
           <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#181B22] p-2.5">
-            <div className="text-[10.5px] text-slate-400">{isEn ? 'Electron shells' : 'لایه‌های الکترونی'}</div>
+            <div className="text-[10.5px] text-slate-400">{tr('لایه‌های الکترونی', 'Electron shells')}</div>
             <div className="mt-0.5 font-mono-code font-semibold text-slate-900 dark:text-slate-100" dir="ltr">
               {selected.shells}
             </div>
@@ -523,7 +523,7 @@ function safeEvalMath(expr: string, deg: boolean, xVal?: number): number {
 }
 
 export function ScientificCalculatorApp() {
-  const { isEn, dir } = useI18n();
+  const { isEn, dir, tr } = useI18n();
   const [expr, setExpr] = useState('sin(30) + sqrt(144)');
   const [result, setResult] = useState<string>('12.5');
   const [deg, setDeg] = useState(true);
@@ -531,7 +531,7 @@ export function ScientificCalculatorApp() {
 
   const evaluate = (input = expr) => {
     const val = safeEvalMath(input, deg);
-    const formatted = Number.isNaN(val) ? (isEn ? 'Invalid expression' : 'عبارت نامعتبر') : String(Number(val.toPrecision(10)));
+    const formatted = Number.isNaN(val) ? (tr('عبارت نامعتبر', 'Invalid expression')) : String(Number(val.toPrecision(10)));
     setResult(formatted);
     if (!Number.isNaN(val)) {
       setHistory((prev) => [{ expr: input, res: formatted }, ...prev].slice(0, 8));
@@ -559,17 +559,17 @@ export function ScientificCalculatorApp() {
                 onClick={() => setDeg(true)}
                 className={`px-2.5 py-1 rounded-md font-medium ${deg ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white' : 'text-slate-500'}`}
               >
-                {isEn ? 'DEG' : 'درجه (DEG)'}
+                {tr('درجه (DEG)', 'DEG')}
               </button>
               <button
                 type="button"
                 onClick={() => setDeg(false)}
                 className={`px-2.5 py-1 rounded-md font-medium ${!deg ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white' : 'text-slate-500'}`}
               >
-                {isEn ? 'RAD' : 'رادیان (RAD)'}
+                {tr('رادیان (RAD)', 'RAD')}
               </button>
             </div>
-            <span className="text-[11px] text-slate-400">{isEn ? 'Press Enter to calculate' : 'برای محاسبه Enter بزنید'}</span>
+            <span className="text-[11px] text-slate-400">{tr('برای محاسبه Enter بزنید', 'Press Enter to calculate')}</span>
           </div>
           <input
             type="text"
@@ -616,15 +616,15 @@ export function ScientificCalculatorApp() {
             onClick={() => evaluate()}
             className="col-span-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 py-2.5 text-sm font-semibold text-white transition-colors"
           >
-            {isEn ? 'Calculate (=)' : 'محاسبه (=)'}
+            {tr('محاسبه (=)', 'Calculate (=)')}
           </button>
         </div>
       </div>
 
       <div className="md:col-span-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#12151C] p-3.5 space-y-2">
-        <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">{isEn ? 'History' : 'تاریخچه محاسبات'}</div>
+        <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">{tr('تاریخچه محاسبات', 'History')}</div>
         {history.length === 0 ? (
-          <p className="text-xs text-slate-400 py-6 text-center">{isEn ? 'No calculations yet.' : 'هنوز محاسبه‌ای ثبت نشده است.'}</p>
+          <p className="text-xs text-slate-400 py-6 text-center">{tr('هنوز محاسبه‌ای ثبت نشده است.', 'No calculations yet.')}</p>
         ) : (
           <div className="space-y-1.5">
             {history.map((h, i) => (
@@ -655,7 +655,7 @@ export function ScientificCalculatorApp() {
 // 3. MATH FUNCTION GRAPH PLOTTER
 // ============================================================================
 export function GraphPlotterApp() {
-  const { isEn, dir } = useI18n();
+  const { isEn, dir, tr } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [fn1, setFn1] = useState('sin(x) * 2');
   const [fn2, setFn2] = useState('0.25 * x^2 - 2');
@@ -757,10 +757,10 @@ export function GraphPlotterApp() {
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex flex-wrap gap-1.5">
           {[
-            { label: isEn ? 'Sine / Cosine' : 'سینوسی', f1: 'sin(x) * 2', f2: 'cos(x) * 2' },
-            { label: isEn ? 'Parabola & Line' : 'سهمی و خط', f1: '0.5 * x^2 - 2', f2: 'x + 1' },
-            { label: isEn ? 'Absolute' : 'قدر مطلق', f1: 'abs(x) - 2', f2: 'sqrt(abs(x))' },
-            { label: isEn ? 'Exponential' : 'نمایی', f1: 'exp(x * 0.4)', f2: 'ln(abs(x) + 0.1)' },
+            { label: tr('سینوسی', 'Sine / Cosine'), f1: 'sin(x) * 2', f2: 'cos(x) * 2' },
+            { label: tr('سهمی و خط', 'Parabola & Line'), f1: '0.5 * x^2 - 2', f2: 'x + 1' },
+            { label: tr('قدر مطلق', 'Absolute'), f1: 'abs(x) - 2', f2: 'sqrt(abs(x))' },
+            { label: tr('نمایی', 'Exponential'), f1: 'exp(x * 0.4)', f2: 'ln(abs(x) + 0.1)' },
           ].map((p) => (
             <button
               key={p.label}
@@ -776,7 +776,7 @@ export function GraphPlotterApp() {
           ))}
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-[11px] text-slate-500">{isEn ? `Scale: ${scale}px` : `مقیاس: ${scale}px`}</span>
+          <span className="text-[11px] text-slate-500">{tr(`مقیاس: ${scale}px`, `Scale: ${scale}px`)}</span>
           <input
             type="range"
             min={15}
@@ -821,7 +821,7 @@ export function GraphPlotterApp() {
 // 4. QUADRATIC & LINEAR SYSTEM SOLVER
 // ============================================================================
 export function EquationSolverApp() {
-  const { isEn, dir } = useI18n();
+  const { isEn, dir, tr } = useI18n();
   const [a, setA] = useState(1);
   const [b, setB] = useState(-5);
   const [c, setC] = useState(6);
@@ -840,7 +840,7 @@ export function EquationSolverApp() {
     <div dir={dir} className="grid grid-cols-1 md:grid-cols-2 gap-4">
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 bg-slate-50/50 dark:bg-[#12151C]">
         <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-          {isEn ? 'Quadratic Equation (ax² + bx + c = 0)' : 'حل معادله درجه دوم (ax² + bx + c = 0)'}
+          {tr('حل معادله درجه دوم (ax² + bx + c = 0)', 'Quadratic Equation (ax² + bx + c = 0)')}
         </h3>
         <div className="grid grid-cols-3 gap-2" dir="ltr">
           {[
@@ -863,9 +863,7 @@ export function EquationSolverApp() {
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#181B22] p-3 space-y-2 text-xs">
           {a === 0 ? (
             <p className="text-amber-600 dark:text-amber-400">
-              {isEn
-                ? `Coefficient a cannot be zero (linear equation: x = ${b !== 0 ? (-c / b).toFixed(3) : 'undefined'}).`
-                : `ضریب a نمی‌تواند صفر باشد (معادله خطی می‌شود: x = ${b !== 0 ? (-c / b).toFixed(3) : 'نامعین'}).`}
+              {tr(`ضریب a نمی‌تواند صفر باشد (معادله خطی می‌شود: x = ${b !== 0 ? (-c / b).toFixed(3) : 'نامعین'}).`, `Coefficient a cannot be zero (linear equation: x = ${b !== 0 ? (-c / b).toFixed(3) : 'undefined'}).`)}
             </p>
           ) : (
             <>
@@ -880,17 +878,17 @@ export function EquationSolverApp() {
               )}
               {delta === 0 && (
                 <div className="text-indigo-600 dark:text-indigo-400 font-mono-code" dir="ltr">
-                  x₁ = x₂ = {(-b / (2 * a)).toFixed(4)} {isEn ? '(double root)' : '(ریشه مضاعف)'}
+                  x₁ = x₂ = {(-b / (2 * a)).toFixed(4)} {tr('(ریشه مضاعف)', '(double root)')}
                 </div>
               )}
               {delta < 0 && (
                 <div className="text-rose-600 dark:text-rose-400 font-mono-code" dir="ltr">
-                  {isEn ? 'No real roots · Complex roots:' : 'ریشه حقیقی ندارد · ریشه‌های مختلط:'}{' '}
+                  {tr('ریشه حقیقی ندارد · ریشه‌های مختلط:', 'No real roots · Complex roots:')}{' '}
                   {(-b / (2 * a)).toFixed(3)} ± {(Math.sqrt(-delta) / Math.abs(2 * a)).toFixed(3)}i
                 </div>
               )}
               <div className="pt-1 border-t border-slate-100 dark:border-slate-800 text-slate-500 font-mono-code" dir="ltr">
-                {isEn ? 'Vertex:' : 'Vertex (راس سهمی):'} ({(-b / (2 * a)).toFixed(2)}, {(c - (b * b) / (4 * a)).toFixed(2)})
+                {tr('Vertex (راس سهمی):', 'Vertex:')} ({(-b / (2 * a)).toFixed(2)}, {(c - (b * b) / (4 * a)).toFixed(2)})
               </div>
             </>
           )}
@@ -899,7 +897,7 @@ export function EquationSolverApp() {
 
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 bg-slate-50/50 dark:bg-[#12151C]">
         <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-          {isEn ? '2×2 Linear System Solver' : 'حل دستگاه دو معادله و دو مجهول'}
+          {tr('حل دستگاه دو معادله و دو مجهول', '2×2 Linear System Solver')}
         </h3>
         <div className="space-y-2 text-xs font-mono-code" dir="ltr">
           <div className="flex items-center gap-1.5">
@@ -922,9 +920,7 @@ export function EquationSolverApp() {
           <div className="font-mono-code" dir="ltr">D = {det.toFixed(3)}</div>
           {det === 0 ? (
             <div className="text-amber-600 dark:text-amber-400">
-              {isEn
-                ? 'Determinant is zero; the system has no unique solution.'
-                : 'دترمینان صفر است؛ دستگاه یا جواب ندارد یا بی‌نهایت جواب دارد.'}
+              {tr('دترمینان صفر است؛ دستگاه یا جواب ندارد یا بی‌نهایت جواب دارد.', 'Determinant is zero; the system has no unique solution.')}
             </div>
           ) : (
             <div className="font-mono-code text-emerald-700 dark:text-emerald-300 space-y-1" dir="ltr">
@@ -957,7 +953,7 @@ const FORMULAS = [
 ];
 
 export function PhysicsFormulasApp() {
-  const { isEn, dir } = useI18n();
+  const { isEn, dir, tr } = useI18n();
   const [search, setSearch] = useState('');
   const [mass, setMass] = useState(10);
   const [velocity, setVelocity] = useState(5);
@@ -979,36 +975,36 @@ export function PhysicsFormulasApp() {
     <div dir={dir} className="space-y-4">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#12151C] p-3 space-y-2">
-          <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">{isEn ? 'Quick Kinetic Energy (Ek = ½mv²)' : 'محاسبه سریع انرژی جنبشی (Ek = ½mv²)'}</div>
+          <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">{tr('محاسبه سریع انرژی جنبشی (Ek = ½mv²)', 'Quick Kinetic Energy (Ek = ½mv²)')}</div>
           <div className="grid grid-cols-2 gap-2 text-xs">
             <label>
-              <span className="text-slate-500">{isEn ? 'Mass (kg)' : 'جرم (kg)'}</span>
+              <span className="text-slate-500">{tr('جرم (kg)', 'Mass (kg)')}</span>
               <input type="number" value={mass} onChange={(e) => setMass(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181B22] px-2 py-1 font-mono-code" />
             </label>
             <label>
-              <span className="text-slate-500">{isEn ? 'Velocity (m/s)' : 'سرعت (m/s)'}</span>
+              <span className="text-slate-500">{tr('سرعت (m/s)', 'Velocity (m/s)')}</span>
               <input type="number" value={velocity} onChange={(e) => setVelocity(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181B22] px-2 py-1 font-mono-code" />
             </label>
           </div>
           <div className="font-mono-code text-sm font-bold text-indigo-600 dark:text-indigo-400">
-            Ek = {(0.5 * mass * velocity * velocity).toFixed(2)} {isEn ? 'J' : 'ژول'}
+            Ek = {(0.5 * mass * velocity * velocity).toFixed(2)} {tr('ژول', 'J')}
           </div>
         </div>
 
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#12151C] p-3 space-y-2">
-          <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">{isEn ? "Ohm's Law Calculator (I = V / R)" : 'محاسبه قانون اهم (I = V / R)'}</div>
+          <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">{tr('محاسبه قانون اهم (I = V / R)', "Ohm's Law Calculator (I = V / R)")}</div>
           <div className="grid grid-cols-2 gap-2 text-xs">
             <label>
-              <span className="text-slate-500">{isEn ? 'Voltage (V)' : 'ولتاژ (V)'}</span>
+              <span className="text-slate-500">{tr('ولتاژ (V)', 'Voltage (V)')}</span>
               <input type="number" value={voltage} onChange={(e) => setVoltage(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181B22] px-2 py-1 font-mono-code" />
             </label>
             <label>
-              <span className="text-slate-500">{isEn ? 'Resistance (Ω)' : 'مقاومت (Ω)'}</span>
+              <span className="text-slate-500">{tr('مقاومت (Ω)', 'Resistance (Ω)')}</span>
               <input type="number" value={resistance} onChange={(e) => setResistance(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181B22] px-2 py-1 font-mono-code" />
             </label>
           </div>
           <div className="font-mono-code text-sm font-bold text-emerald-600 dark:text-emerald-400">
-            I = {resistance !== 0 ? (voltage / resistance).toFixed(3) : '∞'} A · {isEn ? 'Power =' : 'توان ='}{' '}
+            I = {resistance !== 0 ? (voltage / resistance).toFixed(3) : '∞'} A · {tr('توان =', 'Power =')}{' '}
             {resistance !== 0 ? ((voltage * voltage) / resistance).toFixed(2) : '∞'} W
           </div>
         </div>
@@ -1018,7 +1014,7 @@ export function PhysicsFormulasApp() {
         type="text"
         value={search}
         onChange={(e) => setSearch(e.target.value)}
-        placeholder={isEn ? 'Search formulas (e.g. Newton, Ohm, trig)...' : 'جستجو در فرمول‌ها (مثلاً نیوتن، اهم، مثلثات)...'}
+        placeholder={tr('جستجو در فرمول‌ها (مثلاً نیوتن، اهم، مثلثات)...', 'Search formulas (e.g. Newton, Ohm, trig)...')}
         className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#12151C] px-3 py-2 text-xs"
       />
 
@@ -1026,13 +1022,13 @@ export function PhysicsFormulasApp() {
         {filtered.map((f, idx) => (
           <div key={idx} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#181B22] p-3">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-slate-900 dark:text-slate-100">{isEn ? f.enTitle : f.title}</span>
-              <span className="text-[11px] text-slate-400">{isEn ? f.enCat : f.cat}</span>
+              <span className="font-semibold text-slate-900 dark:text-slate-100">{tr(f.title, f.enTitle)}</span>
+              <span className="text-[11px] text-slate-400">{tr(f.cat, f.enCat)}</span>
             </div>
             <div dir="ltr" className="my-1.5 font-mono-code text-sm font-bold text-indigo-600 dark:text-indigo-400 text-left">
               {f.expr}
             </div>
-            <div className="text-[11px] text-slate-500">{isEn ? f.enNote : f.note}</div>
+            <div className="text-[11px] text-slate-500">{tr(f.note, f.enNote)}</div>
           </div>
         ))}
       </div>
@@ -1078,7 +1074,7 @@ function parseChemicalFormula(formula: string): Record<string, number> | null {
 }
 
 export function ChemistryLabApp() {
-  const { isEn, dir } = useI18n();
+  const { isEn, dir, tr } = useI18n();
   const [formula, setFormula] = useState('H2SO4');
   const [ph, setPh] = useState(7);
 
@@ -1094,13 +1090,13 @@ export function ChemistryLabApp() {
   return (
     <div dir={dir} className="grid grid-cols-1 md:grid-cols-2 gap-4">
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 bg-slate-50/50 dark:bg-[#12151C]">
-        <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{isEn ? 'Molar Mass Calculator' : 'محاسبه‌گر جرم مولی ترکیب'}</h3>
+        <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{tr('محاسبه‌گر جرم مولی ترکیب', 'Molar Mass Calculator')}</h3>
         <input
           type="text"
           dir="ltr"
           value={formula}
           onChange={(e) => setFormula(e.target.value)}
-          placeholder={isEn ? 'e.g. H2O, C6H12O6, Ca(OH)2' : 'مثال: H2O, C6H12O6, Ca(OH)2'}
+          placeholder={tr('مثال: H2O, C6H12O6, Ca(OH)2', 'e.g. H2O, C6H12O6, Ca(OH)2')}
           className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181B22] px-3 py-2 font-mono-code text-sm"
         />
         <div className="flex flex-wrap gap-1.5" dir="ltr">
@@ -1117,11 +1113,11 @@ export function ChemistryLabApp() {
         </div>
 
         {!parsed ? (
-          <p className="text-xs text-rose-500">{isEn ? 'Invalid chemical formula (element symbols are case-sensitive, e.g. NaCl).' : 'فرمول شیمیایی نامعتبر است (حروف بزرگ و کوچک نمادها مهم است، مثل NaCl).'}</p>
+          <p className="text-xs text-rose-500">{tr('فرمول شیمیایی نامعتبر است (حروف بزرگ و کوچک نمادها مهم است، مثل NaCl).', 'Invalid chemical formula (element symbols are case-sensitive, e.g. NaCl).')}</p>
         ) : (
           <div className="space-y-2">
             <div className="rounded-xl bg-indigo-50 dark:bg-indigo-950/40 p-3 font-mono-code text-base font-bold text-indigo-700 dark:text-indigo-300">
-              {isEn ? 'Molar mass:' : 'جرم مولی:'} {totalMass.toFixed(3)} g/mol
+              {tr('جرم مولی:', 'Molar mass:')} {totalMass.toFixed(3)} g/mol
             </div>
             <div className="space-y-1 text-xs">
               {Object.entries(parsed).map(([sym, count]) => {
@@ -1145,12 +1141,12 @@ export function ChemistryLabApp() {
       </div>
 
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-4 bg-slate-50/50 dark:bg-[#12151C]">
-        <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{isEn ? 'Interactive pH Scale' : 'مقیاس تعاملی pH و اسیدیته'}</h3>
+        <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{tr('مقیاس تعاملی pH و اسیدیته', 'Interactive pH Scale')}</h3>
         <div className="space-y-2">
           <div className="flex items-center justify-between text-xs">
-            <span>{isEn ? 'pH value:' : 'مقدار pH:'} <strong className="font-mono-code">{ph.toFixed(1)}</strong></span>
+            <span>{tr('مقدار pH:', 'pH value:')} <strong className="font-mono-code">{ph.toFixed(1)}</strong></span>
             <span className={ph < 6.8 ? 'text-rose-600 font-semibold' : ph > 7.2 ? 'text-sky-600 font-semibold' : 'text-emerald-600 font-semibold'}>
-              {ph < 6.8 ? (isEn ? 'Acidic' : 'اسیدی') : ph > 7.2 ? (isEn ? 'Basic (Alkaline)' : 'بازی (قلیایی)') : (isEn ? 'Neutral' : 'خنثی')}
+              {ph < 6.8 ? (tr('اسیدی', 'Acidic')) : ph > 7.2 ? (tr('بازی (قلیایی)', 'Basic (Alkaline)')) : (tr('خنثی', 'Neutral'))}
             </span>
           </div>
           <input
@@ -1239,7 +1235,7 @@ const UNIT_GROUPS: Record<string, { label: string; enLabel: string; units: { id:
 };
 
 export function UnitConverterApp() {
-  const { isEn, dir } = useI18n();
+  const { isEn, dir, tr } = useI18n();
   const [group, setGroup] = useState<string>('length');
   const [value, setValue] = useState<number>(100);
   const [from, setFrom] = useState<string>('cm');
@@ -1275,14 +1271,14 @@ export function UnitConverterApp() {
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
             }`}
           >
-            {isEn ? g.enLabel : g.label}
+            {tr(g.label, g.enLabel)}
           </button>
         ))}
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
         <label className="space-y-1 text-xs">
-          <span className="text-slate-500">{isEn ? 'Value' : 'مقدار ورودی'}</span>
+          <span className="text-slate-500">{tr('مقدار ورودی', 'Value')}</span>
           <input
             type="number"
             value={value}
@@ -1291,33 +1287,33 @@ export function UnitConverterApp() {
           />
         </label>
         <label className="space-y-1 text-xs">
-          <span className="text-slate-500">{isEn ? 'From unit' : 'از واحد'}</span>
+          <span className="text-slate-500">{tr('از واحد', 'From unit')}</span>
           <select
             value={from}
             onChange={(e) => setFrom(e.target.value)}
             className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181B22] px-3 py-2 text-xs"
           >
             {curGroup.units.map((u) => (
-              <option key={u.id} value={u.id}>{isEn ? u.enName : u.name}</option>
+              <option key={u.id} value={u.id}>{tr(u.name, u.enName)}</option>
             ))}
           </select>
         </label>
         <label className="space-y-1 text-xs">
-          <span className="text-slate-500">{isEn ? 'To unit' : 'به واحد'}</span>
+          <span className="text-slate-500">{tr('به واحد', 'To unit')}</span>
           <select
             value={to}
             onChange={(e) => setTo(e.target.value)}
             className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181B22] px-3 py-2 text-xs"
           >
             {curGroup.units.map((u) => (
-              <option key={u.id} value={u.id}>{isEn ? u.enName : u.name}</option>
+              <option key={u.id} value={u.id}>{tr(u.name, u.enName)}</option>
             ))}
           </select>
         </label>
       </div>
 
       <div className="rounded-2xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/70 dark:bg-indigo-950/30 p-5 text-center">
-        <div className="text-xs text-slate-500">{isEn ? 'Result' : 'نتیجه تبدیل'}</div>
+        <div className="text-xs text-slate-500">{tr('نتیجه تبدیل', 'Result')}</div>
         <div className="mt-1 font-mono-code text-2xl font-bold text-indigo-700 dark:text-indigo-300">
           {Number(converted.toPrecision(8))}
         </div>
@@ -1351,13 +1347,17 @@ const DEFAULT_CARDS_EN: FlashCard[] = [
 ];
 
 export function LeitnerBoxApp() {
-  const { isEn, dir } = useI18n();
+  const { isEn, dir, tr } = useI18n();
   const [cards, setCards] = useState<FlashCard[]>(() => {
     try {
       const saved = localStorage.getItem('sepanj.leitner.v1');
       if (saved) return JSON.parse(saved);
     } catch {}
-    return isEn ? DEFAULT_CARDS_EN : DEFAULT_CARDS;
+    return DEFAULT_CARDS.map((card, i) => ({
+      ...card,
+      front: tr(card.front, DEFAULT_CARDS_EN[i]?.front || card.front),
+      back: tr(card.back, DEFAULT_CARDS_EN[i]?.back || card.back),
+    }));
   });
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
@@ -1388,7 +1388,7 @@ export function LeitnerBoxApp() {
       <div className="grid grid-cols-5 gap-1.5 text-center text-xs">
         {[1, 2, 3, 4, 5].map((b) => (
           <div key={b} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12151C] py-2">
-            <div className="text-[10px] text-slate-400">{isEn ? `Box ${b}` : `خانه ${b}`}</div>
+            <div className="text-[10px] text-slate-400">{tr(`خانه ${b}`, `Box ${b}`)}</div>
             <div className="font-mono-code font-bold text-slate-900 dark:text-slate-100">
               {cards.filter((c) => c.box === b).length}
             </div>
@@ -1404,9 +1404,7 @@ export function LeitnerBoxApp() {
             className="w-full min-h-[150px] rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181B22] p-6 text-center shadow-xs hover:border-indigo-400 transition-all"
           >
             <div className="text-[11px] text-indigo-500 mb-2">
-              {isEn
-                ? `Box ${current.box} of 5 · ${flipped ? 'Answer (click to flip back)' : 'Question (click to reveal answer)'}`
-                : `خانه ${current.box} از ۵ · ${flipped ? 'پاسخ (برای برگشت کلیک کنید)' : 'سوال (برای دیدن پاسخ کلیک کنید)'}`}
+              {tr(`خانه ${current.box} از ۵ · ${flipped ? 'پاسخ (برای برگشت کلیک کنید)' : 'سوال (برای دیدن پاسخ کلیک کنید)'}`, `Box ${current.box} of 5 · ${flipped ? 'Answer (click to flip back)' : 'Question (click to reveal answer)'}`)}
             </div>
             <div className="text-base font-semibold text-slate-900 dark:text-slate-100 leading-relaxed">
               {flipped ? current.back : current.front}
@@ -1420,7 +1418,7 @@ export function LeitnerBoxApp() {
               className="flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 py-2.5 text-xs font-medium text-white"
             >
               <Check className="h-4 w-4" />
-              <span>{isEn ? 'Know it (next box)' : 'بلدم (انتقال به خانه بعدی)'}</span>
+              <span>{tr('بلدم (انتقال به خانه بعدی)', 'Know it (next box)')}</span>
             </button>
             <button
               type="button"
@@ -1428,29 +1426,29 @@ export function LeitnerBoxApp() {
               className="flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 py-2.5 text-xs font-medium text-white"
             >
               <X className="h-4 w-4" />
-              <span>{isEn ? 'Review again (box 1)' : 'نیاز به مرور (بازگشت به خانه ۱)'}</span>
+              <span>{tr('نیاز به مرور (بازگشت به خانه ۱)', 'Review again (box 1)')}</span>
             </button>
           </div>
         </div>
       ) : (
-        <p className="text-center text-xs text-slate-400 py-6">{isEn ? 'No flashcards yet.' : 'کارتی وجود ندارد.'}</p>
+        <p className="text-center text-xs text-slate-400 py-6">{tr('کارتی وجود ندارد.', 'No flashcards yet.')}</p>
       )}
 
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2 bg-slate-50/50 dark:bg-[#12151C]">
-        <div className="text-xs font-semibold">{isEn ? 'Add New Flashcard' : 'افزودن فلش‌کارت جدید'}</div>
+        <div className="text-xs font-semibold">{tr('افزودن فلش‌کارت جدید', 'Add New Flashcard')}</div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <input
             type="text"
             value={front}
             onChange={(e) => setFront(e.target.value)}
-            placeholder={isEn ? 'Front (question or term)' : 'روی کارت (سوال یا لغت)'}
+            placeholder={tr('روی کارت (سوال یا لغت)', 'Front (question or term)')}
             className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181B22] px-2.5 py-1.5 text-xs"
           />
           <input
             type="text"
             value={back}
             onChange={(e) => setBack(e.target.value)}
-            placeholder={isEn ? 'Back (answer or definition)' : 'پشت کارت (پاسخ یا معنی)'}
+            placeholder={tr('پشت کارت (پاسخ یا معنی)', 'Back (answer or definition)')}
             className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181B22] px-2.5 py-1.5 text-xs"
           />
         </div>
@@ -1467,7 +1465,7 @@ export function LeitnerBoxApp() {
           className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 text-xs font-medium text-white"
         >
           <Plus className="h-3.5 w-3.5" />
-          <span>{isEn ? 'Add Card' : 'افزودن کارت'}</span>
+          <span>{tr('افزودن کارت', 'Add Card')}</span>
         </button>
       </div>
     </div>
@@ -1478,12 +1476,12 @@ export function LeitnerBoxApp() {
 // 9. GPA CALCULATOR & STUDY PLANNER
 // ============================================================================
 export function GpaPlannerApp() {
-  const { isEn, dir } = useI18n();
+  const { isEn, dir, tr } = useI18n();
   const [courses, setCourses] = useState([
-    { id: '1', name: isEn ? 'Mathematics' : 'ریاضی', units: 4, score: 18.5 },
-    { id: '2', name: isEn ? 'Physics' : 'فیزیک', units: 3, score: 17.25 },
-    { id: '3', name: isEn ? 'Chemistry' : 'شیمی', units: 3, score: 19 },
-    { id: '4', name: isEn ? 'Persian Literature' : 'ادبیات فارسی', units: 2, score: 18 },
+    { id: '1', name: tr('ریاضی', 'Mathematics'), units: 4, score: 18.5 },
+    { id: '2', name: tr('فیزیک', 'Physics'), units: 3, score: 17.25 },
+    { id: '3', name: tr('شیمی', 'Chemistry'), units: 3, score: 19 },
+    { id: '4', name: tr('ادبیات فارسی', 'Persian Literature'), units: 2, score: 18 },
   ]);
   const [newName, setNewName] = useState('');
   const [newUnits, setNewUnits] = useState(3);
@@ -1497,13 +1495,13 @@ export function GpaPlannerApp() {
     <div dir={dir} className="space-y-4">
       <div className="flex items-center justify-between rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/35 border border-indigo-200 dark:border-indigo-900/60 p-4">
         <div>
-          <div className="text-xs text-slate-500">{isEn ? 'Weighted GPA' : 'معدل کل وزنی'}</div>
+          <div className="text-xs text-slate-500">{tr('معدل کل وزنی', 'Weighted GPA')}</div>
           <div className="font-mono-code text-2xl font-bold text-indigo-700 dark:text-indigo-300">
-            {gpa.toFixed(2)} <span className="text-xs font-normal">{isEn ? 'of 20' : 'از ۲۰'}</span>
+            {gpa.toFixed(2)} <span className="text-xs font-normal">{tr('از ۲۰', 'of 20')}</span>
           </div>
         </div>
         <div className="text-end text-xs text-slate-600 dark:text-slate-300 font-mono-code">
-          {isEn ? 'Total Credits:' : 'مجموع واحد/ضریب:'} <strong>{totalUnits}</strong>
+          {tr('مجموع واحد/ضریب:', 'Total Credits:')} <strong>{totalUnits}</strong>
         </div>
       </div>
 
@@ -1511,7 +1509,7 @@ export function GpaPlannerApp() {
         {courses.map((c) => (
           <div key={c.id} className="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#181B22] px-3 py-2 text-xs">
             <span className="flex-1 font-medium">{c.name}</span>
-            <span className="font-mono-code text-slate-500">{isEn ? `wt ${c.units}` : `ضریب ${c.units}`}</span>
+            <span className="font-mono-code text-slate-500">{tr(`ضریب ${c.units}`, `wt ${c.units}`)}</span>
             <input
               type="number"
               min={0}
@@ -1541,7 +1539,7 @@ export function GpaPlannerApp() {
           type="text"
           value={newName}
           onChange={(e) => setNewName(e.target.value)}
-          placeholder={isEn ? 'Course name...' : 'نام درس...'}
+          placeholder={tr('نام درس...', 'Course name...')}
           className="col-span-5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#12151C] px-2.5 py-2 text-xs"
         />
         <input
@@ -1550,7 +1548,7 @@ export function GpaPlannerApp() {
           max={10}
           value={newUnits}
           onChange={(e) => setNewUnits(Number(e.target.value))}
-          placeholder={isEn ? 'Wt' : 'ضریب'}
+          placeholder={tr('ضریب', 'Wt')}
           className="col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#12151C] px-2 py-2 text-xs font-mono-code"
         />
         <input
@@ -1560,7 +1558,7 @@ export function GpaPlannerApp() {
           step={0.25}
           value={newScore}
           onChange={(e) => setNewScore(Number(e.target.value))}
-          placeholder={isEn ? 'Score' : 'نمره'}
+          placeholder={tr('نمره', 'Score')}
           className="col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#12151C] px-2 py-2 text-xs font-mono-code"
         />
         <button
@@ -1572,7 +1570,7 @@ export function GpaPlannerApp() {
           }}
           className="col-span-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-xs font-medium text-white"
         >
-          {isEn ? 'Add Course' : 'افزودن درس'}
+          {tr('افزودن درس', 'Add Course')}
         </button>
       </div>
     </div>
@@ -1594,7 +1592,7 @@ const LITERARY_DEVICES = [
 ];
 
 export function PersianLitApp() {
-  const { isEn, dir } = useI18n();
+  const { isEn, dir, tr } = useI18n();
   const [quizIdx, setQuizIdx] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
   const current = LITERARY_DEVICES[quizIdx % LITERARY_DEVICES.length];
@@ -1608,7 +1606,7 @@ export function PersianLitApp() {
     <div dir={dir} className="space-y-4">
       <div className="rounded-2xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/50 dark:bg-indigo-950/25 p-4 space-y-3">
         <div className="text-xs font-semibold text-indigo-700 dark:text-indigo-300">
-          {isEn ? 'Quick Literary Device Quiz' : 'آزمون سریع تشخیص آرایه ادبی'}
+          {tr('آزمون سریع تشخیص آرایه ادبی', 'Quick Literary Device Quiz')}
         </div>
         <div dir="rtl" className="font-poetry text-base text-slate-900 dark:text-slate-100 text-center">«{current.example}»</div>
         <div className="grid grid-cols-2 gap-2">
@@ -1625,7 +1623,7 @@ export function PersianLitApp() {
                   : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181B22]'
               }`}
             >
-              {isEn ? opt.enName : opt.name}
+              {tr(opt.name, opt.enName)}
             </button>
           ))}
         </div>
@@ -1633,8 +1631,8 @@ export function PersianLitApp() {
           <div className="flex items-center justify-between text-xs pt-1">
             <span>
               {picked === current.name
-                ? isEn ? 'Correct!' : 'آفرین! پاسخ کاملاً درست است.'
-                : isEn ? `Correct answer: ${current.enName}` : `پاسخ صحیح: ${current.name}`}
+                ? tr('آفرین! پاسخ کاملاً درست است.', 'Correct!')
+                : tr(`پاسخ صحیح: ${tr(current.name, current.enName)}`, `Correct answer: ${tr(current.name, current.enName)}`)}
             </span>
             <button
               type="button"
@@ -1644,7 +1642,7 @@ export function PersianLitApp() {
               }}
               className="rounded-lg bg-indigo-600 px-3 py-1 text-white"
             >
-              {isEn ? 'Next Question' : 'سوال بعدی'}
+              {tr('سوال بعدی', 'Next Question')}
             </button>
           </div>
         )}
@@ -1653,10 +1651,10 @@ export function PersianLitApp() {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         {LITERARY_DEVICES.map((d) => (
           <div key={d.name} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#181B22] p-3 space-y-1">
-            <div className="text-xs font-bold text-slate-900 dark:text-slate-100">{isEn ? d.enName : d.name}</div>
-            <div className="text-[11px] text-slate-500">{isEn ? d.enDef : d.def}</div>
+            <div className="text-xs font-bold text-slate-900 dark:text-slate-100">{tr(d.name, d.enName)}</div>
+            <div className="text-[11px] text-slate-500">{tr(d.def, d.enDef)}</div>
             <div dir="rtl" className="text-[11px] text-indigo-600 dark:text-indigo-400 font-poetry">
-              {isEn ? 'Example: ' : 'مثال: '}
+              {tr('مثال: ', 'Example: ')}
               {d.example}
             </div>
           </div>
@@ -1679,7 +1677,7 @@ const ORGANELLES = [
 ];
 
 export function BiologyLabApp() {
-  const { isEn, dir } = useI18n();
+  const { isEn, dir, tr } = useI18n();
   const [p1, setP1] = useState<'AA' | 'Aa' | 'aa'>('Aa');
   const [p2, setP2] = useState<'AA' | 'Aa' | 'aa'>('Aa');
 
@@ -1697,22 +1695,22 @@ export function BiologyLabApp() {
   return (
     <div dir={dir} className="grid grid-cols-1 md:grid-cols-2 gap-4">
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 bg-slate-50/50 dark:bg-[#12151C]">
-        <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{isEn ? 'Genetics Simulator (Punnett Square)' : 'شبیه‌ساز ژنتیک (مربع پانت)'}</h3>
+        <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{tr('شبیه‌ساز ژنتیک (مربع پانت)', 'Genetics Simulator (Punnett Square)')}</h3>
         <div className="grid grid-cols-2 gap-2 text-xs">
           <label>
-            <span className="text-slate-500">{isEn ? 'Parent 1 genotype' : 'ژنوتیپ والد ۱'}</span>
+            <span className="text-slate-500">{tr('ژنوتیپ والد ۱', 'Parent 1 genotype')}</span>
             <select value={p1} onChange={(e) => setP1(e.target.value as 'AA' | 'Aa' | 'aa')} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181B22] px-2.5 py-1.5 font-mono-code">
-              <option value="AA">{isEn ? 'AA (Homozygous dominant)' : 'AA (خالص غالب)'}</option>
-              <option value="Aa">{isEn ? 'Aa (Heterozygous)' : 'Aa (ناخالص)'}</option>
-              <option value="aa">{isEn ? 'aa (Homozygous recessive)' : 'aa (خالص مغلوب)'}</option>
+              <option value="AA">{tr('AA (خالص غالب)', 'AA (Homozygous dominant)')}</option>
+              <option value="Aa">{tr('Aa (ناخالص)', 'Aa (Heterozygous)')}</option>
+              <option value="aa">{tr('aa (خالص مغلوب)', 'aa (Homozygous recessive)')}</option>
             </select>
           </label>
           <label>
-            <span className="text-slate-500">{isEn ? 'Parent 2 genotype' : 'ژنوتیپ والد ۲'}</span>
+            <span className="text-slate-500">{tr('ژنوتیپ والد ۲', 'Parent 2 genotype')}</span>
             <select value={p2} onChange={(e) => setP2(e.target.value as 'AA' | 'Aa' | 'aa')} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181B22] px-2.5 py-1.5 font-mono-code">
-              <option value="AA">{isEn ? 'AA (Homozygous dominant)' : 'AA (خالص غالب)'}</option>
-              <option value="Aa">{isEn ? 'Aa (Heterozygous)' : 'Aa (ناخالص)'}</option>
-              <option value="aa">{isEn ? 'aa (Homozygous recessive)' : 'aa (خالص مغلوب)'}</option>
+              <option value="AA">{tr('AA (خالص غالب)', 'AA (Homozygous dominant)')}</option>
+              <option value="Aa">{tr('Aa (ناخالص)', 'Aa (Heterozygous)')}</option>
+              <option value="aa">{tr('aa (خالص مغلوب)', 'aa (Homozygous recessive)')}</option>
             </select>
           </label>
         </div>
@@ -1729,18 +1727,16 @@ export function BiologyLabApp() {
           <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181B22] font-bold">{cells[3]}</div>
         </div>
         <div className="text-xs text-slate-600 dark:text-slate-300">
-          {isEn
-            ? <>Dominant phenotype: <strong>{dominantPct}%</strong> · Recessive phenotype: <strong>{100 - dominantPct}%</strong></>
-            : <>فنوتیپ غالب: <strong>{dominantPct}%</strong> · فنوتیپ مغلوب: <strong>{100 - dominantPct}%</strong></>}
+          {tr('فنوتیپ غالب:', 'Dominant phenotype:')} <strong>{dominantPct}%</strong> · {tr('فنوتیپ مغلوب:', 'Recessive phenotype:')} <strong>{100 - dominantPct}%</strong>
         </div>
       </div>
 
       <div className="space-y-2">
-        <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">{isEn ? 'Key Cell Organelles' : 'اندامک‌های کلیدی سلول'}</div>
+        <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">{tr('اندامک‌های کلیدی سلول', 'Key Cell Organelles')}</div>
         {ORGANELLES.map((o) => (
           <div key={o.name} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#181B22] p-2.5">
-            <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">{isEn ? o.enName : o.name}</div>
-            <div className="text-[11px] text-slate-500 mt-0.5">{isEn ? o.enRole : o.role}</div>
+            <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">{tr(o.name, o.enName)}</div>
+            <div className="text-[11px] text-slate-500 mt-0.5">{tr(o.role, o.enRole)}</div>
           </div>
         ))}
       </div>
@@ -1752,7 +1748,7 @@ export function BiologyLabApp() {
 // 12. BASE CONVERTER & LOGIC GATES
 // ============================================================================
 export function BaseLogicApp() {
-  const { isEn, dir } = useI18n();
+  const { isEn, dir, tr } = useI18n();
   const [dec, setDec] = useState(42);
   const [bitA, setBitA] = useState(1);
   const [bitB, setBitB] = useState(0);
@@ -1762,9 +1758,9 @@ export function BaseLogicApp() {
   return (
     <div dir={dir} className="grid grid-cols-1 md:grid-cols-2 gap-4">
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 bg-slate-50/50 dark:bg-[#12151C]">
-        <h3 className="text-sm font-semibold">{isEn ? 'Live Number Base Converter' : 'تبدیل زنده مبناهای عددی'}</h3>
+        <h3 className="text-sm font-semibold">{tr('تبدیل زنده مبناهای عددی', 'Live Number Base Converter')}</h3>
         <label className="block text-xs space-y-1">
-          <span className="text-slate-500">{isEn ? 'Decimal (Base 10)' : 'عدد در مبنای ۱۰ (ده‌دهی)'}</span>
+          <span className="text-slate-500">{tr('عدد در مبنای ۱۰ (ده‌دهی)', 'Decimal (Base 10)')}</span>
           <input
             type="number"
             min={0}
@@ -1790,7 +1786,7 @@ export function BaseLogicApp() {
       </div>
 
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 bg-slate-50/50 dark:bg-[#12151C]">
-        <h3 className="text-sm font-semibold">{isEn ? 'Logic Gates Lab' : 'آزمایشگاه گیت‌های منطقی'}</h3>
+        <h3 className="text-sm font-semibold">{tr('آزمایشگاه گیت‌های منطقی', 'Logic Gates Lab')}</h3>
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -1799,7 +1795,7 @@ export function BaseLogicApp() {
               bitA ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-[#181B22] border border-slate-200 dark:border-slate-700'
             }`}
           >
-            {isEn ? `Input A = ${bitA}` : `ورودی A = ${bitA}`}
+            {tr(`ورودی A = ${bitA}`, `Input A = ${bitA}`)}
           </button>
           <button
             type="button"
@@ -1808,7 +1804,7 @@ export function BaseLogicApp() {
               bitB ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-[#181B22] border border-slate-200 dark:border-slate-700'
             }`}
           >
-            {isEn ? `Input B = ${bitB}` : `ورودی B = ${bitB}`}
+            {tr(`ورودی B = ${bitB}`, `Input B = ${bitB}`)}
           </button>
         </div>
         <div className="grid grid-cols-2 gap-2 font-mono-code text-xs" dir="ltr">
@@ -1847,7 +1843,7 @@ function makeMathQuestion(level: 'easy' | 'medium' | 'hard') {
 }
 
 export function MentalMathApp() {
-  const { isEn, dir } = useI18n();
+  const { isEn, dir, tr } = useI18n();
   const [level, setLevel] = useState<'easy' | 'medium' | 'hard'>('easy');
   const [q, setQ] = useState(() => makeMathQuestion('easy'));
   const [input, setInput] = useState('');
@@ -1885,18 +1881,18 @@ export function MentalMathApp() {
             }`}
           >
             {lv === 'easy'
-              ? isEn ? 'Easy' : 'آسان'
+              ? tr('آسان', 'Easy')
               : lv === 'medium'
-                ? isEn ? 'Medium' : 'متوسط'
-                : isEn ? 'Hard' : 'سخت'}
+                ? tr('متوسط', 'Medium')
+                : tr('سخت', 'Hard')}
           </button>
         ))}
       </div>
 
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12151C] p-6 space-y-3">
         <div className="flex justify-between text-xs text-slate-500 font-mono-code">
-          <span>{isEn ? `Score: ${score}` : `امتیاز: ${score}`}</span>
-          <span>{isEn ? `Streak: ${streak}` : `زنجیره درست: ${streak}`}</span>
+          <span>{tr(`امتیاز: ${score}`, `Score: ${score}`)}</span>
+          <span>{tr(`زنجیره درست: ${streak}`, `Streak: ${streak}`)}</span>
         </div>
         <div dir="ltr" className="text-4xl font-bold font-mono-code text-slate-900 dark:text-slate-100 py-2">
           {q.text} = ?
@@ -1906,19 +1902,19 @@ export function MentalMathApp() {
             type="number"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder={isEn ? 'Answer...' : 'پاسخ...'}
+            placeholder={tr('پاسخ...', 'Answer...')}
             autoFocus
             className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181B22] px-3 py-2.5 text-center font-mono-code text-base"
           />
           <button type="submit" className="rounded-xl bg-indigo-600 hover:bg-indigo-700 px-5 text-xs font-semibold text-white">
-            {isEn ? 'Check' : 'ثبت'}
+            {tr('ثبت', 'Check')}
           </button>
         </form>
         {feedback !== 'idle' && (
           <div className={`text-xs font-medium ${feedback === 'ok' ? 'text-emerald-600' : 'text-rose-500'}`}>
             {feedback === 'ok'
-              ? isEn ? 'Great! Correct answer.' : 'عالی! پاسخ درست بود.'
-              : isEn ? 'Incorrect, try again!' : 'اشتباه بود، دوباره تلاش کن!'}
+              ? tr('عالی! پاسخ درست بود.', 'Great! Correct answer.')
+              : tr('اشتباه بود، دوباره تلاش کن!', 'Incorrect, try again!')}
           </div>
         )}
       </div>
@@ -1945,7 +1941,7 @@ const VOCAB_BANK = [
 ];
 
 export function EnglishVocabApp() {
-  const { isEn, dir } = useI18n();
+  const { isEn, dir, tr } = useI18n();
   const [idx, setIdx] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
   const [score, setScore] = useState(0);
@@ -1970,8 +1966,8 @@ export function EnglishVocabApp() {
   return (
     <div dir={dir} className="max-w-lg mx-auto space-y-4">
       <div className="flex items-center justify-between text-xs text-slate-500">
-        <span>{isEn ? `Word ${(idx % VOCAB_BANK.length) + 1} of ${VOCAB_BANK.length}` : `کلمه ${(idx % VOCAB_BANK.length) + 1} از ${VOCAB_BANK.length}`}</span>
-        <span className="font-mono-code">{isEn ? `Score: ${score}` : `امتیاز: ${score}`}</span>
+        <span>{tr(`کلمه ${(idx % VOCAB_BANK.length) + 1} از ${VOCAB_BANK.length}`, `Word ${(idx % VOCAB_BANK.length) + 1} of ${VOCAB_BANK.length}`)}</span>
+        <span className="font-mono-code">{tr(`امتیاز: ${score}`, `Score: ${score}`)}</span>
       </div>
 
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12151C] p-5 text-center space-y-2">
@@ -1980,7 +1976,7 @@ export function EnglishVocabApp() {
           <button
             type="button"
             onClick={() => speak(cur.word)}
-            aria-label={isEn ? 'Pronounce word' : 'تلفظ صوتی'}
+            aria-label={tr('تلفظ صوتی', 'Pronounce word')}
             className="rounded-lg bg-indigo-100 dark:bg-indigo-950/50 p-2 text-indigo-600 dark:text-indigo-300 hover:scale-105 transition-transform"
           >
             <Volume2 className="h-4 w-4" />
@@ -2025,7 +2021,7 @@ export function EnglishVocabApp() {
           className="w-full flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 py-2.5 text-xs font-semibold text-white"
         >
           <RefreshCw className="h-3.5 w-3.5" />
-          <span>{isEn ? 'Next Word' : 'لغت بعدی'}</span>
+          <span>{tr('لغت بعدی', 'Next Word')}</span>
         </button>
       )}
     </div>

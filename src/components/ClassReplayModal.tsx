@@ -47,7 +47,7 @@ export function ClassReplayModal({
   onRefreshLatest,
   onOpenPerformanceSettings,
 }: ClassReplayModalProps) {
-  const { isEn, dir } = useI18n();
+  const { isEn, dir, tr } = useI18n();
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
   const [refreshing, setRefreshing] = useState(false);
@@ -103,7 +103,7 @@ export function ClassReplayModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={isEn ? 'Class Instant Replay' : 'بازپخش لحظات اخیر کلاس'}
+      aria-label={tr('بازپخش لحظات اخیر کلاس', 'Class Instant Replay')}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -128,21 +128,17 @@ export function ClassReplayModal({
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  {isEn
-                    ? 'Class Instant Replay (Video + Audio)'
-                    : 'بازپخش لحظات اخیر کلاس (تصویر + صدا)'}
+                  {tr('بازپخش لحظات اخیر کلاس (تصویر + صدا)', 'Class Instant Replay (Video + Audio)')}
                 </h2>
                 {isBuffering && (
                   <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600/15 px-1.5 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300">
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    {isEn ? 'Buffering' : 'در حال نگهداری'}
+                    {tr('در حال نگهداری', 'Buffering')}
                   </span>
                 )}
               </div>
               <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-                {isEn
-                  ? `Target tab: ${tabTitle} · RAM buffer limit: ${bufferDurationSeconds}s`
-                  : `تب هدف: ${tabTitle} · سقف بافر رم: ${bufferDurationSeconds} ثانیه`}
+                {tr(`تب هدف: ${tabTitle} · سقف بافر رم: ${bufferDurationSeconds} ثانیه`, `Target tab: ${tabTitle} · RAM buffer limit: ${bufferDurationSeconds}s`)}
               </p>
             </div>
           </div>
@@ -150,7 +146,7 @@ export function ClassReplayModal({
           <button
             type="button"
             onClick={onClose}
-            aria-label={isEn ? 'Close' : 'بستن'}
+            aria-label={tr('بستن', 'Close')}
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800"
           >
             <X className="h-4 w-4" />
@@ -170,7 +166,7 @@ export function ClassReplayModal({
                     className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 px-3.5 py-2 text-xs font-medium text-white shadow-2xs"
                   >
                     <Square className="h-3.5 w-3.5 fill-current" />
-                    <span>{isEn ? 'Stop buffer' : 'توقف بافر'}</span>
+                    <span>{tr('توقف بافر', 'Stop buffer')}</span>
                   </button>
                   <button
                     type="button"
@@ -181,12 +177,8 @@ export function ClassReplayModal({
                     <Play className="h-3.5 w-3.5" />
                     <span>
                       {refreshing
-                        ? isEn
-                          ? 'Preparing...'
-                          : 'در حال آماده‌سازی...'
-                        : isEn
-                          ? 'Refresh to live second'
-                          : 'به‌روزرسانی تا همین ثانیه'}
+                        ? tr('در حال آماده‌سازی...', 'Preparing...')
+                        : tr('به‌روزرسانی تا همین ثانیه', 'Refresh to live second')}
                     </span>
                   </button>
                 </>
@@ -198,9 +190,7 @@ export function ClassReplayModal({
                 >
                   <Film className="h-3.5 w-3.5" />
                   <span>
-                    {isEn
-                      ? `Start keeping last ${bufferDurationSeconds}s (Video + Audio)`
-                      : `شروع نگهداری ${bufferDurationSeconds} ثانیه اخیر (تصویر + صدا)`}
+                    {tr(`شروع نگهداری ${bufferDurationSeconds} ثانیه اخیر (تصویر + صدا)`, `Start keeping last ${bufferDurationSeconds}s (Video + Audio)`)}
                   </span>
                 </button>
               )}
@@ -215,7 +205,7 @@ export function ClassReplayModal({
                 onClick={onOpenPerformanceSettings}
                 className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#191D26] hover:border-indigo-400 px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200"
               >
-                {isEn ? 'RAM settings' : 'تنظیم مصرف رم'}
+                {tr('تنظیم مصرف رم', 'RAM settings')}
               </button>
             </div>
           </div>
@@ -247,7 +237,7 @@ export function ClassReplayModal({
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex items-center gap-1.5">
                   <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {isEn ? 'Speed:' : 'سرعت پخش:'}
+                    {tr('سرعت پخش:', 'Speed:')}
                   </span>
                   <div dir="ltr" className="flex items-center gap-1">
                     {SPEED_OPTIONS.map((spd) => (
@@ -272,12 +262,12 @@ export function ClassReplayModal({
                     {hasLiveAudio ? (
                       <>
                         <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
-                        <span>{isEn ? 'Synced audio & video' : 'صدا و تصویر هم‌زمان'}</span>
+                        <span>{tr('صدا و تصویر هم‌زمان', 'Synced audio & video')}</span>
                       </>
                     ) : (
                       <>
                         <Volume2 className="h-3.5 w-3.5 text-slate-400" />
-                        <span>{isEn ? 'Waiting for tab audio...' : 'در انتظار صدای تب...'}</span>
+                        <span>{tr('در انتظار صدای تب...', 'Waiting for tab audio...')}</span>
                       </>
                     )}
                   </span>
@@ -288,7 +278,7 @@ export function ClassReplayModal({
                     className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 text-xs font-medium text-white"
                   >
                     <Download className="h-3.5 w-3.5" />
-                    <span>{isEn ? 'Save clip (WebM)' : 'ذخیره این بخش (WebM)'}</span>
+                    <span>{tr('ذخیره این بخش (WebM)', 'Save clip (WebM)')}</span>
                   </button>
                 </div>
               </div>
@@ -297,9 +287,7 @@ export function ClassReplayModal({
               {segments.length > 1 && (
                 <div className="space-y-1.5">
                   <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                    {isEn
-                      ? `Recent clips (${segments.length} × 10s parts — auto-advances)`
-                      : `قطعات بازه اخیر (${segments.length} بخش ۱۰ ثانیه‌ای — پخش پشت‌سرهم خودکار)`}
+                    {tr(`قطعات بازه اخیر (${segments.length} بخش ۱۰ ثانیه‌ای — پخش پشت‌سرهم خودکار)`, `Recent clips (${segments.length} × 10s parts — auto-advances)`)}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {segments.map((seg, idx) => {
@@ -316,7 +304,7 @@ export function ClassReplayModal({
                               : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#13161D] text-slate-600 dark:text-slate-300 hover:border-indigo-400'
                           }`}
                         >
-                          {isEn ? `Part ${idx + 1} · ${timeStr}` : `بخش ${idx + 1} · ${timeStr}`}
+                          {tr(`بخش ${idx + 1} · ${timeStr}`, `Part ${idx + 1} · ${timeStr}`)}
                         </button>
                       );
                     })}
@@ -329,17 +317,11 @@ export function ClassReplayModal({
               <History className="h-8 w-8 mx-auto text-indigo-500/80" />
               <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
                 {isBuffering
-                  ? isEn
-                    ? 'Capturing the first 10 seconds — click "Refresh to live second" to watch right away.'
-                    : 'بافر در حال ضبط اولین ۱۰ ثانیه است؛ برای مشاهده لحظات الان دکمه «به‌روزرسانی تا همین ثانیه» را بزنید.'
-                  : isEn
-                    ? 'Class replay buffer is empty'
-                    : 'حافظه بازپخش کلاس خالی است'}
+                  ? tr('بافر در حال ضبط اولین ۱۰ ثانیه است؛ برای مشاهده لحظات الان دکمه «به‌روزرسانی تا همین ثانیه» را بزنید.', 'Capturing the first 10 seconds — click "Refresh to live second" to watch right away.')
+                  : tr('حافظه بازپخش کلاس خالی است', 'Class replay buffer is empty')}
               </div>
               <p className="max-w-lg mx-auto text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                {isEn
-                  ? `Once started, the browser keeps a rolling ${bufferDurationSeconds}-second video and audio buffer of this class tab in RAM only (without filling your drive), so you can jump back instantly if you miss something.`
-                  : `با شروع این حالت، مرورگر به‌طور پیوسته آخرین ${bufferDurationSeconds} ثانیه از تصویر و صدای همین تب کلاس را فقط در رم (بدون پر کردن هارد) نگه می‌دارد تا اگر لحظه‌ای حواستان پرت شد یا جمله استاد را جا انداختید، فوراً برگردید و ببینید.`}
+                {tr(`با شروع این حالت، مرورگر به‌طور پیوسته آخرین ${bufferDurationSeconds} ثانیه از تصویر و صدای همین تب کلاس را فقط در رم (بدون پر کردن هارد) نگه می‌دارد تا اگر لحظه‌ای حواستان پرت شد یا جمله استاد را جا انداختید، فوراً برگردید و ببینید.`, `Once started, the browser keeps a rolling ${bufferDurationSeconds}-second video and audio buffer of this class tab in RAM only (without filling your drive), so you can jump back instantly if you miss something.`)}
               </p>
             </div>
           )}

@@ -83,7 +83,7 @@ export function CleanReaderModal({
   onExportPdf,
   onChangePdfFooterOptions,
 }: CleanReaderModalProps) {
-  const { isEn, dir, locale } = useI18n();
+  const { isEn, dir, locale, tr } = useI18n();
   const [readerTheme, setReaderTheme] = useState<ReaderTheme>('sepia');
   const [fontSize, setFontSize] = useState(16);
   const [copied, setCopied] = useState(false);
@@ -100,7 +100,7 @@ export function CleanReaderModal({
   if (!open) return null;
 
   const t = THEME_STYLES[readerTheme];
-  const creditLabel = isEn ? 'Captured with Sepanj Browser' : BROWSER_PDF_CREDIT_TEXT;
+  const creditLabel = tr(BROWSER_PDF_CREDIT_TEXT, 'Captured with Sepanj Browser');
 
   const handleCopyText = async () => {
     if (!article) return;
@@ -119,7 +119,7 @@ export function CleanReaderModal({
     >
       <div
         role="dialog"
-        aria-label={isEn ? 'Clean Article Reader & PDF Export' : 'مقاله‌خوان تمیز و خروجی PDF'}
+        aria-label={tr('مقاله‌خوان تمیز و خروجی PDF', 'Clean Article Reader & PDF Export')}
         onClick={(e) => e.stopPropagation()}
         className={`animate-pop-in flex h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl ${t.container}`}
       >
@@ -133,15 +133,11 @@ export function CleanReaderModal({
             </div>
             <div className="min-w-0">
               <h2 className="text-xs sm:text-sm font-semibold truncate">
-                {isEn
-                  ? 'Clean Reader (Ads & Clutter Removed)'
-                  : 'مقاله‌خوان تمیز (حذف تبلیغات و حاشیه‌ها)'}
+                {tr('مقاله‌خوان تمیز (حذف تبلیغات و حاشیه‌ها)', 'Clean Reader (Ads & Clutter Removed)')}
               </h2>
               {article && (
                 <p className="text-[10.5px] opacity-70 truncate">
-                  {isEn
-                    ? `${article.readingMinutes} min read • ${article.wordCount.toLocaleString(locale)} words`
-                    : `${article.readingMinutes} دقیقه مطالعه • ${article.wordCount.toLocaleString(locale)} کلمه`}
+                  {tr(`${article.readingMinutes} دقیقه مطالعه • ${article.wordCount.toLocaleString(locale)} کلمه`, `${article.readingMinutes} min read • ${article.wordCount.toLocaleString(locale)} words`)}
                 </p>
               )}
             </div>
@@ -161,7 +157,7 @@ export function CleanReaderModal({
                       : 'opacity-75 hover:opacity-100'
                   }`}
                 >
-                  {isEn ? THEME_STYLES[mode].labelEn : THEME_STYLES[mode].labelFa}
+                  {tr(THEME_STYLES[mode].labelFa, THEME_STYLES[mode].labelEn)}
                 </button>
               ))}
             </div>
@@ -171,7 +167,7 @@ export function CleanReaderModal({
               <button
                 type="button"
                 onClick={() => setFontSize((s) => Math.max(13, s - 1))}
-                title={isEn ? 'Decrease font size' : 'کوچک‌تر کردن قلم'}
+                title={tr('کوچک‌تر کردن قلم', 'Decrease font size')}
                 className="p-1.5 opacity-80 hover:opacity-100"
               >
                 <Minus className="h-3.5 w-3.5" />
@@ -180,7 +176,7 @@ export function CleanReaderModal({
               <button
                 type="button"
                 onClick={() => setFontSize((s) => Math.min(24, s + 1))}
-                title={isEn ? 'Increase font size' : 'بزرگ‌تر کردن قلم'}
+                title={tr('بزرگ‌تر کردن قلم', 'Increase font size')}
                 className="p-1.5 opacity-80 hover:opacity-100"
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -194,7 +190,7 @@ export function CleanReaderModal({
               className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium ${t.btn}`}
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-              <span>{isEn ? 'Refresh' : 'بروزرسانی'}</span>
+              <span>{tr('بروزرسانی', 'Refresh')}</span>
             </button>
 
             <button
@@ -204,7 +200,7 @@ export function CleanReaderModal({
               className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium disabled:opacity-40 ${t.btn}`}
             >
               {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
-              <span>{copied ? (isEn ? 'Copied' : 'کپی شد') : isEn ? 'Copy text' : 'کپی متن'}</span>
+              <span>{copied ? (tr('کپی شد', 'Copied')) : tr('کپی متن', 'Copy text')}</span>
             </button>
 
             <button
@@ -216,19 +212,15 @@ export function CleanReaderModal({
               <FileDown className="h-3.5 w-3.5" />
               <span>
                 {exportingPdf
-                  ? isEn
-                    ? 'Building PDF...'
-                    : 'در حال ساخت PDF...'
-                  : isEn
-                    ? 'Export Clean PDF'
-                    : 'خروجی PDF تمیز'}
+                  ? tr('در حال ساخت PDF...', 'Building PDF...')
+                  : tr('خروجی PDF تمیز', 'Export Clean PDF')}
               </span>
             </button>
 
             <button
               type="button"
               onClick={onClose}
-              aria-label={isEn ? 'Close' : 'بستن'}
+              aria-label={tr('بستن', 'Close')}
               className="p-1.5 rounded-lg opacity-70 hover:opacity-100"
             >
               <X className="h-4 w-4" />
@@ -257,9 +249,7 @@ export function CleanReaderModal({
             }`}
           >
             <span>
-              {isEn
-                ? `PDF footer: "${creditLabel}"`
-                : `پایین هر صفحه PDF: «${creditLabel}»`}
+              {tr(`پایین هر صفحه PDF: «${creditLabel}»`, `PDF footer: "${creditLabel}"`)}
             </span>
             <span
               className={`rounded px-1 py-0.5 text-[9.5px] ${
@@ -269,12 +259,8 @@ export function CleanReaderModal({
               }`}
             >
               {pdfFooterOptions.includeBrowserCredit
-                ? isEn
-                  ? 'On'
-                  : 'فعال'
-                : isEn
-                  ? 'Off'
-                  : 'خاموش'}
+                ? tr('فعال', 'On')
+                : tr('خاموش', 'Off')}
             </span>
           </button>
 
@@ -290,11 +276,9 @@ export function CleanReaderModal({
                 })
               }
               placeholder={
-                isEn
-                  ? 'Optional custom PDF footer watermark...'
-                  : 'واترمارک اختصاصی دلخواه پایین صفحات PDF (اختیاری)...'
+                tr('واترمارک اختصاصی دلخواه پایین صفحات PDF (اختیاری)...', 'Optional custom PDF footer watermark...')
               }
-              aria-label={isEn ? 'Custom PDF watermark text' : 'متن واترمارک اختصاصی PDF'}
+              aria-label={tr('متن واترمارک اختصاصی PDF', 'Custom PDF watermark text')}
               className={`w-full rounded-lg border border-current/20 bg-white/70 dark:bg-black/25 px-2.5 py-1 ${isEn ? 'pr-6' : 'pl-6'} text-[11px] focus:border-indigo-500 focus:outline-none`}
             />
             {pdfFooterOptions.customWatermark && (
@@ -306,7 +290,7 @@ export function CleanReaderModal({
                     customWatermark: '',
                   })
                 }
-                aria-label={isEn ? 'Clear watermark' : 'پاک کردن واترمارک'}
+                aria-label={tr('پاک کردن واترمارک', 'Clear watermark')}
                 className={`absolute ${isEn ? 'right-1.5' : 'left-1.5'} top-1/2 -translate-y-1/2 p-0.5 opacity-60 hover:opacity-100`}
               >
                 <X className="h-3 w-3" />
@@ -319,21 +303,15 @@ export function CleanReaderModal({
         <div className="flex-1 overflow-y-auto px-5 py-6 sm:px-10 sm:py-8">
           {loading ? (
             <div className="mx-auto max-w-2xl py-20 text-center text-sm opacity-70">
-              {isEn
-                ? 'Extracting the main article text and removing ads and sidebars...'
-                : 'در حال استخراج متن اصلی صفحه و پاک‌سازی تبلیغات و ستون‌های مزاحم...'}
+              {tr('در حال استخراج متن اصلی صفحه و پاک‌سازی تبلیغات و ستون‌های مزاحم...', 'Extracting the main article text and removing ads and sidebars...')}
             </div>
           ) : !article || article.blocks.length === 0 ? (
             <div className="mx-auto max-w-xl py-20 text-center space-y-2">
               <p className="text-sm font-medium">
-                {isEn
-                  ? 'No readable article content was found on this page.'
-                  : 'محتوای متنی قابل‌استخراجی در این صفحه پیدا نشد.'}
+                {tr('محتوای متنی قابل‌استخراجی در این صفحه پیدا نشد.', 'No readable article content was found on this page.')}
               </p>
               <p className="text-xs opacity-70">
-                {isEn
-                  ? 'If the page is still loading or uses a restricted external frame, click Refresh once.'
-                  : 'اگر صفحه هنوز کامل بارگذاری نشده یا از فریم خارجی بدون دسترسی استفاده می‌کند، یک بار دکمه بروزرسانی را بزنید.'}
+                {tr('اگر صفحه هنوز کامل بارگذاری نشده یا از فریم خارجی بدون دسترسی استفاده می‌کند، یک بار دکمه بروزرسانی را بزنید.', 'If the page is still loading or uses a restricted external frame, click Refresh once.')}
               </p>
             </div>
           ) : (

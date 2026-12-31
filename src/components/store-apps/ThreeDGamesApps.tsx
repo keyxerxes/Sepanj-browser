@@ -6,7 +6,7 @@ import { useI18n } from '../../i18n';
 // 1. 3D NEON TUNNEL RUNNER
 // ============================================================================
 export function TunnelRunner3DApp() {
-  const { isEn, dir } = useI18n();
+  const { isEn, dir, tr } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [running, setRunning] = useState(true);
   const [gameOver, setGameOver] = useState(false);
@@ -188,8 +188,8 @@ export function TunnelRunner3DApp() {
     <div dir={dir} className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-4 font-mono-code">
-          <span>{isEn ? 'Score:' : 'امتیاز:'} <strong className="text-indigo-600 dark:text-indigo-400">{score}</strong></span>
-          <span>{isEn ? 'Best:' : 'رکورد:'} <strong className="text-emerald-600 dark:text-emerald-400">{best}</strong></span>
+          <span>{tr('امتیاز:', 'Score:')} <strong className="text-indigo-600 dark:text-indigo-400">{score}</strong></span>
+          <span>{tr('رکورد:', 'Best:')} <strong className="text-emerald-600 dark:text-emerald-400">{best}</strong></span>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -198,7 +198,7 @@ export function TunnelRunner3DApp() {
             className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1"
           >
             {running ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-            <span>{running ? (isEn ? 'Pause' : 'توقف') : (isEn ? 'Resume' : 'ادامه')}</span>
+            <span>{running ? (tr('توقف', 'Pause')) : (tr('ادامه', 'Resume'))}</span>
           </button>
           <button
             type="button"
@@ -206,7 +206,7 @@ export function TunnelRunner3DApp() {
             className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 text-white px-3 py-1"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            <span>{isEn ? 'Restart' : 'شروع مجدد'}</span>
+            <span>{tr('شروع مجدد', 'Restart')}</span>
           </button>
         </div>
       </div>
@@ -215,10 +215,10 @@ export function TunnelRunner3DApp() {
         <canvas ref={canvasRef} width={720} height={360} className="w-full rounded-2xl border border-slate-800" />
         {gameOver && (
           <div className="absolute inset-0 flex flex-col items-center justify-center rounded-2xl bg-slate-950/75 text-white gap-3">
-            <div className="text-xl font-bold">{isEn ? 'Collision!' : 'برخورد با مانع!'}</div>
-            <div className="text-sm font-mono-code">{isEn ? `Final score: ${score}` : `امتیاز نهایی: ${score}`}</div>
+            <div className="text-xl font-bold">{tr('برخورد با مانع!', 'Collision!')}</div>
+            <div className="text-sm font-mono-code">{tr(`امتیاز نهایی: ${score}`, `Final score: ${score}`)}</div>
             <button type="button" onClick={reset} className="rounded-xl bg-indigo-600 hover:bg-indigo-700 px-5 py-2 text-xs font-semibold">
-              {isEn ? 'Play Again (Space)' : 'بازی دوباره (Space)'}
+              {tr('بازی دوباره (Space)', 'Play Again (Space)')}
             </button>
           </div>
         )}
@@ -230,14 +230,14 @@ export function TunnelRunner3DApp() {
           onClick={() => { stateRef.current.lane = Math.min(1, stateRef.current.lane + 1); }}
           className="rounded-xl border border-slate-200 dark:border-slate-700 px-5 py-2 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
         >
-          {isEn ? 'Move Right (→)' : 'حرکت به راست (→)'}
+          {tr('حرکت به راست (→)', 'Move Right (→)')}
         </button>
         <button
           type="button"
           onClick={() => { stateRef.current.lane = Math.max(-1, stateRef.current.lane - 1); }}
           className="rounded-xl border border-slate-200 dark:border-slate-700 px-5 py-2 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
         >
-          {isEn ? 'Move Left (←)' : 'حرکت به چپ (←)'}
+          {tr('حرکت به چپ (←)', 'Move Left (←)')}
         </button>
       </div>
     </div>
@@ -259,7 +259,7 @@ const PLANETS = [
 ];
 
 export function SolarSystem3DApp() {
-  const { isEn, dir } = useI18n();
+  const { isEn, dir, tr } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [speedMult, setSpeedMult] = useState(1);
   const [selectedPlanet, setSelectedPlanet] = useState(PLANETS[2]);
@@ -305,13 +305,13 @@ export function SolarSystem3DApp() {
       // Collect Sun + Planets for depth sorting
       const bodies: { name: string; sx: number; sy: number; r: number; color: string; depth: number; isSaturn?: boolean; isSun?: boolean }[] = [];
       const sunPt = project(0, 0, 0);
-      bodies.push({ name: isEn ? 'Sun' : 'خورشید', sx: sunPt.sx, sy: sunPt.sy, r: 22 * sunPt.scale, color: '#FACC15', depth: sunPt.depth, isSun: true });
+      bodies.push({ name: tr('خورشید', 'Sun'), sx: sunPt.sx, sy: sunPt.sy, r: 22 * sunPt.scale, color: '#FACC15', depth: sunPt.depth, isSun: true });
 
       PLANETS.forEach((p, idx) => {
         const ang = t * p.speed + idx * 1.1;
         const pt = project(Math.cos(ang) * p.dist, 0, Math.sin(ang) * p.dist);
         bodies.push({
-          name: isEn ? p.enName : p.name.split(' ')[0],
+          name: tr(p.name.split(' ')[0], p.enName),
           sx: pt.sx,
           sy: pt.sy,
           r: p.size * pt.scale,
@@ -357,14 +357,14 @@ export function SolarSystem3DApp() {
 
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [speedMult, isEn]);
+  }, [speedMult, tr]);
 
   return (
     <div dir={dir} className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span className="text-slate-500">{isEn ? 'Drag across space to rotate the 3D camera.' : 'با کشیدن موس روی فضا، زاویه دوربین سه‌بعدی را بچرخانید.'}</span>
+        <span className="text-slate-500">{tr('با کشیدن موس روی فضا، زاویه دوربین سه‌بعدی را بچرخانید.', 'Drag across space to rotate the 3D camera.')}</span>
         <div className="flex items-center gap-2">
-          <span>{isEn ? `Orbit speed: ${speedMult.toFixed(1)}×` : `سرعت گردش: ${speedMult.toFixed(1)}×`}</span>
+          <span>{tr(`سرعت گردش: ${speedMult.toFixed(1)}×`, `Orbit speed: ${speedMult.toFixed(1)}×`)}</span>
           <input type="range" min={0} max={3} step={0.1} value={speedMult} onChange={(e) => setSpeedMult(Number(e.target.value))} className="w-28 accent-indigo-600" />
         </div>
       </div>
@@ -402,14 +402,14 @@ export function SolarSystem3DApp() {
                 : 'border-slate-200 dark:border-slate-700'
             }`}
           >
-            {isEn ? p.enName : p.name.split(' ')[0]}
+            {tr(p.name.split(' ')[0], p.enName)}
           </button>
         ))}
       </div>
 
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12151C] p-3 text-xs">
-        <div className="font-bold text-slate-900 dark:text-slate-100">{isEn ? selectedPlanet.enName : selectedPlanet.name}</div>
-        <p className="mt-1 text-slate-600 dark:text-slate-300">{isEn ? selectedPlanet.enFact : selectedPlanet.fact}</p>
+        <div className="font-bold text-slate-900 dark:text-slate-100">{tr(selectedPlanet.name, selectedPlanet.enName)}</div>
+        <p className="mt-1 text-slate-600 dark:text-slate-300">{tr(selectedPlanet.fact, selectedPlanet.enFact)}</p>
       </div>
     </div>
   );
@@ -419,7 +419,7 @@ export function SolarSystem3DApp() {
 // 3. 3D STARFIGHTER ASTEROID SHOOTER
 // ============================================================================
 export function Starfighter3DApp() {
-  const { isEn, dir } = useI18n();
+  const { isEn, dir, tr } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [score, setScore] = useState(0);
   const [hp, setHp] = useState(3);
@@ -565,11 +565,11 @@ export function Starfighter3DApp() {
     <div dir={dir} className="space-y-3">
       <div className="flex items-center justify-between text-xs">
         <div className="flex gap-4 font-mono-code">
-          <span>{isEn ? 'Score:' : 'امتیاز:'} <strong className="text-indigo-600 dark:text-indigo-400">{score}</strong></span>
-          <span>{isEn ? 'Shield:' : 'سپر سفینه:'} <strong className="text-rose-500">{'♥'.repeat(hp) || (isEn ? 'Empty' : 'خالی')}</strong></span>
+          <span>{tr('امتیاز:', 'Score:')} <strong className="text-indigo-600 dark:text-indigo-400">{score}</strong></span>
+          <span>{tr('سپر سفینه:', 'Shield:')} <strong className="text-rose-500">{'♥'.repeat(hp) || (tr('خالی', 'Empty'))}</strong></span>
         </div>
         <button type="button" onClick={reset} className="rounded-lg bg-indigo-600 px-3 py-1 text-white">
-          {isEn ? 'Restart' : 'شروع مجدد'}
+          {tr('شروع مجدد', 'Restart')}
         </button>
       </div>
       <div className="relative">
@@ -587,16 +587,16 @@ export function Starfighter3DApp() {
         />
         {hp <= 0 && (
           <div className="absolute inset-0 flex flex-col items-center justify-center rounded-2xl bg-slate-950/75 text-white gap-3">
-            <div className="text-lg font-bold">{isEn ? 'Shield depleted!' : 'سپر سفینه از کار افتاد!'}</div>
-            <div className="text-sm font-mono-code">{isEn ? `Score: ${score}` : `امتیاز: ${score}`}</div>
+            <div className="text-lg font-bold">{tr('سپر سفینه از کار افتاد!', 'Shield depleted!')}</div>
+            <div className="text-sm font-mono-code">{tr(`امتیاز: ${score}`, `Score: ${score}`)}</div>
             <button type="button" onClick={reset} className="rounded-xl bg-indigo-600 px-5 py-2 text-xs font-semibold">
-              {isEn ? 'New Mission' : 'مأموریت جدید'}
+              {tr('مأموریت جدید', 'New Mission')}
             </button>
           </div>
         )}
       </div>
       <p className="text-center text-xs text-slate-500">
-        {isEn ? 'Aim with your mouse and click or press Space to fire.' : 'با موس نشانه‌گیری کنید و با کلیک یا کلید Space شلیک کنید.'}
+        {tr('با موس نشانه‌گیری کنید و با کلیک یا کلید Space شلیک کنید.', 'Aim with your mouse and click or press Space to fire.')}
       </p>
     </div>
   );
@@ -638,7 +638,7 @@ const SOLIDS: Record<SolidKey, { name: string; enName: string; v: [number, numbe
 };
 
 export function Polyhedra3DApp() {
-  const { isEn, dir } = useI18n();
+  const { isEn, dir, tr } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [solidKey, setSolidKey] = useState<SolidKey>('cube');
   const [autoSpin, setAutoSpin] = useState(true);
@@ -705,7 +705,7 @@ export function Polyhedra3DApp() {
                 solidKey === k ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
               }`}
             >
-              {isEn ? SOLIDS[k].enName : SOLIDS[k].name}
+              {tr(SOLIDS[k].name, SOLIDS[k].enName)}
             </button>
           ))}
         </div>
@@ -714,7 +714,7 @@ export function Polyhedra3DApp() {
           onClick={() => setAutoSpin((v) => !v)}
           className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1 text-xs"
         >
-          {autoSpin ? (isEn ? 'Pause Auto-Spin' : 'توقف چرخش خودکار') : (isEn ? 'Auto-Spin' : 'چرخش خودکار')}
+          {autoSpin ? (tr('توقف چرخش خودکار', 'Pause Auto-Spin')) : (tr('چرخش خودکار', 'Auto-Spin'))}
         </button>
       </div>
 
@@ -740,9 +740,9 @@ export function Polyhedra3DApp() {
       />
 
       <div className="grid grid-cols-4 gap-2 text-center text-xs font-mono-code">
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5">{isEn ? 'Vertices (V):' : 'رئوس (V):'} <strong>{solid.V}</strong></div>
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5">{isEn ? 'Edges (E):' : 'یال‌ها (E):'} <strong>{solid.E}</strong></div>
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5">{isEn ? 'Faces (F):' : 'وجوه (F):'} <strong>{solid.F}</strong></div>
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5">{tr('رئوس (V):', 'Vertices (V):')} <strong>{solid.V}</strong></div>
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5">{tr('یال‌ها (E):', 'Edges (E):')} <strong>{solid.E}</strong></div>
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5">{tr('وجوه (F):', 'Faces (F):')} <strong>{solid.F}</strong></div>
         <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 p-2.5">
           V - E + F = <strong>{solid.V - solid.E + solid.F}</strong>
         </div>
@@ -755,7 +755,7 @@ export function Polyhedra3DApp() {
 // 5. 3D ISOMETRIC STACK TOWER
 // ============================================================================
 export function StackTower3DApp() {
-  const { isEn, dir } = useI18n();
+  const { isEn, dir, tr } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [score, setScore] = useState(0);
   const [over, setOver] = useState(false);
@@ -882,17 +882,17 @@ export function StackTower3DApp() {
     <div dir={dir} className="space-y-3 text-center">
       <div className="flex items-center justify-between text-xs">
         <span className="font-mono-code">
-          {isEn ? 'Tower height:' : 'ارتفاع برج:'}{' '}
+          {tr('ارتفاع برج:', 'Tower height:')}{' '}
           <strong className="text-indigo-600 dark:text-indigo-400 text-base">{score}</strong>{' '}
-          {isEn ? 'levels' : 'طبقه'}
+          {tr('طبقه', 'levels')}
         </span>
-        <button type="button" onClick={reset} className="rounded-lg bg-indigo-600 px-3 py-1 text-white">{isEn ? 'Restart' : 'شروع مجدد'}</button>
+        <button type="button" onClick={reset} className="rounded-lg bg-indigo-600 px-3 py-1 text-white">{tr('شروع مجدد', 'Restart')}</button>
       </div>
       <canvas ref={canvasRef} width={660} height={340} onClick={drop} className="w-full rounded-2xl border border-slate-800 cursor-pointer" />
       <p className="text-xs text-slate-500">
         {over
-          ? isEn ? 'Tower collapsed! Click or press Space to restart.' : 'برج فرو ریخت! برای شروع مجدد کلیک کنید یا Space بزنید.'
-          : isEn ? 'Click or press Space to drop the moving block.' : 'برای رها کردن بلوک روی صفحه کلیک کنید یا کلید Space بزنید.'}
+          ? tr('برج فرو ریخت! برای شروع مجدد کلیک کنید یا Space بزنید.', 'Tower collapsed! Click or press Space to restart.')
+          : tr('برای رها کردن بلوک روی صفحه کلیک کنید یا کلید Space بزنید.', 'Click or press Space to drop the moving block.')}
       </p>
     </div>
   );

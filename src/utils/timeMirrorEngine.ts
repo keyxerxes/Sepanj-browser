@@ -1,6 +1,6 @@
 import type { BrowserLanguage } from '../types/browser';
 import { computeSignatureDiffPercent } from './slideSnapper';
-import { getBaseFallbackLanguage, getLanguageMeta } from '../i18n/extraLanguages';
+import { getLanguageMeta, translateExtraLanguagePhrase } from '../i18n/extraLanguages';
 
 export type BeforeEraseSensitivity = 'low' | 'medium' | 'high';
 export type MirrorSplitLayout = 'side' | 'stack';
@@ -236,20 +236,20 @@ export function formatRelativeAge(
   now: number,
   lang: BrowserLanguage
 ): string {
-  const isEn = getBaseFallbackLanguage(lang) === 'en';
+  const tr = (fa: string, en: string) => translateExtraLanguagePhrase(lang, fa, en);
   const diffSec = Math.max(0, Math.floor((now - timestamp) / 1000));
   if (diffSec < 12) {
-    return isEn ? 'Just now' : 'لحظاتی پیش';
+    return tr('لحظاتی پیش', 'Just now');
   }
   if (diffSec < 60) {
-    return isEn ? `${diffSec}s ago` : `${diffSec} ثانیه پیش`;
+    return tr(`${diffSec} ثانیه پیش`, `${diffSec}s ago`);
   }
   const mins = Math.floor(diffSec / 60);
   if (mins < 60) {
-    return isEn ? `${mins}m ago` : `${mins} دقیقه پیش`;
+    return tr(`${mins} دقیقه پیش`, `${mins}m ago`);
   }
   const hrs = Math.floor(mins / 60);
-  return isEn ? `${hrs}h ago` : `${hrs} ساعت پیش`;
+  return tr(`${hrs} ساعت پیش`, `${hrs}h ago`);
 }
 
 /**

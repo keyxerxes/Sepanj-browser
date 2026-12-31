@@ -7,7 +7,7 @@
  */
 
 import type { BrowserLanguage } from '../types/browser';
-import { getBrowserLanguage } from '../i18n';
+import { getBrowserLanguage, translateExtraLanguagePhrase } from '../i18n';
 
 export interface ElectronViewportPane {
   x: number;
@@ -572,13 +572,15 @@ export async function startViewportRecording(options: {
     onError,
     lang,
   } = options;
-  const isEn = (lang ?? getBrowserLanguage()) === 'en';
+  const activeLang = lang ?? getBrowserLanguage();
+  const tr = (fa: string, en: string) => translateExtraLanguagePhrase(activeLang, fa, en);
 
   if (typeof MediaRecorder === 'undefined') {
     onError(
-      isEn
-        ? 'The browser does not support MediaRecorder for video capture.'
-        : 'مرورگر از MediaRecorder برای ضبط ویدیو پشتیبانی نمی‌کند.'
+      tr(
+        'مرورگر از MediaRecorder برای ضبط ویدیو پشتیبانی نمی‌کند.',
+        'The browser does not support MediaRecorder for video capture.'
+      )
     );
     return null;
   }
@@ -587,9 +589,10 @@ export async function startViewportRecording(options: {
   const ctx = canvas.getContext('2d', { alpha: false });
   if (!ctx) {
     onError(
-      isEn
-        ? 'Unable to create a video recording canvas.'
-        : 'امکان ایجاد بوم ضبط ویدیو وجود ندارد.'
+      tr(
+        'امکان ایجاد بوم ضبط ویدیو وجود ندارد.',
+        'Unable to create a video recording canvas.'
+      )
     );
     return null;
   }
@@ -643,9 +646,10 @@ export async function startViewportRecording(options: {
       : new MediaRecorder(stream);
   } catch {
     onError(
-      isEn
-        ? 'Failed to start video recording.'
-        : 'راه‌اندازی ضبط ویدیو با خطا مواجه شد.'
+      tr(
+        'راه‌اندازی ضبط ویدیو با خطا مواجه شد.',
+        'Failed to start video recording.'
+      )
     );
     stream.getTracks().forEach((t) => t.stop());
     return null;
@@ -688,9 +692,10 @@ export async function startViewportRecording(options: {
       } catch {}
     }
     onError(
-      isEn
-        ? 'Screen recording stopped due to an unexpected error.'
-        : 'ضبط صفحه با خطای غیرمنتظره متوقف شد.'
+      tr(
+        'ضبط صفحه با خطای غیرمنتظره متوقف شد.',
+        'Screen recording stopped due to an unexpected error.'
+      )
     );
   };
 

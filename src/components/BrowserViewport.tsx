@@ -468,11 +468,10 @@ export function BrowserViewport({
                 : tr('دسترسی به این دامنه مسدود شد', 'Access to this domain is blocked')}
             </h2>
             <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-              {tr('سپر امنیتی مرورگر سپنج بر اساس قانون', 'Sepanj security shield blocked this URL by rule')}{' '}
-              <span className="font-mono-code font-semibold text-rose-600 dark:text-rose-400">
-                {securityCheck.matchedRule}
-              </span>
-              {tr(' از بارگذاری این آدرس جلوگیری کرد.', '.')}
+              {tr(
+                `سپر امنیتی مرورگر سپنج بر اساس قانون ${securityCheck.matchedRule} از بارگذاری این آدرس جلوگیری کرد.`,
+                `Sepanj security shield blocked this URL by rule ${securityCheck.matchedRule}.`
+              )}
             </p>
           </div>
           <div className="flex items-center justify-center gap-2">

@@ -143,7 +143,7 @@ export function UtilityDrawer({
   onNavigate,
   onClose,
 }: UtilityDrawerProps) {
-  const { language, isEn, dir, tr } = useI18n();
+  const { language, isEn, dir, locale, tr } = useI18n();
   const [sessionNameInput, setSessionNameInput] = useState('');
   // Focus Timer State
   const [timerDuration, setTimerDuration] = useState(25 * 60);
@@ -533,7 +533,7 @@ export function UtilityDrawer({
                           {entry.tab.title || entry.tab.url}
                         </span>
                         <span className="shrink-0 text-[10px] font-mono-code tabular-nums text-slate-400">
-                          {new Date(entry.closedAt).toLocaleTimeString(isEn ? 'en-US' : 'fa-IR', {
+                          {new Date(entry.closedAt).toLocaleTimeString(locale, {
                             hour: '2-digit',
                             minute: '2-digit',
                           })}
@@ -620,7 +620,7 @@ export function UtilityDrawer({
                           </div>
                           <div className="text-[10.5px] font-mono-code tabular-nums text-slate-400">
                             {tr(`${snap.tabs.length} تب`, `${snap.tabs.length} tabs`)} ·{' '}
-                            {new Date(snap.createdAt).toLocaleDateString(isEn ? 'en-US' : 'fa-IR')}
+                            {new Date(snap.createdAt).toLocaleDateString(locale)}
                           </div>
                         </div>
                         <button

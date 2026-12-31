@@ -439,10 +439,10 @@ export function NewTabPage({
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200/70 dark:border-slate-800">
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
               <span className="font-medium text-slate-800 dark:text-slate-200">
-                {isEn ? 'Omar Khayyam' : rubai.poet}
+                {tr(rubai.poet, 'Omar Khayyam')}
               </span>
               <span aria-hidden="true">·</span>
-              <span>{isEn ? 'Rubaiyat (Persian Poetry)' : rubai.title}</span>
+              <span>{tr(rubai.title, 'Rubaiyat (Persian Poetry)')}</span>
               <span aria-hidden="true">·</span>
               <span>
                 {rubai.source === 'ganjoor'

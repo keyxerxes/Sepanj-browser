@@ -49,7 +49,7 @@ interface SepanjAppRunnerModalProps {
   onOpenStore?: () => void;
 }
 
-function renderStoreApp(appId: string, isEn: boolean) {
+function renderStoreApp(appId: string, tr: (fa: string, en: string) => string) {
   switch (appId) {
     case 'periodic-table':
       return <PeriodicTableApp />;
@@ -118,7 +118,7 @@ function renderStoreApp(appId: string, isEn: boolean) {
     default:
       return (
         <div className="py-12 text-center text-sm text-slate-500">
-          {isEn ? 'Requested app was not found.' : 'افزونه مورد نظر یافت نشد.'}
+          {tr('افزونه مورد نظر یافت نشد.', 'Requested app was not found.')}
         </div>
       );
   }
@@ -129,7 +129,7 @@ export function SepanjAppRunnerModal({
   onClose,
   onOpenStore,
 }: SepanjAppRunnerModalProps) {
-  const { language, isEn, dir } = useI18n();
+  const { language, isEn, dir, tr } = useI18n();
 
   useEffect(() => {
     if (!appId) return;
@@ -148,7 +148,7 @@ export function SepanjAppRunnerModal({
       dir={dir}
       role="dialog"
       aria-modal="true"
-      aria-label={meta?.name || (isEn ? 'Run Sepanj app' : 'اجرای افزونه سپنج')}
+      aria-label={meta?.name || (tr('اجرای افزونه سپنج', 'Run Sepanj app'))}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 sm:p-6"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -158,7 +158,7 @@ export function SepanjAppRunnerModal({
         <header className="flex items-center justify-between gap-4 border-b border-slate-200/80 dark:border-slate-800 px-5 py-3.5 bg-slate-50/70 dark:bg-[#12151C]">
           <div className="min-w-0">
             <h2 className="truncate text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
-              {meta?.name || (isEn ? 'Built-in Sepanj App' : 'افزونه داخلی سپنج')}
+              {meta?.name || (tr('افزونه داخلی سپنج', 'Built-in Sepanj App'))}
             </h2>
             {meta && (
               <div className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
@@ -181,13 +181,13 @@ export function SepanjAppRunnerModal({
                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
               >
                 <Store className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-                <span>{isEn ? 'Web Store' : 'وب استور'}</span>
+                <span>{tr('وب استور', 'Web Store')}</span>
               </button>
             )}
             <button
               type="button"
               onClick={onClose}
-              aria-label={isEn ? 'Close app window' : 'بستن پنجره افزونه'}
+              aria-label={tr('بستن پنجره افزونه', 'Close app window')}
               className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-100 transition-colors"
             >
               <X className="h-4 w-4" />
@@ -196,7 +196,7 @@ export function SepanjAppRunnerModal({
         </header>
 
         <div className="flex-1 overflow-y-auto p-4 sm:p-6">
-          {renderStoreApp(appId, isEn)}
+          {renderStoreApp(appId, tr)}
         </div>
       </div>
     </div>

@@ -132,7 +132,7 @@ function ToggleRow({
 }
 
 export function PrintPreviewModal({ open, source, onClose }: PrintPreviewModalProps) {
-  const { dir, isEn, language, tr } = useI18n();
+  const { dir, isEn, language, locale, tr } = useI18n();
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const webScanCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const basePreviewImageRef = useRef<{
@@ -738,7 +738,7 @@ export function PrintPreviewModal({ open, source, onClose }: PrintPreviewModalPr
     settings.duplexMode,
     isSaveAsPdf
   );
-  const dateLabel = new Date().toLocaleDateString(isEn ? 'en-US' : 'fa-IR');
+  const dateLabel = new Date().toLocaleDateString(locale);
 
   const padPctTop = (marginsMm.top / paperMm.heightMm) * 100;
   const padPctRight = (marginsMm.right / paperMm.widthMm) * 100;

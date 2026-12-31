@@ -4,7 +4,7 @@
  */
 
 import type { BrowserLanguage, PdfDocumentAnnotations } from '../types/browser';
-import { getBaseFallbackLanguage } from '../i18n/extraLanguages';
+import { translateExtraLanguagePhrase } from '../i18n/extraLanguages';
 
 export type PrintPaperSize = 'A4' | 'A3' | 'A5' | 'Letter' | 'Legal';
 export type PrintOrientation = 'portrait' | 'landscape';
@@ -182,7 +182,7 @@ export function parsePrintPageRanges(
   lang: BrowserLanguage = 'fa'
 ): ParsedPageRangeResult {
   const safeTotal = Math.max(0, Math.floor(Number(totalPages) || 0));
-  const tr = (fa: string, en: string) => (getBaseFallbackLanguage(lang) === 'en' ? en : fa);
+  const tr = (fa: string, en: string) => translateExtraLanguagePhrase(lang, fa, en);
 
   if (safeTotal <= 0) {
     return {
@@ -285,10 +285,11 @@ export function resolveSelectedPages(
     return {
       ok: false,
       pages: [],
-      error:
-        getBaseFallbackLanguage(lang) === 'en'
-          ? 'No printable pages available.'
-          : 'صفحه‌ای برای چاپ موجود نیست.',
+      error: translateExtraLanguagePhrase(
+        lang,
+        'صفحه‌ای برای چاپ موجود نیست.',
+        'No printable pages available.'
+      ),
     };
   }
 

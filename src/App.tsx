@@ -131,8 +131,8 @@ import {
 } from './i18n';
 import {
   getLocalizedCameraPolicyMeta,
+  getLocalizedMicPresetLabel,
   getLocalizedWidgetMeta,
-  MIC_INTENSITY_EN,
 } from './i18n/dictionaries/catalog';
 import { WelcomeSplash } from './components/WelcomeSplash';
 import { Sidebar } from './components/Sidebar';
@@ -2602,7 +2602,7 @@ export default function App() {
           ctx.font = isEn ? '600 28px Inter, system-ui, sans-serif' : '600 28px Vazirmatn, sans-serif';
           ctx.textAlign = isEn ? 'left' : 'right';
           ctx.fillText(
-            isEn ? `Sepanj Browser — ${activeTab.title}` : `مرورگر سپنج — ${activeTab.title}`,
+            tr(`مرورگر سپنج — ${activeTab.title}`, `Sepanj Browser — ${activeTab.title}`),
             isEn ? 88 : canvas.width - 88,
             128
           );
@@ -2614,15 +2614,16 @@ export default function App() {
           ctx.font = isEn ? '400 16px Inter, system-ui, sans-serif' : '400 16px Vazirmatn, sans-serif';
           ctx.textAlign = isEn ? 'left' : 'right';
           ctx.fillText(
-            isEn
-              ? `Captured: ${new Date().toLocaleString('en-US')}`
-              : `زمان ثبت: ${new Date().toLocaleString('fa-IR')}`,
+            tr(
+              `زمان ثبت: ${new Date().toLocaleString(getLocaleForLanguage(language))}`,
+              `Captured: ${new Date().toLocaleString(getLocaleForLanguage(language))}`
+            ),
             isEn ? 88 : canvas.width - 88,
             canvas.height - 88
           );
           ctx.textAlign = isEn ? 'right' : 'left';
           ctx.fillText(
-            isEn ? 'Designed & built by KeyXerxes' : 'طراحی و توسعه توسط KeyXerxes',
+            tr('طراحی و توسعه توسط KeyXerxes', 'Designed & built by KeyXerxes'),
             isEn ? canvas.width - 88 : 88,
             canvas.height - 88
           );
@@ -4203,12 +4204,13 @@ export default function App() {
         const cycle: NetworkStutterMode[] = ['off', 'slow-2g', 'unstable', 'offline'];
         const nextMode = cycle[(cycle.indexOf(curMode) + 1) % cycle.length];
         handleUpdateTabTools({ networkStutter: nextMode });
+        const nextLabel = tr(NETWORK_STUTTER_LABELS[nextMode], NETWORK_STUTTER_LABELS_EN[nextMode]);
         showQuickNotice(
           nextMode === 'off'
             ? tr('اینترنت این تب به سرعت واقعی برگشت.', 'Tab network speed returned to normal.')
             : tr(
-                `حالت اینترنت ساختگی فقط برای این تب: ${NETWORK_STUTTER_LABELS[nextMode]}`,
-                `Simulated network mode (this tab only): ${NETWORK_STUTTER_LABELS_EN[nextMode]}`
+                `حالت اینترنت ساختگی فقط برای این تب: ${nextLabel}`,
+                `Simulated network mode (this tab only): ${nextLabel}`
               )
         );
         break;
@@ -4329,7 +4331,7 @@ export default function App() {
     const meta = getLocalizedWidgetMeta(widgetId, language);
     const tools = getTabTools(activeTab?.id);
     const camMeta = getLocalizedCameraPolicyMeta(state.cameraPolicy, language);
-    const micLabel = isEn ? MIC_INTENSITY_EN[state.micIntensity] : MIC_INTENSITY_LABELS[state.micIntensity];
+    const micLabel = getLocalizedMicPresetLabel(state.micIntensity, language);
     switch (widgetId) {
       case 'camera':
         return isCameraEffectActive
@@ -4393,13 +4395,15 @@ export default function App() {
           : tr('شتاب‌دهنده تایمرهای انتظار سایت (تا 10x)', 'Countdown timer accelerator (up to 10x)');
       case 'asset-grabber':
         return tr('استخراج عکس‌ها، PDFها، ویدیو و لینک‌های صفحه', 'Extract images, PDFs, media & links');
-      case 'network-stutter':
+      case 'network-stutter': {
+        const stutterLabel = tr(NETWORK_STUTTER_LABELS[tools.networkStutter], NETWORK_STUTTER_LABELS_EN[tools.networkStutter]);
         return tools.networkStutter !== 'off'
           ? tr(
-              `اینترنت ساختگی این تب: ${NETWORK_STUTTER_LABELS[tools.networkStutter]}`,
-              `Simulated network: ${NETWORK_STUTTER_LABELS_EN[tools.networkStutter]}`
+              `اینترنت ساختگی این تب: ${stutterLabel}`,
+              `Simulated network: ${stutterLabel}`
             )
           : tr('اینترنت کُند ساختگی (فقط روی همین تب)', 'Simulated slow network (this tab only)');
+      }
       case 'volume-boost':
         return tr(
           `تقویت صدای همین تب (فعلی: ${tools.volumeBoost || 100}% — کلیک برای تغییر تا ۴۰۰٪)`,
@@ -5305,7 +5309,7 @@ export default function App() {
                         )}
                         className={`h-8 px-1.5 sm:px-2 ${isEn ? 'rounded-r-lg border-l' : 'rounded-l-lg border-r'} bg-amber-700 hover:bg-amber-800 hover:scale-105 text-[11px] font-medium text-amber-50 border-amber-500/50 transition-all duration-200 whitespace-nowrap`}
                       >
-                        {isEn ? MIC_INTENSITY_EN[state.micIntensity] : MIC_INTENSITY_LABELS[state.micIntensity]}
+                        {getLocalizedMicPresetLabel(state.micIntensity, language)}
                       </button>
                     )}
                   </div>

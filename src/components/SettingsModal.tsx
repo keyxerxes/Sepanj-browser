@@ -995,14 +995,14 @@ export function SettingsModal({
                           >
                             <div className="flex w-full items-center justify-between gap-2">
                               <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                                {isEn ? engine.nameEn : engine.nameFa}
+                                {tr(engine.nameFa, engine.nameEn)}
                               </span>
                               <span dir="ltr" className="font-mono-code text-[10px] text-emerald-700 dark:text-emerald-400">
                                 {engine.domain}
                               </span>
                             </div>
                             <span className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                              {isEn ? engine.descEn : engine.descFa}
+                              {tr(engine.descFa, engine.descEn)}
                             </span>
                           </button>
                         );
@@ -1231,13 +1231,9 @@ export function SettingsModal({
               <div className="space-y-5">
                 <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
                   {tr(
-                    'پروفایل انتخابی هم‌زمان روی هدرهای HTTP شبکه و مقادیر جاوااسکریپت ',
-                    'The selected profile applies simultaneously to HTTP network headers and JavaScript values '
+                    'پروفایل انتخابی هم‌زمان روی هدرهای HTTP شبکه و مقادیر جاوااسکریپت (navigator.userAgent، navigator.platform و userAgentData) اعمال می‌شود.',
+                    'The selected profile applies simultaneously to HTTP network headers and JavaScript values (navigator.userAgent, navigator.platform, userAgentData).'
                   )}
-                  (<span className="font-mono-code">navigator.userAgent</span>،{' '}
-                  <span className="font-mono-code">navigator.platform</span> {tr('و', 'and')}{' '}
-                  <span className="font-mono-code">userAgentData</span>)
-                  {tr(' اعمال می‌شود.', '.')}
                 </p>
 
                 <div className="grid grid-cols-1 gap-2.5">
@@ -1756,7 +1752,7 @@ export function SettingsModal({
                                   >
                                     <span className="text-xs font-semibold">{meta.nativeName}</span>
                                     <span className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-                                      {isEn ? meta.enLabel : meta.faLabel} · {meta.dir.toUpperCase()}
+                                      {tr(meta.faLabel, meta.enLabel)} · {meta.dir.toUpperCase()}
                                     </span>
                                   </button>
                                 );

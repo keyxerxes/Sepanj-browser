@@ -75,14 +75,14 @@ export function PagePowerToolsPopover({
   onToggleBossMode,
   onToggleFreezeCamera,
 }: PagePowerToolsPopoverProps) {
-  const { isEn, dir } = useI18n();
+  const { isEn, dir, tr } = useI18n();
   const boxRef = useRef<HTMLDivElement | null>(null);
 
   const NETWORK_MODES: { id: NetworkStutterMode; label: string; sub: string }[] = [
-    { id: 'off', label: isEn ? 'Normal' : 'عادی', sub: isEn ? 'Full speed' : 'سرعت واقعی' },
-    { id: 'slow-2g', label: isEn ? 'Slow (2G)' : 'کند (2G)', sub: isEn ? 'High latency' : 'تاخیر شدید' },
-    { id: 'unstable', label: isEn ? 'Unstable' : 'قطع‌ووصلی', sub: isEn ? 'Packet jitter' : 'نوسان پکت' },
-    { id: 'offline', label: isEn ? 'Offline' : 'آفلاین', sub: isEn ? 'Tab cut off' : 'قطع کامل تب' },
+    { id: 'off', label: tr('عادی', 'Normal'), sub: tr('سرعت واقعی', 'Full speed') },
+    { id: 'slow-2g', label: tr('کند (2G)', 'Slow (2G)'), sub: tr('تاخیر شدید', 'High latency') },
+    { id: 'unstable', label: tr('قطع‌ووصلی', 'Unstable'), sub: tr('نوسان پکت', 'Packet jitter') },
+    { id: 'offline', label: tr('آفلاین', 'Offline'), sub: tr('قطع کامل تب', 'Tab cut off') },
   ];
 
   useEffect(() => {
@@ -116,7 +116,7 @@ export function PagePowerToolsPopover({
       ref={boxRef}
       dir={dir}
       role="dialog"
-      aria-label={isEn ? 'Smart page tools' : 'ابزارهای هوشمند صفحه'}
+      aria-label={tr('ابزارهای هوشمند صفحه', 'Smart page tools')}
       className={`animate-pop-in fixed inset-x-3 top-14 sm:inset-x-auto ${isEn ? 'sm:right-4' : 'sm:left-4 md:left-auto md:right-4'} z-50 sm:w-[376px] max-h-[84vh] overflow-y-auto rounded-2xl bg-white dark:bg-[#181B22] border border-slate-200 dark:border-slate-700 shadow-2xl p-3.5 ${alignClass} space-y-3`}
     >
       {/* Header */}
@@ -124,16 +124,16 @@ export function PagePowerToolsPopover({
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
             <Wand2 className="h-3.5 w-3.5 text-indigo-500 shrink-0" />
-            <span>{isEn ? 'Smart Tools for This Tab' : 'ابزارهای هوشمند این تب'}</span>
+            <span>{tr('ابزارهای هوشمند این تب', 'Smart Tools for This Tab')}</span>
           </div>
           <p className="mt-0.5 truncate text-[10.5px] text-slate-400">
-            {isEn ? `Applied instantly to: ${tabTitle}` : `اعمال فوری و مجزا روی: ${tabTitle}`}
+            {tr(`اعمال فوری و مجزا روی: ${tabTitle}`, `Applied instantly to: ${tabTitle}`)}
           </p>
         </div>
         <button
           type="button"
           onClick={onClose}
-          aria-label={isEn ? 'Close' : 'بستن'}
+          aria-label={tr('بستن', 'Close')}
           className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
         >
           <X className="h-3.5 w-3.5" />
@@ -145,7 +145,7 @@ export function PagePowerToolsPopover({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
             <Volume2 className="h-3.5 w-3.5 text-indigo-500" />
-            <span>{isEn ? 'Tab Volume Booster (up to 400%)' : 'تقویت صدای همین تب (تا ۴۰۰٪)'}</span>
+            <span>{tr('تقویت صدای همین تب (تا ۴۰۰٪)', 'Tab Volume Booster (up to 400%)')}</span>
           </div>
           <span
             dir="ltr"
@@ -166,7 +166,7 @@ export function PagePowerToolsPopover({
           step={25}
           value={currentVolume}
           onChange={(e) => onUpdateTools({ volumeBoost: Number(e.target.value) || 100 })}
-          aria-label={isEn ? 'Tab volume boost percentage' : 'درصد تقویت صدای تب'}
+          aria-label={tr('درصد تقویت صدای تب', 'Tab volume boost percentage')}
           className="w-full accent-indigo-600 cursor-pointer"
         />
 
@@ -204,12 +204,10 @@ export function PagePowerToolsPopover({
             />
             <div>
               <div className="text-[11px] font-semibold text-slate-900 dark:text-slate-100">
-                {isEn ? 'Instructor Voice Clarity EQ' : 'شفاف‌ساز صدای استاد (Voice Clarity)'}
+                {tr('شفاف‌ساز صدای استاد (Voice Clarity)', 'Instructor Voice Clarity EQ')}
               </div>
               <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                {isEn
-                  ? 'Cuts rumble, boosts speech frequencies, and levels volume'
-                  : 'حذف بم محیط، برجسته‌سازی گفتار و یکنواخت‌سازی صدا'}
+                {tr('حذف بم محیط، برجسته‌سازی گفتار و یکنواخت‌سازی صدا', 'Cuts rumble, boosts speech frequencies, and levels volume')}
               </div>
             </div>
           </div>
@@ -220,7 +218,7 @@ export function PagePowerToolsPopover({
                 : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
             }`}
           >
-            {tools.voiceClarity ? (isEn ? 'On' : 'فعال') : isEn ? 'Off' : 'خاموش'}
+            {tools.voiceClarity ? (tr('فعال', 'On')) : tr('خاموش', 'Off')}
           </span>
         </button>
       </div>
@@ -251,24 +249,18 @@ export function PagePowerToolsPopover({
             </div>
             <div>
               <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                {isEn ? 'Auto Slide & Board Snapper' : 'شکارچی خودکار اسلاید و تخته استاد'}
+                {tr('شکارچی خودکار اسلاید و تخته استاد', 'Auto Slide & Board Snapper')}
               </div>
               <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
-                {isEn
-                  ? 'Auto-captures on every slide change + PDF album export'
-                  : 'عکس‌برداری خودکار با هر تغییر اسلاید + خروجی آلبوم PDF'}
+                {tr('عکس‌برداری خودکار با هر تغییر اسلاید + خروجی آلبوم PDF', 'Auto-captures on every slide change + PDF album export')}
               </div>
             </div>
           </div>
           {(slideSnapperStatus !== 'idle' || slideCount > 0) && (
             <span className="shrink-0 rounded-lg bg-emerald-600 px-2 py-0.5 text-[10.5px] font-semibold text-white">
               {slideSnapperStatus === 'watching'
-                ? isEn
-                  ? `Live (${slideCount})`
-                  : `زنده (${slideCount})`
-                : isEn
-                  ? `${slideCount} slides`
-                  : `${slideCount} اسلاید`}
+                ? tr(`زنده (${slideCount})`, `Live (${slideCount})`)
+                : tr(`${slideCount} اسلاید`, `${slideCount} slides`)}
             </span>
           )}
         </button>
@@ -298,14 +290,10 @@ export function PagePowerToolsPopover({
               </div>
               <div>
                 <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                  {isEn
-                    ? 'Split-Time Mirror & Before-Erase Strip'
-                    : 'آینه زمان و تاریخچه قبل از پاک شدن تخته'}
+                  {tr('آینه زمان و تاریخچه قبل از پاک شدن تخته', 'Split-Time Mirror & Before-Erase Strip')}
                 </div>
                 <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
-                  {isEn
-                    ? 'Lock past board beside live class + auto-rescue before erases'
-                    : 'مقایسه تخته قبلی کنار کلاس زنده + نجات خودکار قبل از پاک شدن'}
+                  {tr('مقایسه تخته قبلی کنار کلاس زنده + نجات خودکار قبل از پاک شدن', 'Lock past board beside live class + auto-rescue before erases')}
                 </div>
               </div>
             </div>
@@ -346,18 +334,16 @@ export function PagePowerToolsPopover({
             </div>
             <div>
               <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                {isEn ? 'Class Instant Replay (Video + Audio)' : 'بازپخش چند لحظه قبل کلاس (تصویر + صدا)'}
+                {tr('بازپخش چند لحظه قبل کلاس (تصویر + صدا)', 'Class Instant Replay (Video + Audio)')}
               </div>
               <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
-                {isEn
-                  ? 'Keeps last 30–120s in RAM with one-click clip saving'
-                  : 'نگهداری ۳۰ تا ۱۲۰ ثانیه اخیر کلاس در رم با امکان ذخیره'}
+                {tr('نگهداری ۳۰ تا ۱۲۰ ثانیه اخیر کلاس در رم با امکان ذخیره', 'Keeps last 30–120s in RAM with one-click clip saving')}
               </div>
             </div>
           </div>
           {(replayBuffering || replayBufferedSeconds > 0) && (
             <span className="shrink-0 rounded-lg bg-emerald-600 px-2 py-0.5 text-[10.5px] font-mono-code font-semibold text-white">
-              {replayBuffering ? `${replayBufferedSeconds}s` : isEn ? 'Ready' : 'آماده'}
+              {replayBuffering ? `${replayBufferedSeconds}s` : tr('آماده', 'Ready')}
             </span>
           )}
         </button>
@@ -376,12 +362,10 @@ export function PagePowerToolsPopover({
             </div>
             <div>
               <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                {isEn ? 'Safe Screen-Share / Boss Key' : 'حالت امن اشتراک‌گذاری / کلید وحشت'}
+                {tr('حالت امن اشتراک‌گذاری / کلید وحشت', 'Safe Screen-Share / Boss Key')}
               </div>
               <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
-                {isEn
-                  ? 'Instantly hides toolbars and panels while sharing screen'
-                  : 'مخفی‌سازی آنی ابزارها و نوارها هنگام اسکرین‌شیر'}
+                {tr('مخفی‌سازی آنی ابزارها و نوارها هنگام اسکرین‌شیر', 'Instantly hides toolbars and panels while sharing screen')}
               </div>
             </div>
           </div>
@@ -404,12 +388,10 @@ export function PagePowerToolsPopover({
             </div>
             <div>
               <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                {isEn ? 'Clean Article Reader & PDF Export' : 'مقاله‌خوان تمیز و خروجی PDF'}
+                {tr('مقاله‌خوان تمیز و خروجی PDF', 'Clean Article Reader & PDF Export')}
               </div>
               <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
-                {isEn
-                  ? 'Strips ads & sidebars and generates a tidy PDF'
-                  : 'حذف تبلیغات و ستون‌های مزاحم + ساخت PDF مرتب'}
+                {tr('حذف تبلیغات و ستون‌های مزاحم + ساخت PDF مرتب', 'Strips ads & sidebars and generates a tidy PDF')}
               </div>
             </div>
           </div>
@@ -436,12 +418,10 @@ export function PagePowerToolsPopover({
             </div>
             <div>
               <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                {isEn ? 'Natural Webcam Freeze (Lock Frame)' : 'فریز طبیعی تصویر وبکم (قفل روی ژست فعلی)'}
+                {tr('فریز طبیعی تصویر وبکم (قفل روی ژست فعلی)', 'Natural Webcam Freeze (Lock Frame)')}
               </div>
               <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
-                {isEn
-                  ? 'Freezes live camera on last frame without disconnecting'
-                  : 'قفل کردن تصویر زنده دوربین روی آخرین فریم بدون قطع اتصال'}
+                {tr('قفل کردن تصویر زنده دوربین روی آخرین فریم بدون قطع اتصال', 'Freezes live camera on last frame without disconnecting')}
               </div>
             </div>
           </div>
@@ -452,7 +432,7 @@ export function PagePowerToolsPopover({
                 : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
             }`}
           >
-            {isFreezeActive ? (isEn ? 'Frozen' : 'فریز فعال') : isEn ? 'Off' : 'خاموش'}
+            {isFreezeActive ? (tr('فریز فعال', 'Frozen')) : tr('خاموش', 'Off')}
           </span>
         </button>
       </div>
@@ -479,12 +459,10 @@ export function PagePowerToolsPopover({
           </div>
           <div>
             <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-              {isEn ? 'Unlock Copy, Selection & Right-Click' : 'آزادسازی کپی، انتخاب متن و راست‌کلیک'}
+              {tr('آزادسازی کپی، انتخاب متن و راست‌کلیک', 'Unlock Copy, Selection & Right-Click')}
             </div>
             <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
-              {isEn
-                ? 'Removes copy and text-selection locks on restricted sites'
-                : 'شکستن قفل انتخاب و کپی در سایت‌های محدودشده'}
+              {tr('شکستن قفل انتخاب و کپی در سایت‌های محدودشده', 'Removes copy and text-selection locks on restricted sites')}
             </div>
           </div>
         </div>
@@ -495,7 +473,7 @@ export function PagePowerToolsPopover({
               : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
           }`}
         >
-          {tools.unlockCopy ? (isEn ? 'On' : 'فعال') : isEn ? 'Off' : 'خاموش'}
+          {tools.unlockCopy ? (tr('فعال', 'On')) : tr('خاموش', 'Off')}
         </span>
       </button>
 
@@ -525,12 +503,10 @@ export function PagePowerToolsPopover({
           </div>
           <div>
             <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-              {isEn ? 'Element Zapper (Remove Overlays)' : 'حذف‌کننده مزاحم‌های صفحه (Zapper)'}
+              {tr('حذف‌کننده مزاحم‌های صفحه (Zapper)', 'Element Zapper (Remove Overlays)')}
             </div>
             <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
-              {isEn
-                ? 'Removes banners, signup modals, and unlocks page scrolling'
-                : 'حذف بنرها، پنجره عضویت اجباری و باز کردن اسکرول'}
+              {tr('حذف بنرها، پنجره عضویت اجباری و باز کردن اسکرول', 'Removes banners, signup modals, and unlocks page scrolling')}
             </div>
           </div>
         </div>
@@ -542,12 +518,8 @@ export function PagePowerToolsPopover({
           }`}
         >
           {tools.zapperActive
-            ? isEn
-              ? 'Picking...'
-              : 'در حال انتخاب'
-            : isEn
-              ? 'Pick & Zap'
-              : 'انتخاب و حذف'}
+            ? tr('در حال انتخاب', 'Picking...')
+            : tr('انتخاب و حذف', 'Pick & Zap')}
         </span>
       </button>
 
@@ -556,7 +528,7 @@ export function PagePowerToolsPopover({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
             <FastForward className="h-3.5 w-3.5 text-indigo-500" />
-            <span>{isEn ? 'Force Video Speed (up to 8x)' : 'سرعت زوری ویدیو (تا 8x)'}</span>
+            <span>{tr('سرعت زوری ویدیو (تا 8x)', 'Force Video Speed (up to 8x)')}</span>
           </div>
           <button
             type="button"
@@ -564,7 +536,7 @@ export function PagePowerToolsPopover({
             className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 px-2 py-1 text-[10.5px] font-medium text-white transition-colors"
           >
             <PictureInPicture2 className="h-3 w-3" />
-            <span>{isEn ? 'Float (PiP)' : 'پنجره شناور (PiP)'}</span>
+            <span>{tr('پنجره شناور (PiP)', 'Float (PiP)')}</span>
           </button>
         </div>
         <div dir="ltr" className="grid grid-cols-7 gap-1">
@@ -590,11 +562,11 @@ export function PagePowerToolsPopover({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
             <Zap className="h-3.5 w-3.5 text-amber-500" />
-            <span>{isEn ? 'Countdown Timer Accelerator' : 'شتاب‌دهنده تایمرهای انتظار سایت'}</span>
+            <span>{tr('شتاب‌دهنده تایمرهای انتظار سایت', 'Countdown Timer Accelerator')}</span>
           </div>
           {tools.timerSpeed > 1 && (
             <span className="rounded-md bg-amber-100 dark:bg-amber-950/50 px-1.5 py-0.5 text-[10px] font-mono-code font-semibold text-amber-700 dark:text-amber-300">
-              {isEn ? `${tools.timerSpeed}x faster` : `${tools.timerSpeed}x سریع‌تر`}
+              {tr(`${tools.timerSpeed}x سریع‌تر`, `${tools.timerSpeed}x faster`)}
             </span>
           )}
         </div>
@@ -610,7 +582,7 @@ export function PagePowerToolsPopover({
                   : 'bg-white dark:bg-[#181B22] border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-amber-400'
               }`}
             >
-              {spd === 1 ? (isEn ? '1x Normal' : '1x عادی') : `${spd}x`}
+              {spd === 1 ? (tr('1x عادی', '1x Normal')) : `${spd}x`}
             </button>
           ))}
         </div>
@@ -631,12 +603,10 @@ export function PagePowerToolsPopover({
           </div>
           <div>
             <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-              {isEn ? 'Extract Images, PDFs, Videos & Links' : 'استخراج عکس‌ها، PDFها، ویدیو و لینک‌ها'}
+              {tr('استخراج عکس‌ها، PDFها، ویدیو و لینک‌ها', 'Extract Images, PDFs, Videos & Links')}
             </div>
             <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
-              {isEn
-                ? 'List and download files from this page (even restricted ones)'
-                : 'لیست و دانلود فایل‌های داخل صفحه (حتی قفل‌شده‌ها)'}
+              {tr('لیست و دانلود فایل‌های داخل صفحه (حتی قفل‌شده‌ها)', 'List and download files from this page (even restricted ones)')}
             </div>
           </div>
         </div>
@@ -647,11 +617,11 @@ export function PagePowerToolsPopover({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
             <WifiOff className="h-3.5 w-3.5 text-rose-500" />
-            <span>{isEn ? 'Simulated Slow Network (This Tab)' : 'اینترنت کُند ساختگی (فقط همین تب)'}</span>
+            <span>{tr('اینترنت کُند ساختگی (فقط همین تب)', 'Simulated Slow Network (This Tab)')}</span>
           </div>
           {tools.networkStutter !== 'off' && (
             <span className="rounded-md bg-rose-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-              {isEn ? 'Active' : 'فعال'}
+              {tr('فعال', 'Active')}
             </span>
           )}
         </div>
@@ -684,9 +654,7 @@ export function PagePowerToolsPopover({
           })}
         </div>
         <p className="text-[10px] leading-relaxed text-slate-400">
-          {isEn
-            ? 'Network requests, calls, and online status are throttled only in this tab; other tabs remain at full speed.'
-            : 'ترافیک شبکه، تماس و وضعیت آنلاین فقط برای این تب کند یا قطع می‌شود؛ بقیه تب‌ها با سرعت کامل کار می‌کنند.'}
+          {tr('ترافیک شبکه، تماس و وضعیت آنلاین فقط برای این تب کند یا قطع می‌شود؛ بقیه تب‌ها با سرعت کامل کار می‌کنند.', 'Network requests, calls, and online status are throttled only in this tab; other tabs remain at full speed.')}
         </p>
       </div>
     </div>

@@ -2743,8 +2743,8 @@ test('supports 10 opt-in additional languages/dialects in Settings while keeping
   assert.equal(translateExtraLanguagePhrase('de', 'تنظیمات', 'Settings'), 'Einstellungen');
   assert.equal(translateExtraLanguagePhrase('az-IR', 'تنظیمات', 'Settings'), 'آیارلار');
   assert.equal(translateExtraLanguagePhrase('ckb', 'تنظیمات', 'Settings'), 'ڕێکخستنەکان');
-  assert.equal(translateExtraLanguagePhrase('lrc', 'تب جدید', 'New Tab'), 'تب نو');
-  assert.equal(translateExtraLanguagePhrase('bal', 'تب جدید', 'New Tab'), 'نوکیں ٹیب');
+  assert.equal(translateExtraLanguagePhrase('lrc', 'تب جدید', 'New Tab'), 'برگه نو');
+  assert.equal(translateExtraLanguagePhrase('bal', 'تب جدید', 'New Tab'), 'نوکیں تاک');
   assert.equal(translateExtraLanguagePhrase('glk', 'تب جدید', 'New Tab'), 'تازه تب');
   assert.equal(translateExtraLanguagePhrase('de', 'متن تست', 'Fallback English'), 'Fallback English');
   assert.equal(translateExtraLanguagePhrase('ckb', 'متن فارسی', 'English Text'), 'متن فارسی');
@@ -2772,6 +2772,143 @@ test('supports 10 opt-in additional languages/dialects in Settings while keeping
   assert.ok(appSrc.includes("getBaseFallbackLanguage(p.language || 'fa') === 'en' ? 'fa' : 'en'"));
   for (const code of ALL_LANGUAGE_CODES) {
     assert.ok(mainSrc.includes(code), `electron/main.js missing language code ${code}`);
+  }
+});
+
+test('achieves 100% offline translation coverage across all 1,841 UI pairs, 150 dynamic templates, and catalogs for all 10 extra languages', async () => {
+  const { SOURCE_PAIRS, TEMPLATE_RULES } = await import('../i18n/packs/sourceManifest');
+  const {
+    EXTENDED_LANGUAGE_CODES,
+    LANGUAGE_PACKS,
+    getLanguageMeta,
+    translateExtraLanguagePhrase,
+  } = await import('../i18n/extraLanguages');
+
+  const getPlaceholders = (s: string) => (s.match(/\{\d+\}/g) || []).sort().join(',');
+
+  // 1. Validate pack completeness, non-empty strings, template key parity, and placeholder parity
+  for (const code of EXTENDED_LANGUAGE_CODES) {
+    const pack = LANGUAGE_PACKS[code];
+    const meta = getLanguageMeta(code);
+    assert.equal(pack.staticValues.length, SOURCE_PAIRS.length, `${code} static length mismatch`);
+    assert.equal(
+      pack.staticValues.some((v) => !v || !v.trim()),
+      false,
+      `${code} contains empty static value`
+    );
+
+    const tplKeys = Object.keys(pack.templateValues);
+    assert.equal(tplKeys.length, TEMPLATE_RULES.length, `${code} template count mismatch`);
+
+    let distinctCount = 0;
+    for (let i = 0; i < SOURCE_PAIRS.length; i += 1) {
+      const [fa, en] = SOURCE_PAIRS[i];
+      const translated = pack.staticValues[i];
+      const resolved = translateExtraLanguagePhrase(code, fa, en);
+      assert.equal(resolved, translated, `${code} pair[${i}] resolution mismatch`);
+      if (translated !== (meta.baseFallback === 'en' ? en : fa)) {
+        distinctCount += 1;
+      }
+    }
+    // Every dialect/language must genuinely localize the vast majority of strings vs its fallback
+    assert.ok(
+      distinctCount >= 1100,
+      `${code} only localized ${distinctCount} / ${SOURCE_PAIRS.length} entries`
+    );
+
+    for (const rule of TEMPLATE_RULES) {
+      const tpl = pack.templateValues[rule.key];
+      assert.ok(tpl && tpl.trim().length > 0, `${code} missing template ${rule.key}`);
+      assert.equal(
+        getPlaceholders(tpl),
+        getPlaceholders(rule.enTpl),
+        `${code} placeholder mismatch in ${rule.key}`
+      );
+    }
+  }
+
+  // 2. Verify dynamic template matching, alternations, recursive translateArgs, and rule specificity
+  const dynamicSamples: Array<{
+    ruleKey: string;
+    fa: string;
+    en: string;
+    expectedFragments: string[];
+  }> = [
+    { ruleKey: '__TPL__:TAB_COUNT_SIMPLE', fa: '5 تب', en: '5 tabs', expectedFragments: ['5'] },
+    {
+      ruleKey: '__TPL__:MOVE_TOOL_TOP',
+      fa: 'انتقال مترجم سریع به نوار بالا',
+      en: 'Move Quick Translator to top toolbar',
+      expectedFragments: [],
+    },
+    {
+      ruleKey: '__TPL__:CONTRAST_RATIO',
+      fa: 'نسبت کنتراست: 7.21:1 · استاندارد WCAG AA تایید',
+      en: 'Contrast ratio: 7.21:1 · WCAG AA Pass',
+      expectedFragments: ['7.21'],
+    },
+    { ruleKey: '__TPL__:HIGHLIGHT_P', fa: 'هایلایت صفحه 4', en: 'Highlight · P.4', expectedFragments: ['4'] },
+    {
+      ruleKey: '__TPL__:OPEN_TIME_MIRROR',
+      fa: 'باز کردن در آینه زمان (12:30)',
+      en: 'Open in Time Mirror (12:30)',
+      expectedFragments: ['12:30'],
+    },
+    {
+      ruleKey: '__TPL__:DELETE_SESSION',
+      fa: 'حذف نشست امتحان میان‌ترم',
+      en: 'Delete session Midterm',
+      expectedFragments: [],
+    },
+    {
+      ruleKey: '__TPL__:CAPTURED_SLIDES_TITLE',
+      fa: 'اسلایدهای شکارشده (7)',
+      en: 'Captured Slides (7)',
+      expectedFragments: ['7'],
+    },
+    {
+      ruleKey: '__TPL__:REMOVE_BOOKMARK',
+      fa: 'حذف بوکمارک گنجور',
+      en: 'Remove bookmark Ganjoor',
+      expectedFragments: [],
+    },
+    {
+      ruleKey: '__TPL__:SEC_SHIELD_BLOCKED',
+      fa: 'سپر امنیتی مرورگر سپنج بر اساس قانون *.tracker.com از بارگذاری این آدرس جلوگیری کرد.',
+      en: 'Sepanj security shield blocked this URL by rule *.tracker.com.',
+      expectedFragments: ['*.tracker.com'],
+    },
+  ];
+
+  for (const code of EXTENDED_LANGUAGE_CODES) {
+    const meta = getLanguageMeta(code);
+    const pack = LANGUAGE_PACKS[code];
+    let distinctTplCount = 0;
+    for (const sample of dynamicSamples) {
+      const out = translateExtraLanguagePhrase(code, sample.fa, sample.en);
+      assert.ok(out.length > 0);
+      const tplPrefix = pack.templateValues[sample.ruleKey].split('{0}')[0];
+      assert.ok(
+        out.includes(tplPrefix),
+        `${code} did not apply expected template ${sample.ruleKey} (got "${out}")`
+      );
+      if (out !== (meta.baseFallback === 'en' ? sample.en : sample.fa)) {
+        distinctTplCount += 1;
+      }
+      for (const frag of sample.expectedFragments) {
+        assert.ok(out.includes(frag), `${code} missing interpolated arg "${frag}" in "${out}"`);
+      }
+    }
+    assert.ok(
+      distinctTplCount >= (code === 'prs' || code === 'lrc' ? 5 : 8),
+      `${code} distinct dynamic count too low: ${distinctTplCount}`
+    );
+
+    // 3. Spot-check catalogs (widgets, camera policies, help topics, web store) are fully localized
+    assert.ok(getLocalizedWidgetMeta('translate', code)?.label);
+    assert.ok(getLocalizedCameraPolicyMeta('freeze', code).label.length > 0);
+    assert.equal(getLocalizedHelpTopics(code).length, BROWSER_HELP_TOPICS.length);
+    assert.equal(getLocalizedStoreApps(code).length, SEPANJ_STORE_APPS.length);
   }
 });
 

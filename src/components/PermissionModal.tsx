@@ -188,12 +188,17 @@ export function PermissionModal({
   const isMic = request.kind === 'microphone';
   const isCombinedMedia = request.kind === 'media';
 
-  const genericMap = isEn ? GENERIC_PERMISSION_META_EN : GENERIC_PERMISSION_META;
-  const genericMeta =
+  const genericMetaFa =
     request.kind !== 'camera' &&
     request.kind !== 'microphone' &&
     request.kind !== 'media'
-      ? genericMap[request.kind] || genericMap.other
+      ? GENERIC_PERMISSION_META[request.kind] || GENERIC_PERMISSION_META.other
+      : null;
+  const genericMetaEn =
+    request.kind !== 'camera' &&
+    request.kind !== 'microphone' &&
+    request.kind !== 'media'
+      ? GENERIC_PERMISSION_META_EN[request.kind] || GENERIC_PERMISSION_META_EN.other
       : null;
 
   const HeaderIcon = isCamera
@@ -202,7 +207,7 @@ export function PermissionModal({
     ? Mic
     : isCombinedMedia
     ? Camera
-    : genericMeta?.icon || ShieldQuestion;
+    : genericMetaFa?.icon || ShieldQuestion;
 
   const headerTitle = isCamera
     ? tr('درخواست دسترسی به وبکم', 'Webcam Access Request')
@@ -210,7 +215,9 @@ export function PermissionModal({
     ? tr('درخواست دسترسی به میکروفون', 'Microphone Access Request')
     : isCombinedMedia
     ? tr('درخواست دسترسی به دوربین و میکروفون', 'Camera & Microphone Request')
-    : genericMeta?.title || tr('درخواست دسترسی مرورگر', 'Browser Permission Request');
+    : genericMetaFa && genericMetaEn
+    ? tr(genericMetaFa.title, genericMetaEn.title)
+    : tr('درخواست دسترسی مرورگر', 'Browser Permission Request');
 
   const headerDesc = isCamera
     ? tr(
@@ -227,7 +234,9 @@ export function PermissionModal({
         'این وب‌سایت هم‌زمان درخواست دسترسی به دوربین و میکروفون دارد. وضعیت هرکدام را مشخص کنید:',
         'This website wants to access both your camera and microphone. Configure each below:'
       )
-    : genericMeta?.description || tr('آیا مایلید این دسترسی را به این وب‌سایت بدهید؟', 'Allow this website to use this permission?');
+    : genericMetaFa && genericMetaEn
+    ? tr(genericMetaFa.description, genericMetaEn.description)
+    : tr('آیا مایلید این دسترسی را به این وب‌سایت بدهید؟', 'Allow this website to use this permission?');
 
   return (
     <div

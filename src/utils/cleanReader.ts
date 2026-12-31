@@ -5,7 +5,7 @@ import type {
   CleanArticleData,
   PdfFooterOptions,
 } from '../types/browser';
-import { getBaseFallbackLanguage } from '../i18n/extraLanguages';
+import { getBaseFallbackLanguage, translateExtraLanguagePhrase } from '../i18n/extraLanguages';
 
 export const BROWSER_PDF_CREDIT_TEXT = 'تهیه شده توسط مرورگر سپنج';
 export const BROWSER_PDF_CREDIT_TEXT_EN = 'Prepared with Sepanj Browser';
@@ -21,9 +21,7 @@ export function resolvePdfFooterParts(
 } {
   const includeCredit = options?.includeBrowserCredit !== false;
   const credit = includeCredit
-    ? getBaseFallbackLanguage(lang) === 'en'
-      ? BROWSER_PDF_CREDIT_TEXT_EN
-      : BROWSER_PDF_CREDIT_TEXT
+    ? translateExtraLanguagePhrase(lang, BROWSER_PDF_CREDIT_TEXT, BROWSER_PDF_CREDIT_TEXT_EN)
     : '';
   const watermark = String(options?.customWatermark || '')
     .replace(/[\r\n]+/g, ' ')
@@ -368,7 +366,7 @@ export function buildArticlePrintableHtml(
   const meta = [
     article.siteName,
     article.byline,
-    isEn ? `${article.readingMinutes} min read` : `${article.readingMinutes} دقیقه مطالعه`,
+    translateExtraLanguagePhrase(lang, `${article.readingMinutes} دقیقه مطالعه`, `${article.readingMinutes} min read`),
   ]
     .filter(Boolean)
     .map(escapeHtmlText)
@@ -438,8 +436,8 @@ export function buildSlidesPrintableHtml(
       (slide, i) => `
       <section class="slide">
         <div class="head">
-          <span>${escapeHtmlText(title || (isEn ? 'Class Slides' : 'اسلایدهای کلاس'))}</span>
-          <span>${isEn ? `Slide ${i + 1} of ${validSlides.length}` : `اسلاید ${i + 1} از ${validSlides.length}`}</span>
+          <span>${escapeHtmlText(title || translateExtraLanguagePhrase(lang, 'اسلایدهای کلاس', 'Class Slides'))}</span>
+          <span>${translateExtraLanguagePhrase(lang, `اسلاید ${i + 1} از ${validSlides.length}`, `Slide ${i + 1} of ${validSlides.length}`)}</span>
         </div>
         <div class="img-wrap">
           <img src="${escapeHtmlText(slide.dataUrl)}" alt="Slide ${i + 1}" />
@@ -450,10 +448,10 @@ export function buildSlidesPrintableHtml(
     .join('\n');
 
   return `<!DOCTYPE html>
-<html lang="${isEn ? 'en' : 'fa'}" dir="${isEn ? 'ltr' : 'rtl'}">
+<html lang="${lang}" dir="${isEn ? 'ltr' : 'rtl'}">
 <head>
 <meta charset="utf-8" />
-<title>${escapeHtmlText(title || (isEn ? 'Slides' : 'اسلایدها'))}</title>
+<title>${escapeHtmlText(title || translateExtraLanguagePhrase(lang, 'اسلایدها', 'Slides'))}</title>
 <style>
   @page { size: A4 landscape; margin: 8mm; }
   * { box-sizing: border-box; }

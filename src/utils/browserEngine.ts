@@ -8,7 +8,7 @@ import type {
   BrowserLanguage,
   NationalSearchEngine,
 } from '../types/browser';
-import { getBaseFallbackLanguage } from '../i18n/extraLanguages';
+import { translateExtraLanguagePhrase } from '../i18n/extraLanguages';
 
 export const WALLPAPER_OPTIONS: WallpaperOption[] = [
   {
@@ -430,17 +430,17 @@ export function extractLocalDisplayPath(fileUrl: string): string {
 }
 
 export function extractDisplayTitleFromUrl(rawUrl: string, lang: BrowserLanguage = 'fa'): string {
-  const isEn = getBaseFallbackLanguage(lang) === 'en';
+  const tr = (fa: string, en: string) => translateExtraLanguagePhrase(lang, fa, en);
   const trimmed = String(rawUrl || '').trim();
   if (trimmed.toLowerCase().startsWith('file://')) {
     const displayPath = extractLocalDisplayPath(trimmed);
     const parts = displayPath.split('/').filter(Boolean);
     const last = parts[parts.length - 1];
     if (last) return last;
-    return isEn ? 'Local File' : 'فایل محلی';
+    return tr('فایل محلی', 'Local File');
   }
   if (trimmed.toLowerCase().startsWith('blob:') || trimmed.toLowerCase().startsWith('data:')) {
-    return isEn ? 'Local File' : 'فایل محلی';
+    return tr('فایل محلی', 'Local File');
   }
   try {
     const parsed = new URL(trimmed);
@@ -449,9 +449,9 @@ export function extractDisplayTitleFromUrl(rawUrl: string, lang: BrowserLanguage
     if (last && /\.(pdf|mp4|webm|mov|mp3|wav|ogg|png|jpe?g|webp|gif|svg|txt|json)$/i.test(last)) {
       return safeDecodeURIComponent(last);
     }
-    return parsed.hostname.replace(/^www\./, '') || (isEn ? 'New Tab' : 'تب جدید');
+    return parsed.hostname.replace(/^www\./, '') || tr('تب جدید', 'New Tab');
   } catch {
-    return trimmed.replace(/^https?:\/\/(www\.)?/, '').split('/')[0] || (isEn ? 'New Tab' : 'تب جدید');
+    return trimmed.replace(/^https?:\/\/(www\.)?/, '').split('/')[0] || tr('تب جدید', 'New Tab');
   }
 }
 
@@ -460,10 +460,11 @@ export function resolveNavigationInput(
   privacy: PrivacySettings,
   options: ResolveNavigationOptions = {}
 ): NavigationResolution {
-  const isEn = getBaseFallbackLanguage(options.lang || 'fa') === 'en';
+  const lang: BrowserLanguage = options.lang || 'fa';
+  const tr = (fa: string, en: string) => translateExtraLanguagePhrase(lang, fa, en);
   const trimmed = rawInput.trim();
   if (!trimmed || trimmed === 'sepanj://newtab') {
-    return { status: 'ok', url: 'sepanj://newtab', displayTitle: isEn ? 'New Tab' : 'تب جدید' };
+    return { status: 'ok', url: 'sepanj://newtab', displayTitle: tr('تب جدید', 'New Tab') };
   }
 
   // Internal pages
@@ -474,12 +475,8 @@ export function resolveNavigationInput(
         status: 'ok',
         url: trimmed,
         displayTitle: parsedSearch.query
-          ? isEn
-            ? `Search: ${parsedSearch.query}`
-            : `جستجو: ${parsedSearch.query}`
-          : isEn
-            ? 'Web Search'
-            : 'جستجو در وب',
+          ? tr(`جستجو: ${parsedSearch.query}`, `Search: ${parsedSearch.query}`)
+          : tr('جستجو در وب', 'Web Search'),
         safeSearchApplied: parsedSearch.safeSearch,
       };
     }
@@ -487,24 +484,16 @@ export function resolveNavigationInput(
       return {
         status: 'ok',
         url: trimmed,
-        displayTitle: isEn ? "What's New" : 'تازه‌های این نسخه',
+        displayTitle: tr('تازه‌های این نسخه', "What's New"),
       };
     }
-    const internalTitles: Record<string, string> = isEn
-      ? {
-          'sepanj://newtab': 'New Tab',
-          'sepanj://media-lab': 'Camera & Microphone Lab',
-          'sepanj://identity-lab': 'Tab Persistence & Identity Lab',
-          'sepanj://article': 'Sample Article & Tools Test',
-          'sepanj://whats-new': "What's New",
-        }
-      : {
-          'sepanj://newtab': 'تب جدید',
-          'sepanj://media-lab': 'آزمایشگاه دوربین و میکروفون',
-          'sepanj://identity-lab': 'آزمایشگاه پایداری تب و هویت',
-          'sepanj://article': 'مقاله نمونه و تست ابزارها',
-          'sepanj://whats-new': 'تازه‌های این نسخه',
-        };
+    const internalTitles: Record<string, string> = {
+      'sepanj://newtab': tr('تب جدید', 'New Tab'),
+      'sepanj://media-lab': tr('آزمایشگاه دوربین و میکروفون', 'Camera & Microphone Lab'),
+      'sepanj://identity-lab': tr('آزمایشگاه پایداری تب و هویت', 'Tab Persistence & Identity Lab'),
+      'sepanj://article': tr('مقاله نمونه و تست ابزارها', 'Sample Article & Tools Test'),
+      'sepanj://whats-new': tr('تازه‌های این نسخه', "What's New"),
+    };
     return {
       status: 'ok',
       url: trimmed,
@@ -517,7 +506,7 @@ export function resolveNavigationInput(
     return {
       status: 'ok',
       url: trimmed,
-      displayTitle: isEn ? 'Chrome Extension' : 'افزونه کروم',
+      displayTitle: tr('افزونه کروم', 'Chrome Extension'),
     };
   }
 
@@ -526,30 +515,21 @@ export function resolveNavigationInput(
     return {
       status: 'ok',
       url: trimmed,
-      displayTitle: isEn ? 'Local File' : 'فایل محلی',
+      displayTitle: tr('فایل محلی', 'Local File'),
     };
   }
   if (/^data:(image|audio|video|text\/plain|application\/pdf)[;,]/i.test(trimmed)) {
     const kind = detectMediaKindFromUrl(trimmed);
-    const kindTitle = isEn
-      ? kind === 'pdf'
-        ? 'PDF Document'
+    const kindTitle =
+      kind === 'pdf'
+        ? tr('سند PDF', 'PDF Document')
         : kind === 'image'
-          ? 'Image'
+          ? tr('تصویر', 'Image')
           : kind === 'video'
-            ? 'Video'
+            ? tr('ویدیو', 'Video')
             : kind === 'audio'
-              ? 'Audio'
-              : 'Data Document'
-      : kind === 'pdf'
-        ? 'سند PDF'
-        : kind === 'image'
-          ? 'تصویر'
-          : kind === 'video'
-            ? 'ویدیو'
-            : kind === 'audio'
-              ? 'فایل صوتی'
-              : 'سند متنی';
+              ? tr('فایل صوتی', 'Audio')
+              : tr('سند متنی', 'Data Document');
     return {
       status: 'ok',
       url: trimmed,
@@ -564,7 +544,7 @@ export function resolveNavigationInput(
       return {
         status: 'blocked-protocol',
         url: trimmed,
-        displayTitle: isEn ? 'Unsafe protocol blocked' : 'پروتکل ناامن مسدود شد',
+        displayTitle: tr('پروتکل ناامن مسدود شد', 'Unsafe protocol blocked'),
         matchedRule: proto,
       };
     }
@@ -618,7 +598,7 @@ export function resolveNavigationInput(
       return {
         status: 'ok',
         url: buildNationalSearchUrl(trimmed, privacy.nationalSearchEngine || 'zarebin', privacy.safeSearch),
-        displayTitle: isEn ? `Search: ${trimmed}` : `جستجو: ${trimmed}`,
+        displayTitle: tr(`جستجو: ${trimmed}`, `Search: ${trimmed}`),
         safeSearchApplied: privacy.safeSearch,
       };
     }
@@ -627,7 +607,7 @@ export function resolveNavigationInput(
       return {
         status: 'ok',
         url: `https://www.google.com/search?q=${encodeURIComponent(trimmed)}${safeSuffix}`,
-        displayTitle: isEn ? `Search: ${trimmed}` : `جستجو: ${trimmed}`,
+        displayTitle: tr(`جستجو: ${trimmed}`, `Search: ${trimmed}`),
         safeSearchApplied: privacy.safeSearch,
       };
     }
@@ -635,7 +615,7 @@ export function resolveNavigationInput(
     return {
       status: 'ok',
       url: `sepanj://search?q=${encodeURIComponent(trimmed)}&safe=${safeFlag}`,
-      displayTitle: isEn ? `Search: ${trimmed}` : `جستجو: ${trimmed}`,
+      displayTitle: tr(`جستجو: ${trimmed}`, `Search: ${trimmed}`),
       safeSearchApplied: privacy.safeSearch,
     };
   }
@@ -649,7 +629,7 @@ export function resolveNavigationInput(
       return {
         status: 'ok',
         url: buildNationalSearchUrl(trimmed, privacy.nationalSearchEngine || 'zarebin', privacy.safeSearch),
-        displayTitle: isEn ? `Search: ${trimmed}` : `جستجو: ${trimmed}`,
+        displayTitle: tr(`جستجو: ${trimmed}`, `Search: ${trimmed}`),
         safeSearchApplied: privacy.safeSearch,
       };
     }
@@ -658,7 +638,7 @@ export function resolveNavigationInput(
       return {
         status: 'ok',
         url: `https://www.google.com/search?q=${encodeURIComponent(trimmed)}${safeSuffix}`,
-        displayTitle: isEn ? `Search: ${trimmed}` : `جستجو: ${trimmed}`,
+        displayTitle: tr(`جستجو: ${trimmed}`, `Search: ${trimmed}`),
         safeSearchApplied: privacy.safeSearch,
       };
     }
@@ -666,7 +646,7 @@ export function resolveNavigationInput(
     return {
       status: 'ok',
       url: `sepanj://search?q=${encodeURIComponent(trimmed)}&safe=${safeFlag}`,
-      displayTitle: isEn ? `Search: ${trimmed}` : `جستجو: ${trimmed}`,
+      displayTitle: tr(`جستجو: ${trimmed}`, `Search: ${trimmed}`),
       safeSearchApplied: privacy.safeSearch,
     };
   }
@@ -681,7 +661,7 @@ export function resolveNavigationInput(
     return {
       status: 'blocked-domain',
       url: targetUrl,
-      displayTitle: isEn ? `Blocked: ${host}` : `مسدود شد: ${host}`,
+      displayTitle: tr(`مسدود شد: ${host}`, `Blocked: ${host}`),
       matchedRule: matched,
     };
   }
@@ -820,28 +800,30 @@ export function validateCustomBlockedDomain(
   existingDomains: string[],
   lang: BrowserLanguage = 'fa'
 ): { ok: true; domain: string } | { ok: false; error: string } {
-  const isEn = getBaseFallbackLanguage(lang) === 'en';
+  const tr = (fa: string, en: string) => translateExtraLanguagePhrase(lang, fa, en);
   const cleaned = normalizeDomain(rawInput);
   if (!cleaned) {
     return {
       ok: false,
-      error: isEn ? 'Please enter a valid domain.' : 'لطفاً یک دامنه معتبر وارد کنید.',
+      error: tr('لطفاً یک دامنه معتبر وارد کنید.', 'Please enter a valid domain.'),
     };
   }
   if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(cleaned)) {
     return {
       ok: false,
-      error: isEn
-        ? 'Invalid domain format (e.g., example.com).'
-        : 'فرمت دامنه معتبر نیست (مثلاً example.com).',
+      error: tr(
+        'فرمت دامنه معتبر نیست (مثلاً example.com).',
+        'Invalid domain format (e.g., example.com).'
+      ),
     };
   }
   if (existingDomains.includes(cleaned)) {
     return {
       ok: false,
-      error: isEn
-        ? 'This domain is already in the blocklist.'
-        : 'این دامنه قبلاً به لیست سیاه اضافه شده است.',
+      error: tr(
+        'این دامنه قبلاً به لیست سیاه اضافه شده است.',
+        'This domain is already in the blocklist.'
+      ),
     };
   }
   return { ok: true, domain: cleaned };

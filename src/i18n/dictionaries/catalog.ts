@@ -27,7 +27,7 @@ import {
   type SepanjStoreApp,
   type SepanjStoreCategory,
 } from '../../utils/sepanjStoreCatalog';
-import { getBaseFallbackLanguage } from '../extraLanguages';
+import { translateExtraLanguagePhrase } from '../extraLanguages';
 
 // ======================== TOOLBAR WIDGETS (37) ========================
 export const TOOLBAR_WIDGET_EN: Record<
@@ -242,16 +242,27 @@ export function getLocalizedWidgetMeta(
 ): ToolbarWidgetMeta | undefined {
   const base = TOOLBAR_WIDGET_CATALOG.find((w) => w.id === id);
   if (!base) return undefined;
-  if (getBaseFallbackLanguage(lang) !== 'en') return base;
   const en = TOOLBAR_WIDGET_EN[id];
-  return en ? { ...base, ...en } : base;
+  if (!en || lang === 'fa') return base;
+  return {
+    ...base,
+    label: translateExtraLanguagePhrase(lang, base.label, en.label),
+    shortLabel: translateExtraLanguagePhrase(lang, base.shortLabel, en.shortLabel),
+    description: translateExtraLanguagePhrase(lang, base.description, en.description),
+  };
 }
 
 export function getLocalizedWidgetCatalog(lang: BrowserLanguage): ToolbarWidgetMeta[] {
-  if (getBaseFallbackLanguage(lang) !== 'en') return TOOLBAR_WIDGET_CATALOG;
+  if (lang === 'fa') return TOOLBAR_WIDGET_CATALOG;
   return TOOLBAR_WIDGET_CATALOG.map((item) => {
     const en = TOOLBAR_WIDGET_EN[item.id];
-    return en ? { ...item, ...en } : item;
+    if (!en) return item;
+    return {
+      ...item,
+      label: translateExtraLanguagePhrase(lang, item.label, en.label),
+      shortLabel: translateExtraLanguagePhrase(lang, item.shortLabel, en.shortLabel),
+      description: translateExtraLanguagePhrase(lang, item.description, en.description),
+    };
   });
 }
 
@@ -309,14 +320,26 @@ export const MIC_INTENSITY_EN: Record<MicDegradeIntensity, string> = {
 };
 
 export function getLocalizedCameraPolicyMeta(policy: CameraPolicy, lang: BrowserLanguage) {
-  return getBaseFallbackLanguage(lang) === 'en' ? CAMERA_POLICY_EN[policy] : CAMERA_POLICY_META[policy];
+  const fa = CAMERA_POLICY_META[policy];
+  const en = CAMERA_POLICY_EN[policy];
+  if (lang === 'fa') return fa;
+  if (lang === 'en') return en;
+  return {
+    label: translateExtraLanguagePhrase(lang, fa.label, en.label),
+    shortLabel: translateExtraLanguagePhrase(lang, fa.shortLabel, en.shortLabel),
+    description: translateExtraLanguagePhrase(lang, fa.description, en.description),
+  };
 }
 
 export function getLocalizedMicPresetLabel(
   intensity: MicDegradeIntensity,
   lang: BrowserLanguage
 ): string {
-  return getBaseFallbackLanguage(lang) === 'en' ? MIC_INTENSITY_EN[intensity] : MIC_DEGRADE_PRESETS[intensity].label;
+  return translateExtraLanguagePhrase(
+    lang,
+    MIC_DEGRADE_PRESETS[intensity].label,
+    MIC_INTENSITY_EN[intensity]
+  );
 }
 
 // ======================== WALLPAPERS, SPOOF & BOOKMARKS ========================
@@ -328,14 +351,16 @@ export const WALLPAPER_NAMES_EN: Record<string, string> = {
 };
 
 export function getLocalizedWallpaperName(wp: WallpaperOption, lang: BrowserLanguage): string {
-  if (getBaseFallbackLanguage(lang) !== 'en') return wp.name;
-  return WALLPAPER_NAMES_EN[wp.id] || wp.name;
+  const en = WALLPAPER_NAMES_EN[wp.id] || wp.name;
+  return translateExtraLanguagePhrase(lang, wp.name, en);
 }
 
 export function getLocalizedSpoofLabel(profile: SpoofProfile, lang: BrowserLanguage): string {
-  if (getBaseFallbackLanguage(lang) !== 'en') return profile.label;
-  if (profile.id === 'native') return 'Default Real Browser (Standard Chrome — Recommended)';
-  return profile.label;
+  const en =
+    profile.id === 'native'
+      ? 'Default Real Browser (Standard Chrome — Recommended)'
+      : profile.label;
+  return translateExtraLanguagePhrase(lang, profile.label, en);
 }
 
 export const BOOKMARK_TITLES_EN: Record<string, string> = {
@@ -346,8 +371,8 @@ export const BOOKMARK_TITLES_EN: Record<string, string> = {
 };
 
 export function getLocalizedBookmarkTitle(bm: BookmarkItem, lang: BrowserLanguage): string {
-  if (getBaseFallbackLanguage(lang) !== 'en') return bm.title;
-  return BOOKMARK_TITLES_EN[bm.id] || bm.title;
+  const en = BOOKMARK_TITLES_EN[bm.id] || bm.title;
+  return translateExtraLanguagePhrase(lang, bm.title, en);
 }
 
 // ======================== HELP GUIDE (7 CATEGORIES + 12 TOPICS) ========================
@@ -592,16 +617,33 @@ export const HELP_TOPICS_EN: Record<
 export function getLocalizedHelpCategories(
   lang: BrowserLanguage
 ): { id: HelpCategory; label: string }[] {
-  if (getBaseFallbackLanguage(lang) !== 'en') return HELP_CATEGORIES;
-  return HELP_CATEGORIES.map((c) => ({ id: c.id, label: HELP_CATEGORIES_EN[c.id] || c.label }));
+  if (lang === 'fa') return HELP_CATEGORIES;
+  return HELP_CATEGORIES.map((c) => ({
+    id: c.id,
+    label: translateExtraLanguagePhrase(lang, c.label, HELP_CATEGORIES_EN[c.id] || c.label),
+  }));
 }
 
 export function getLocalizedHelpTopics(lang: BrowserLanguage): BrowserHelpTopic[] {
-  if (getBaseFallbackLanguage(lang) !== 'en') return BROWSER_HELP_TOPICS;
+  if (lang === 'fa') return BROWSER_HELP_TOPICS;
   return BROWSER_HELP_TOPICS.map((topic) => {
     const en = HELP_TOPICS_EN[topic.id];
     if (!en) return topic;
-    return { ...topic, ...en };
+    if (lang === 'en') return { ...topic, ...en };
+    return {
+      ...topic,
+      categoryLabel: translateExtraLanguagePhrase(lang, topic.categoryLabel, en.categoryLabel),
+      title: translateExtraLanguagePhrase(lang, topic.title, en.title),
+      summary: translateExtraLanguagePhrase(lang, topic.summary, en.summary),
+      steps: topic.steps.map((s, idx) =>
+        translateExtraLanguagePhrase(lang, s, en.steps[idx] || s)
+      ),
+      tips: topic.tips?.map((tip, idx) =>
+        translateExtraLanguagePhrase(lang, tip, en.tips?.[idx] || tip)
+      ),
+      shortcut: topic.shortcut,
+      keywords: topic.keywords,
+    };
   });
 }
 
@@ -933,10 +975,10 @@ export const STORE_APPS_EN: Record<
 export function getLocalizedStoreCategories(
   lang: BrowserLanguage
 ): { id: SepanjStoreCategory; label: string }[] {
-  if (getBaseFallbackLanguage(lang) !== 'en') return SEPANJ_STORE_CATEGORIES;
+  if (lang === 'fa') return SEPANJ_STORE_CATEGORIES;
   return SEPANJ_STORE_CATEGORIES.map((c) => ({
     id: c.id,
-    label: STORE_CATEGORIES_EN[c.id] || c.label,
+    label: translateExtraLanguagePhrase(lang, c.label, STORE_CATEGORIES_EN[c.id] || c.label),
   }));
 }
 
@@ -944,13 +986,23 @@ export function getLocalizedStoreApp(
   app: SepanjStoreApp,
   lang: BrowserLanguage
 ): SepanjStoreApp {
-  if (getBaseFallbackLanguage(lang) !== 'en') return app;
+  if (lang === 'fa') return app;
   const en = STORE_APPS_EN[app.id];
-  return en ? { ...app, ...en } : app;
+  if (!en) return app;
+  if (lang === 'en') return { ...app, ...en };
+  return {
+    ...app,
+    name: translateExtraLanguagePhrase(lang, app.name, en.name),
+    subtitle: translateExtraLanguagePhrase(lang, app.subtitle, en.subtitle),
+    description: translateExtraLanguagePhrase(lang, app.description, en.description),
+    categoryLabel: translateExtraLanguagePhrase(lang, app.categoryLabel, en.categoryLabel),
+    author: translateExtraLanguagePhrase(lang, app.author, en.author),
+    keywords: app.keywords,
+  };
 }
 
 export function getLocalizedStoreApps(lang: BrowserLanguage): SepanjStoreApp[] {
-  if (getBaseFallbackLanguage(lang) !== 'en') return SEPANJ_STORE_APPS;
+  if (lang === 'fa') return SEPANJ_STORE_APPS;
   return SEPANJ_STORE_APPS.map((app) => getLocalizedStoreApp(app, lang));
 }
 

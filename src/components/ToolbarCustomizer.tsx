@@ -27,7 +27,7 @@ interface ToolbarCustomizerProps {
 }
 
 export function ToolbarCustomizer({ layout, onChangeLayout }: ToolbarCustomizerProps) {
-  const { language, isEn } = useI18n();
+  const { language, isEn, tr } = useI18n();
   const [draggingId, setDraggingId] = useState<ToolbarWidgetId | null>(null);
   const [hoverZone, setHoverZone] = useState<ToolbarZone | null>(null);
   const [hoverItemId, setHoverItemId] = useState<ToolbarWidgetId | null>(null);
@@ -132,8 +132,8 @@ export function ToolbarCustomizer({ layout, onChangeLayout }: ToolbarCustomizerP
             <button
               type="button"
               onClick={() => onChangeLayout(moveToolbarWidget(layout, id, 'sidebar'))}
-              title={isEn ? 'Move to left sidebar' : 'انتقال به نوار سمت چپ'}
-              aria-label={isEn ? `Move ${meta.label} to left sidebar` : `انتقال ${meta.label} به نوار سمت چپ`}
+              title={tr('انتقال به نوار سمت چپ', 'Move to left sidebar')}
+              aria-label={tr(`انتقال ${meta.label} به نوار سمت چپ`, `Move ${meta.label} to left sidebar`)}
               className="p-0.5 rounded text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               <ArrowLeft className="h-3 w-3" />
@@ -142,8 +142,8 @@ export function ToolbarCustomizer({ layout, onChangeLayout }: ToolbarCustomizerP
             <button
               type="button"
               onClick={() => onChangeLayout(moveToolbarWidget(layout, id, 'topBar'))}
-              title={isEn ? 'Move to top toolbar' : 'انتقال به نوار بالا'}
-              aria-label={isEn ? `Move ${meta.label} to top toolbar` : `انتقال ${meta.label} به نوار بالا`}
+              title={tr('انتقال به نوار بالا', 'Move to top toolbar')}
+              aria-label={tr(`انتقال ${meta.label} به نوار بالا`, `Move ${meta.label} to top toolbar`)}
               className="p-0.5 rounded text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               <ArrowUp className="h-3 w-3" />
@@ -152,8 +152,8 @@ export function ToolbarCustomizer({ layout, onChangeLayout }: ToolbarCustomizerP
           <button
             type="button"
             onClick={() => onChangeLayout(moveToolbarWidget(layout, id, 'available'))}
-            title={isEn ? 'Remove from toolbar' : 'حذف از نوار'}
-            aria-label={isEn ? `Remove ${meta.label} from toolbar` : `حذف ${meta.label} از نوار`}
+            title={tr('حذف از نوار', 'Remove from toolbar')}
+            aria-label={tr(`حذف ${meta.label} از نوار`, `Remove ${meta.label} from toolbar`)}
             className="p-0.5 rounded text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30"
           >
             <X className="h-3 w-3" />
@@ -168,9 +168,7 @@ export function ToolbarCustomizer({ layout, onChangeLayout }: ToolbarCustomizerP
       {/* Intro & Reset Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300 max-w-lg">
-          {isEn
-            ? 'Drag any tool into the top toolbar, left sidebar, or hidden tools tray. Reorder buttons by dragging them onto each other.'
-            : 'هر ابزار را بکشید و در نوار بالا، نوار سمت چپ یا بخش ابزارهای مخفی رها کنید. ترتیب دکمه‌ها نیز با کشیدن روی یکدیگر تغییر می‌کند.'}
+          {tr('هر ابزار را بکشید و در نوار بالا، نوار سمت چپ یا بخش ابزارهای مخفی رها کنید. ترتیب دکمه‌ها نیز با کشیدن روی یکدیگر تغییر می‌کند.', 'Drag any tool into the top toolbar, left sidebar, or hidden tools tray. Reorder buttons by dragging them onto each other.')}
         </p>
         <button
           type="button"
@@ -183,7 +181,7 @@ export function ToolbarCustomizer({ layout, onChangeLayout }: ToolbarCustomizerP
           className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#13161D] hover:bg-slate-100 dark:hover:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
         >
           <RotateCcw className="h-3.5 w-3.5" />
-          <span>{isEn ? 'Reset minimal layout' : 'چیدمان پیش‌فرض خلوت'}</span>
+          <span>{tr('چیدمان پیش‌فرض خلوت', 'Reset minimal layout')}</span>
         </button>
       </div>
 
@@ -193,11 +191,11 @@ export function ToolbarCustomizer({ layout, onChangeLayout }: ToolbarCustomizerP
           <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
             <PanelTop className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
             <span>
-              {isEn ? 'Top Toolbar (beside address bar)' : 'نوار ابزار بالا (کنار نوار آدرس)'}
+              {tr('نوار ابزار بالا (کنار نوار آدرس)', 'Top Toolbar (beside address bar)')}
             </span>
           </div>
           <span className="text-[11px] font-mono-code tabular-nums text-slate-500 dark:text-slate-400">
-            {isEn ? `${layout.topBar.length} tools` : `${layout.topBar.length} ابزار`}
+            {tr(`${layout.topBar.length} ابزار`, `${layout.topBar.length} tools`)}
           </span>
         </div>
 
@@ -218,9 +216,7 @@ export function ToolbarCustomizer({ layout, onChangeLayout }: ToolbarCustomizerP
         >
           {layout.topBar.length === 0 ? (
             <div className="w-full text-center text-[11px] text-slate-400 py-2">
-              {isEn
-                ? 'Top toolbar is empty — drag any tool here to add it'
-                : 'نوار بالا کاملاً خلوت است — برای افزودن، ابزاری را اینجا بکشید و رها کنید'}
+              {tr('نوار بالا کاملاً خلوت است — برای افزودن، ابزاری را اینجا بکشید و رها کنید', 'Top toolbar is empty — drag any tool here to add it')}
             </div>
           ) : (
             layout.topBar.map((id) => renderPlacedChip(id, 'topBar'))
@@ -234,13 +230,11 @@ export function ToolbarCustomizer({ layout, onChangeLayout }: ToolbarCustomizerP
           <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
             <PanelLeft className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
             <span>
-              {isEn ? 'Left Sidebar Dock (bottom of rail)' : 'نوار ابزار سمت چپ (پایین سایدبار)'}
+              {tr('نوار ابزار سمت چپ (پایین سایدبار)', 'Left Sidebar Dock (bottom of rail)')}
             </span>
           </div>
           <span className="text-[11px] font-mono-code tabular-nums text-slate-500 dark:text-slate-400">
-            {isEn
-              ? `${layout.sidebar.length} tools · Settings button is pinned`
-              : `${layout.sidebar.length} ابزار · دکمه تنظیمات ثابت است`}
+            {tr(`${layout.sidebar.length} ابزار · دکمه تنظیمات ثابت است`, `${layout.sidebar.length} tools · Settings button is pinned`)}
           </span>
         </div>
 
@@ -261,9 +255,7 @@ export function ToolbarCustomizer({ layout, onChangeLayout }: ToolbarCustomizerP
         >
           {layout.sidebar.length === 0 ? (
             <div className="w-full text-center text-[11px] text-slate-400 py-2">
-              {isEn
-                ? 'No extra tools pinned to the sidebar yet — drop tools here'
-                : 'ابزاری در پایین سایدبار قرار نگرفته است — می‌توانید ابزارها را اینجا رها کنید'}
+              {tr('ابزاری در پایین سایدبار قرار نگرفته است — می‌توانید ابزارها را اینجا رها کنید', 'No extra tools pinned to the sidebar yet — drop tools here')}
             </div>
           ) : (
             layout.sidebar.map((id) => renderPlacedChip(id, 'sidebar'))
@@ -277,18 +269,16 @@ export function ToolbarCustomizer({ layout, onChangeLayout }: ToolbarCustomizerP
           <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
             <LayoutGrid className="h-4 w-4 text-slate-500" />
             <span>
-              {isEn
-                ? `Available Tools (${availableIds.length})`
-                : `ابزارهای آماده افزودن (${availableIds.length})`}
+              {tr(`ابزارهای آماده افزودن (${availableIds.length})`, `Available Tools (${availableIds.length})`)}
             </span>
           </div>
 
           <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 p-0.5 text-[11px]">
             {(
               [
-                { id: 'all', label: isEn ? 'All' : 'همه' },
-                { id: 'core', label: isEn ? 'Browser Tools' : 'ابزارهای مرورگر' },
-                { id: 'extra', label: isEn ? 'Power Features' : 'امکانات اضافی جدید' },
+                { id: 'all', label: tr('همه', 'All') },
+                { id: 'core', label: tr('ابزارهای مرورگر', 'Browser Tools') },
+                { id: 'extra', label: tr('امکانات اضافی جدید', 'Power Features') },
               ] as const
             ).map((tab) => (
               <button
@@ -325,12 +315,8 @@ export function ToolbarCustomizer({ layout, onChangeLayout }: ToolbarCustomizerP
           {filteredAvailableIds.length === 0 ? (
             <div className="py-5 text-center text-xs text-slate-400">
               {availableIds.length === 0
-                ? isEn
-                  ? 'Every tool is placed in the top bar or sidebar. Drag any button back here to hide it.'
-                  : 'تمام ابزارها در نوار بالا یا سمت چپ قرار داده شده‌اند. برای مخفی کردن، هر دکمه را به این کادر بکشید.'
-                : isEn
-                  ? 'No tools left in this category.'
-                  : 'در این دسته ابزاری باقی نمانده است.'}
+                ? tr('تمام ابزارها در نوار بالا یا سمت چپ قرار داده شده‌اند. برای مخفی کردن، هر دکمه را به این کادر بکشید.', 'Every tool is placed in the top bar or sidebar. Drag any button back here to hide it.')
+                : tr('در این دسته ابزاری باقی نمانده است.', 'No tools left in this category.')}
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -369,18 +355,18 @@ export function ToolbarCustomizer({ layout, onChangeLayout }: ToolbarCustomizerP
                       <button
                         type="button"
                         onClick={() => onChangeLayout(moveToolbarWidget(layout, id, 'topBar'))}
-                        title={isEn ? 'Add to top toolbar' : 'افزودن به نوار بالا'}
+                        title={tr('افزودن به نوار بالا', 'Add to top toolbar')}
                         className="rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1 text-[10.5px] font-medium text-slate-600 dark:text-slate-300 hover:border-indigo-500 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors whitespace-nowrap"
                       >
-                        {isEn ? '+ Top' : '+ بالا'}
+                        {tr('+ بالا', '+ Top')}
                       </button>
                       <button
                         type="button"
                         onClick={() => onChangeLayout(moveToolbarWidget(layout, id, 'sidebar'))}
-                        title={isEn ? 'Add to left sidebar' : 'افزودن به نوار چپ'}
+                        title={tr('افزودن به نوار چپ', 'Add to left sidebar')}
                         className="rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1 text-[10.5px] font-medium text-slate-600 dark:text-slate-300 hover:border-indigo-500 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors whitespace-nowrap"
                       >
-                        {isEn ? '+ Rail' : '+ چپ'}
+                        {tr('+ چپ', '+ Rail')}
                       </button>
                     </div>
                   </div>

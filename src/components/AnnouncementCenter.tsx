@@ -127,7 +127,7 @@ export function AnnouncementBanner({
   onAction,
   onDismiss,
 }: AnnouncementBannerProps) {
-  const { language, isEn, dir } = useI18n();
+  const { language, isEn, dir, tr } = useI18n();
   const [copiedId, setCopiedId] = useState<string | null>(null);
   if (!item) return null;
 
@@ -176,9 +176,7 @@ export function AnnouncementBanner({
             <ActionIcon type={localized.primaryAction.type} copied={copiedId === item.id} />
             <span>
               {localized.primaryAction.type === 'copy-text' && copiedId === item.id
-                ? isEn
-                  ? 'Copied'
-                  : 'کپی شد'
+                ? tr('کپی شد', 'Copied')
                 : localized.primaryAction.labelText}
             </span>
           </button>
@@ -196,7 +194,7 @@ export function AnnouncementBanner({
           <button
             type="button"
             onClick={() => onDismiss(item.id)}
-            aria-label={isEn ? 'Dismiss announcement' : 'بستن اعلامیه'}
+            aria-label={tr('بستن اعلامیه', 'Dismiss announcement')}
             className="rounded-lg p-1 opacity-70 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/10 transition-all"
           >
             <X className="h-3.5 w-3.5" />
@@ -221,7 +219,7 @@ export function AnnouncementOverlays({
   onDismiss,
   onSnooze,
 }: AnnouncementOverlaysProps) {
-  const { language, isEn, dir } = useI18n();
+  const { language, isEn, dir, tr } = useI18n();
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
@@ -246,7 +244,7 @@ export function AnnouncementOverlays({
           <div
             role="dialog"
             aria-modal="true"
-            aria-label={localized.title || (isEn ? 'Sepanj Announcement' : 'اعلامیه سپنج')}
+            aria-label={localized.title || (tr('اعلامیه سپنج', 'Sepanj Announcement'))}
             dir={dir}
             className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/55 backdrop-blur-[2px] p-4"
             onClick={() => {
@@ -294,7 +292,7 @@ export function AnnouncementOverlays({
                     <button
                       type="button"
                       onClick={() => onDismiss(modalItem.id)}
-                      aria-label={isEn ? 'Close announcement' : 'بستن اعلامیه'}
+                      aria-label={tr('بستن اعلامیه', 'Close announcement')}
                       className="rounded-lg p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
                     >
                       <X className="h-4 w-4" />
@@ -335,9 +333,7 @@ export function AnnouncementOverlays({
                       />
                       <span>
                         {localized.primaryAction.type === 'copy-text' && copiedId === modalItem.id
-                          ? isEn
-                            ? 'Copied'
-                            : 'کپی شد'
+                          ? tr('کپی شد', 'Copied')
                           : localized.primaryAction.labelText}
                       </span>
                     </button>
@@ -347,7 +343,7 @@ export function AnnouncementOverlays({
                       onClick={() => onDismiss(modalItem.id)}
                       className={`inline-flex flex-1 items-center justify-center rounded-xl px-4 py-2.5 text-xs font-semibold shadow-xs transition-colors ${style.button}`}
                     >
-                      {isEn ? 'Got it' : 'متوجه شدم'}
+                      {tr('متوجه شدم', 'Got it')}
                     </button>
                   )}
 
@@ -366,7 +362,7 @@ export function AnnouncementOverlays({
                       className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#1D222E] hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-2.5 text-xs font-medium text-slate-600 dark:text-slate-300 transition-colors"
                     >
                       <Clock className="h-3.5 w-3.5" />
-                      <span>{isEn ? 'Later' : 'بعداً'}</span>
+                      <span>{tr('بعداً', 'Later')}</span>
                     </button>
                   ) : null}
                 </div>
@@ -387,7 +383,7 @@ export function AnnouncementOverlays({
           <div
             role="status"
             aria-live="polite"
-            aria-label={localized.title || (isEn ? 'Sepanj Notification' : 'اعلان سپنج')}
+            aria-label={localized.title || (tr('اعلان سپنج', 'Sepanj Notification'))}
             dir={dir}
             className={`animate-pop-in fixed bottom-4 ${
               isEn ? 'right-3 sm:right-5 text-left' : 'left-3 sm:left-5 text-right'
@@ -437,7 +433,7 @@ export function AnnouncementOverlays({
                   <button
                     type="button"
                     onClick={() => onDismiss(toastItem.id)}
-                    aria-label={isEn ? 'Dismiss notification' : 'بستن اعلان'}
+                    aria-label={tr('بستن اعلان', 'Dismiss notification')}
                     className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
                   >
                     <X className="h-4 w-4" />
@@ -472,9 +468,7 @@ export function AnnouncementOverlays({
                     />
                     <span>
                       {localized.primaryAction.type === 'copy-text' && copiedId === toastItem.id
-                        ? isEn
-                          ? 'Copied'
-                          : 'کپی شد'
+                        ? tr('کپی شد', 'Copied')
                         : localized.primaryAction.labelText}
                     </span>
                   </button>
@@ -484,7 +478,7 @@ export function AnnouncementOverlays({
                     onClick={() => onDismiss(toastItem.id)}
                     className={`flex flex-1 items-center justify-center rounded-xl py-2 px-3 text-xs font-medium shadow-xs transition-colors ${style.button}`}
                   >
-                    {isEn ? 'Got it' : 'متوجه شدم'}
+                    {tr('متوجه شدم', 'Got it')}
                   </button>
                 )}
 
@@ -502,7 +496,7 @@ export function AnnouncementOverlays({
                     onClick={() => onSnooze(toastItem.id, 6)}
                     className="rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
                   >
-                    {isEn ? 'Later' : 'بعداً'}
+                    {tr('بعداً', 'Later')}
                   </button>
                 ) : null}
               </div>

@@ -6,7 +6,7 @@ import {
   parseBilingualReleaseMarkdown,
   pickLocalizedReleaseSection,
 } from '../utils/releaseNotes';
-import { getBaseFallbackLanguage } from '../i18n';
+import { getBaseFallbackLanguage, translateExtraLanguagePhrase } from '../i18n';
 
 interface ReleaseNotesViewProps {
   /** Either structured localized section or raw markdown (from GitHub Releases). */
@@ -50,6 +50,7 @@ export function ReleaseNotesView({
   const { section, effectiveLang, hasBoth, isFallback } = resolved;
   const isEn = getBaseFallbackLanguage(effectiveLang) === 'en';
   const dir = isEn ? 'ltr' : 'rtl';
+  const tr = (fa: string, en: string) => translateExtraLanguagePhrase(effectiveLang, fa, en);
 
   const sliceList = (items: string[]) =>
     maxItemsPerCategory && items.length > maxItemsPerCategory
@@ -65,21 +66,21 @@ export function ReleaseNotesView({
   }> = [
     {
       key: 'features',
-      label: isEn ? 'New Features' : 'ویژگی‌های جدید',
+      label: tr('ویژگی‌های جدید', 'New Features'),
       items: sliceList(section.features),
       icon: Plus,
       iconClass: 'text-indigo-600 dark:text-indigo-400',
     },
     {
       key: 'improvements',
-      label: isEn ? 'Improvements' : 'بهبودها',
+      label: tr('بهبودها', 'Improvements'),
       items: sliceList(section.improvements),
       icon: SlidersHorizontal,
       iconClass: 'text-sky-600 dark:text-sky-400',
     },
     {
       key: 'fixes',
-      label: isEn ? 'Bug Fixes' : 'رفع اشکال‌ها',
+      label: tr('رفع اشکال‌ها', 'Bug Fixes'),
       items: sliceList(section.fixes),
       icon: Check,
       iconClass: 'text-emerald-600 dark:text-emerald-400',
@@ -109,9 +110,9 @@ export function ReleaseNotesView({
               )}
               {isFallback && (
                 <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {lang === 'fa'
-                    ? 'یادداشت این نسخه فقط به زبان انگلیسی منتشر شده است.'
-                    : 'These release notes are currently available in Persian only.'}
+                  {getBaseFallbackLanguage(lang) === 'fa'
+                    ? tr('یادداشت این نسخه فقط به زبان انگلیسی منتشر شده است.', 'This release note is currently available in English only.')
+                    : tr('یادداشت این نسخه فعلاً فقط به فارسی موجود است.', 'These release notes are currently available in Persian only.')}
                 </div>
               )}
             </div>
@@ -119,7 +120,7 @@ export function ReleaseNotesView({
             {showLanguageToggle && hasBoth && onChangeLang && (
               <div
                 role="group"
-                aria-label={isEn ? 'Release notes language' : 'زبان یادداشت تغییرات'}
+                aria-label={tr('زبان یادداشت تغییرات', 'Release notes language')}
                 className="inline-flex shrink-0 items-center rounded-lg bg-slate-100 dark:bg-slate-800/90 p-0.5 text-[11px] font-medium"
               >
                 <button

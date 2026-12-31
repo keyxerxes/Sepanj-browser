@@ -32,7 +32,7 @@ export function BrowserHelpModal({
   onOpenStore,
   onOpenToolbarSettings,
 }: BrowserHelpModalProps) {
-  const { language, isEn, dir } = useI18n();
+  const { language, isEn, dir, tr } = useI18n();
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<HelpCategory>('all');
   const [selectedId, setSelectedId] = useState<string>(BROWSER_HELP_TOPICS[0].id);
@@ -70,7 +70,7 @@ export function BrowserHelpModal({
       dir={dir}
       role="dialog"
       aria-modal="true"
-      aria-label={isEn ? 'Sepanj Browser Help Guide' : 'راهنمای کامل مرورگر سپنج'}
+      aria-label={tr('راهنمای کامل مرورگر سپنج', 'Sepanj Browser Help Guide')}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-2.5 sm:p-6"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -87,12 +87,10 @@ export function BrowserHelpModal({
             </div>
             <div className="min-w-0">
               <h2 className="truncate text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
-                {isEn ? 'Sepanj Browser Complete Guide' : 'راهنمای کامل کار با مرورگر سپنج'}
+                {tr('راهنمای کامل کار با مرورگر سپنج', 'Sepanj Browser Complete Guide')}
               </h2>
               <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                {isEn
-                  ? `Step-by-step walkthrough for every feature · ${BROWSER_HELP_TOPICS.length} searchable topics`
-                  : `آموزش گام‌به‌گام تمامی قابلیت‌ها · ${BROWSER_HELP_TOPICS.length} سرفصل آموزشی قابل جستجو`}
+                {tr(`آموزش گام‌به‌گام تمامی قابلیت‌ها · ${BROWSER_HELP_TOPICS.length} سرفصل آموزشی قابل جستجو`, `Step-by-step walkthrough for every feature · ${BROWSER_HELP_TOPICS.length} searchable topics`)}
               </div>
             </div>
           </div>
@@ -100,7 +98,7 @@ export function BrowserHelpModal({
           <button
             type="button"
             onClick={onClose}
-            aria-label={isEn ? 'Close help' : 'بستن راهنما'}
+            aria-label={tr('بستن راهنما', 'Close help')}
             className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-100 transition-colors"
           >
             <X className="h-4.5 w-4.5" />
@@ -118,9 +116,7 @@ export function BrowserHelpModal({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={
-                isEn
-                  ? 'Search features (e.g., camera, periodic table, password, slide snapper, drag & drop, shortcuts)...'
-                  : 'دنبال چه قابلیتی هستید؟ (مثلاً: دوربین، جدول تناوبی، رمز، شکارچی اسلاید، درگ و دراپ، میانبر)...'
+                tr('دنبال چه قابلیتی هستید؟ (مثلاً: دوربین، جدول تناوبی، رمز، شکارچی اسلاید، درگ و دراپ، میانبر)...', 'Search features (e.g., camera, periodic table, password, slide snapper, drag & drop, shortcuts)...')
               }
               autoFocus
               className={`w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#12151C] ${isEn ? 'pl-10 pr-3.5' : 'pr-10 pl-3.5'} py-2.5 text-xs text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none`}
@@ -153,7 +149,7 @@ export function BrowserHelpModal({
           >
             {filtered.length === 0 ? (
               <p className="py-8 text-center text-xs text-slate-400">
-                {isEn ? 'No topics matched your search.' : 'موردی با این عبارت پیدا نشد.'}
+                {tr('موردی با این عبارت پیدا نشد.', 'No topics matched your search.')}
               </p>
             ) : (
               filtered.map((topic) => {
@@ -188,7 +184,7 @@ export function BrowserHelpModal({
             {!activeTopic ? (
               <div className="py-16 text-center space-y-2">
                 <p className="text-sm text-slate-500">
-                  {isEn ? 'No results found.' : 'نتیجه‌ای یافت نشد.'}
+                  {tr('نتیجه‌ای یافت نشد.', 'No results found.')}
                 </p>
                 <button
                   type="button"
@@ -198,7 +194,7 @@ export function BrowserHelpModal({
                   }}
                   className="rounded-xl bg-indigo-600 px-4 py-2 text-xs text-white"
                 >
-                  {isEn ? 'Clear search' : 'پاک کردن جستجو'}
+                  {tr('پاک کردن جستجو', 'Clear search')}
                 </button>
               </div>
             ) : (
@@ -226,7 +222,7 @@ export function BrowserHelpModal({
 
                 <div className="space-y-3">
                   <div className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                    {isEn ? 'Steps & How to Use' : 'مراحل و نحوه استفاده'}
+                    {tr('مراحل و نحوه استفاده', 'Steps & How to Use')}
                   </div>
                   <ol className="space-y-2.5">
                     {activeTopic.steps.map((step, idx) => (
@@ -247,7 +243,7 @@ export function BrowserHelpModal({
                   <div className="rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-amber-50/60 dark:bg-amber-950/25 p-4 space-y-2">
                     <div className="flex items-center gap-1.5 text-xs font-bold text-amber-800 dark:text-amber-300">
                       <Lightbulb className="h-4 w-4" />
-                      <span>{isEn ? 'Helpful Tips' : 'نکات کاربردی'}</span>
+                      <span>{tr('نکات کاربردی', 'Helpful Tips')}</span>
                     </div>
                     <ul
                       className={`list-disc ${isEn ? 'pl-4' : 'pr-4'} space-y-1 text-xs leading-relaxed text-amber-900/90 dark:text-amber-200/90`}
@@ -271,7 +267,7 @@ export function BrowserHelpModal({
                       className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2 text-xs font-medium text-white transition-colors"
                     >
                       <Store className="h-3.5 w-3.5" />
-                      <span>{isEn ? 'Open Sepanj Web Store' : 'باز کردن سپنج وب استور'}</span>
+                      <span>{tr('باز کردن سپنج وب استور', 'Open Sepanj Web Store')}</span>
                     </button>
                   )}
                   {activeTopic.id === 'drag-drop-toolbar' && onOpenToolbarSettings && (
@@ -284,7 +280,7 @@ export function BrowserHelpModal({
                       className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2 text-xs font-medium text-white transition-colors"
                     >
                       <SlidersHorizontal className="h-3.5 w-3.5" />
-                      <span>{isEn ? 'Go to Toolbar Layout' : 'رفتن به چیدمان نوارها'}</span>
+                      <span>{tr('رفتن به چیدمان نوارها', 'Go to Toolbar Layout')}</span>
                     </button>
                   )}
                 </div>

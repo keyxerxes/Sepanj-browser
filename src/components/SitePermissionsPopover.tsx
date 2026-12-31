@@ -52,7 +52,7 @@ export function SitePermissionsPopover({
   onPromptPermission,
   onResetSite,
 }: SitePermissionsPopoverProps) {
-  const { isEn, dir } = useI18n();
+  const { isEn, dir, tr } = useI18n();
   const panelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -83,35 +83,35 @@ export function SitePermissionsPopover({
     label: string;
     icon: typeof MapPin;
   }> = [
-    { key: 'geolocation', label: isEn ? 'Location' : 'موقعیت مکانی', icon: MapPin },
-    { key: 'notifications', label: isEn ? 'Notifications' : 'اعلان‌ها (Notifications)', icon: Bell },
-    { key: 'clipboard-read', label: isEn ? 'Clipboard' : 'کلیپ‌بورد', icon: Clipboard },
-    { key: 'display-capture', label: isEn ? 'Screen Share' : 'اشتراک صفحه', icon: MonitorUp },
+    { key: 'geolocation', label: tr('موقعیت مکانی', 'Location'), icon: MapPin },
+    { key: 'notifications', label: tr('اعلان‌ها (Notifications)', 'Notifications'), icon: Bell },
+    { key: 'clipboard-read', label: tr('کلیپ‌بورد', 'Clipboard'), icon: Clipboard },
+    { key: 'display-capture', label: tr('اشتراک صفحه', 'Screen Share'), icon: MonitorUp },
   ];
 
   const cameraOpts = [
-    { id: 'allow', label: isEn ? 'Normal' : 'عادی' },
-    { id: 'loading', label: isEn ? 'Loading' : 'لودینگ' },
-    { id: 'low-quality', label: isEn ? 'Low-res' : 'کم‌کیفیت' },
-    { id: 'pixelated', label: isEn ? 'Pixel' : 'پیکسلی' },
-    { id: 'noisy', label: isEn ? 'Noisy' : 'نویزدار' },
-    { id: 'glitch', label: isEn ? 'Glitch' : 'قطع‌و‌وصل' },
-    { id: 'freeze', label: isEn ? 'Freeze' : 'فریز طبیعی' },
-    { id: 'ask', label: isEn ? 'Ask' : 'پرسش' },
-    { id: 'deny', label: isEn ? 'Block' : 'مسدود' },
+    { id: 'allow', label: tr('عادی', 'Normal') },
+    { id: 'loading', label: tr('لودینگ', 'Loading') },
+    { id: 'low-quality', label: tr('کم‌کیفیت', 'Low-res') },
+    { id: 'pixelated', label: tr('پیکسلی', 'Pixel') },
+    { id: 'noisy', label: tr('نویزدار', 'Noisy') },
+    { id: 'glitch', label: tr('قطع‌و‌وصل', 'Glitch') },
+    { id: 'freeze', label: tr('فریز طبیعی', 'Freeze') },
+    { id: 'ask', label: tr('پرسش', 'Ask') },
+    { id: 'deny', label: tr('مسدود', 'Block') },
   ] as const;
 
   const micOpts = [
-    { id: 'allow', label: isEn ? 'Allow' : 'اجازه' },
-    { id: 'degraded', label: isEn ? 'Static' : 'خش‌خش' },
-    { id: 'ask', label: isEn ? 'Ask' : 'پرسش' },
-    { id: 'deny', label: isEn ? 'Block' : 'مسدود' },
+    { id: 'allow', label: tr('اجازه', 'Allow') },
+    { id: 'degraded', label: tr('خش‌خش', 'Static') },
+    { id: 'ask', label: tr('پرسش', 'Ask') },
+    { id: 'deny', label: tr('مسدود', 'Block') },
   ] as const;
 
   const genericOpts = [
-    { id: 'allow', label: isEn ? 'Allow' : 'اجازه' },
-    { id: 'ask', label: isEn ? 'Ask' : 'پرسش' },
-    { id: 'deny', label: isEn ? 'Block' : 'مسدود' },
+    { id: 'allow', label: tr('اجازه', 'Allow') },
+    { id: 'ask', label: tr('پرسش', 'Ask') },
+    { id: 'deny', label: tr('مسدود', 'Block') },
   ] as const;
 
   return (
@@ -119,7 +119,7 @@ export function SitePermissionsPopover({
       ref={panelRef}
       dir={dir}
       role="dialog"
-      aria-label={isEn ? 'Site settings and permissions' : 'تنظیمات و دسترسی‌های سایت'}
+      aria-label={tr('تنظیمات و دسترسی‌های سایت', 'Site settings and permissions')}
       className={`animate-pop-in fixed inset-x-3 top-14 sm:inset-x-auto sm:absolute sm:top-[calc(100%+8px)] ${isEn ? 'sm:left-0 text-left' : 'sm:right-0 text-right'} z-50 sm:w-[360px] max-w-[94vw] max-h-[82dvh] overflow-y-auto rounded-2xl bg-white dark:bg-[#181B22] border border-slate-200 dark:border-slate-700/90 shadow-2xl p-4 space-y-3`}
     >
       {/* Header */}
@@ -133,12 +133,8 @@ export function SitePermissionsPopover({
             )}
             <span>
               {isHttps
-                ? isEn
-                  ? 'Connection is secure'
-                  : 'اتصال امن است'
-                : isEn
-                  ? 'Not encrypted (HTTP)'
-                  : 'اتصال غیررمزنگاری‌شده'}
+                ? tr('اتصال امن است', 'Connection is secure')
+                : tr('اتصال غیررمزنگاری‌شده', 'Not encrypted (HTTP)')}
             </span>
           </div>
           <div
@@ -152,7 +148,7 @@ export function SitePermissionsPopover({
         <button
           type="button"
           onClick={onClose}
-          aria-label={isEn ? 'Close site permissions panel' : 'بستن پنل دسترسی‌های سایت'}
+          aria-label={tr('بستن پنل دسترسی‌های سایت', 'Close site permissions panel')}
           className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
         >
           <X className="h-3.5 w-3.5" />
@@ -164,7 +160,7 @@ export function SitePermissionsPopover({
         <div className="flex items-center justify-between text-xs">
           <span className="flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-200">
             <Camera className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-            {isEn ? 'Camera (Webcam & Effects)' : 'دوربین (وبکم و افکت‌ها)'}
+            {tr('دوربین (وبکم و افکت‌ها)', 'Camera (Webcam & Effects)')}
           </span>
           <button
             type="button"
@@ -174,7 +170,7 @@ export function SitePermissionsPopover({
             }}
             className="text-[11px] text-indigo-600 dark:text-indigo-400 hover:underline"
           >
-            {isEn ? 'Show prompt' : 'نمایش پنجره پرسش'}
+            {tr('نمایش پنجره پرسش', 'Show prompt')}
           </button>
         </div>
         <div className="grid grid-cols-4 gap-1">
@@ -202,7 +198,7 @@ export function SitePermissionsPopover({
         <div className="flex items-center justify-between text-xs">
           <span className="flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-200">
             <Mic className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-            {isEn ? 'Microphone' : 'میکروفون'}
+            {tr('میکروفون', 'Microphone')}
           </span>
           <button
             type="button"
@@ -212,7 +208,7 @@ export function SitePermissionsPopover({
             }}
             className="text-[11px] text-indigo-600 dark:text-indigo-400 hover:underline"
           >
-            {isEn ? 'Show prompt' : 'نمایش پنجره پرسش'}
+            {tr('نمایش پنجره پرسش', 'Show prompt')}
           </button>
         </div>
         <div className="grid grid-cols-4 gap-1">
@@ -247,7 +243,7 @@ export function SitePermissionsPopover({
                   onPromptPermission(row.key);
                 }}
                 className="flex items-center gap-1.5 text-slate-700 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-400 truncate"
-                title={isEn ? 'Click to preview permission prompt' : 'کلیک برای نمایش پنجره پرسش دسترسی'}
+                title={tr('کلیک برای نمایش پنجره پرسش دسترسی', 'Click to preview permission prompt')}
               >
                 <Icon className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                 <span className="truncate">{row.label}</span>
@@ -285,7 +281,7 @@ export function SitePermissionsPopover({
           }}
           className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
         >
-          {isEn ? 'Prompt camera & mic together' : 'پرسش هم‌زمان دوربین و میکروفون'}
+          {tr('پرسش هم‌زمان دوربین و میکروفون', 'Prompt camera & mic together')}
         </button>
         <button
           type="button"
@@ -293,7 +289,7 @@ export function SitePermissionsPopover({
           className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-rose-600 dark:hover:text-rose-400"
         >
           <RotateCcw className="h-3 w-3" />
-          <span>{isEn ? 'Reset' : 'بازنشانی'}</span>
+          <span>{tr('بازنشانی', 'Reset')}</span>
         </button>
       </div>
     </div>

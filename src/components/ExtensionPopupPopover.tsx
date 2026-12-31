@@ -27,7 +27,7 @@ export function ExtensionPopupPopover({
   onRetryElectronPopup,
   errorMessage,
 }: ExtensionPopupPopoverProps) {
-  const { isEn, dir } = useI18n();
+  const { isEn, dir, tr } = useI18n();
   const panelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -54,7 +54,7 @@ export function ExtensionPopupPopover({
     <div
       ref={panelRef}
       role="dialog"
-      aria-label={isEn ? `${extension.name} extension popup` : `صفحه افزونه ${extension.name}`}
+      aria-label={tr(`صفحه افزونه ${extension.name}`, `${extension.name} extension popup`)}
       dir={dir}
       className={`animate-pop-in fixed top-14 ${isEn ? 'right-3 sm:right-4 text-left' : 'left-3 sm:left-4 text-right'} z-50 w-[calc(100vw-24px)] max-w-[340px] overflow-hidden rounded-2xl bg-white dark:bg-[#161922] border border-slate-200 dark:border-slate-700/90 shadow-2xl`}
     >
@@ -77,7 +77,7 @@ export function ExtensionPopupPopover({
         <button
           type="button"
           onClick={onClose}
-          aria-label={isEn ? 'Close extension popup' : 'بستن صفحه افزونه'}
+          aria-label={tr('بستن صفحه افزونه', 'Close extension popup')}
           className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 hover:scale-105 transition-all duration-200"
         >
           <X className="h-4 w-4" />
@@ -94,7 +94,7 @@ export function ExtensionPopupPopover({
               className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 px-2.5 py-1 text-[11px] font-medium text-white"
             >
               <RefreshCw className="h-3 w-3" />
-              <span>{isEn ? 'Retry opening extension' : 'تلاش مجدد برای باز کردن افزونه'}</span>
+              <span>{tr('تلاش مجدد برای باز کردن افزونه', 'Retry opening extension')}</span>
             </button>
           )}
         </div>
@@ -103,9 +103,7 @@ export function ExtensionPopupPopover({
       <div className="p-4 space-y-3">
         <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
           {extension.description ||
-            (isEn
-              ? 'Chrome extension installed in Sepanj Browser.'
-              : 'افزونه کروم نصب‌شده در مرورگر سپنج.')}
+            (tr('افزونه کروم نصب‌شده در مرورگر سپنج.', 'Chrome extension installed in Sepanj Browser.'))}
         </p>
         <div className="flex flex-wrap gap-1">
           {extension.permissions.map((perm) => (
@@ -128,12 +126,8 @@ export function ExtensionPopupPopover({
             }`}
           >
             {extension.enabled
-              ? isEn
-                ? 'Enabled'
-                : 'فعال است'
-              : isEn
-                ? 'Disabled'
-                : 'غیرفعال است'}
+              ? tr('فعال است', 'Enabled')
+              : tr('غیرفعال است', 'Disabled')}
           </button>
           {extension.storeUrl && (
             <button
@@ -144,7 +138,7 @@ export function ExtensionPopupPopover({
               }}
               className="inline-flex items-center gap-1 text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
             >
-              <span>{isEn ? 'Chrome Web Store' : 'فروشگاه کروم'}</span>
+              <span>{tr('فروشگاه کروم', 'Chrome Web Store')}</span>
               <ExternalLink className="h-3 w-3" />
             </button>
           )}

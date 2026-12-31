@@ -37,7 +37,7 @@ export function AssetGrabberModal({
   onDownloadAsset,
   onOpenLink,
 }: AssetGrabberModalProps) {
-  const { isEn, dir } = useI18n();
+  const { isEn, dir, tr } = useI18n();
   const [tab, setTab] = useState<AssetTab>('all');
   const [query, setQuery] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -75,11 +75,11 @@ export function AssetGrabberModal({
   };
 
   const tabDefs: { id: AssetTab; label: string; icon: typeof ImageIcon }[] = [
-    { id: 'all', label: isEn ? 'All' : 'همه', icon: FileText },
-    { id: 'image', label: isEn ? 'Images' : 'عکس‌ها', icon: ImageIcon },
-    { id: 'pdf', label: isEn ? 'PDF & Files' : 'PDF و فایل', icon: FileText },
-    { id: 'media', label: isEn ? 'Video & Audio' : 'ویدیو و صوت', icon: Film },
-    { id: 'link', label: isEn ? 'Links' : 'لینک‌ها', icon: Link2 },
+    { id: 'all', label: tr('همه', 'All'), icon: FileText },
+    { id: 'image', label: tr('عکس‌ها', 'Images'), icon: ImageIcon },
+    { id: 'pdf', label: tr('PDF و فایل', 'PDF & Files'), icon: FileText },
+    { id: 'media', label: tr('ویدیو و صوت', 'Video & Audio'), icon: Film },
+    { id: 'link', label: tr('لینک‌ها', 'Links'), icon: Link2 },
   ];
 
   return (
@@ -91,9 +91,7 @@ export function AssetGrabberModal({
       <div
         role="dialog"
         aria-label={
-          isEn
-            ? 'Page asset, media, and link extractor'
-            : 'استخراج‌گر فایل‌ها، تصاویر و لینک‌های صفحه'
+          tr('استخراج‌گر فایل‌ها، تصاویر و لینک‌های صفحه', 'Page asset, media, and link extractor')
         }
         onClick={(e) => e.stopPropagation()}
         className="animate-pop-in flex h-[82vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white dark:bg-[#181B22] border border-slate-200 dark:border-slate-700 shadow-2xl"
@@ -102,28 +100,26 @@ export function AssetGrabberModal({
         <div className="flex items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 px-5 py-3.5">
           <div className="min-w-0">
             <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              {isEn
-                ? 'Extract Images, PDFs, Media & Links'
-                : 'استخراج‌گر عکس‌ها، PDFها، رسانه و لینک‌ها'}
+              {tr('استخراج‌گر عکس‌ها، PDFها، رسانه و لینک‌ها', 'Extract Images, PDFs, Media & Links')}
             </h2>
             <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
-              {isEn ? `Extracted from: ${pageTitle}` : `محتوای استخراج‌شده از: ${pageTitle}`}
+              {tr(`محتوای استخراج‌شده از: ${pageTitle}`, `Extracted from: ${pageTitle}`)}
             </p>
           </div>
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={onRefresh}
-              title={isEn ? 'Rescan page' : 'اسکن مجدد صفحه'}
+              title={tr('اسکن مجدد صفحه', 'Rescan page')}
               className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-              <span>{isEn ? 'Rescan' : 'اسکن مجدد'}</span>
+              <span>{tr('اسکن مجدد', 'Rescan')}</span>
             </button>
             <button
               type="button"
               onClick={onClose}
-              aria-label={isEn ? 'Close' : 'بستن'}
+              aria-label={tr('بستن', 'Close')}
               className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               <X className="h-4 w-4" />
@@ -168,7 +164,7 @@ export function AssetGrabberModal({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={isEn ? 'Filter name or URL...' : 'فیلتر نام یا آدرس...'}
+              placeholder={tr('فیلتر نام یا آدرس...', 'Filter name or URL...')}
               className="w-40 bg-transparent text-xs text-slate-800 dark:text-slate-100 focus:outline-none"
             />
           </div>
@@ -178,15 +174,11 @@ export function AssetGrabberModal({
         <div className="flex-1 overflow-y-auto p-5">
           {loading ? (
             <div className="flex h-full items-center justify-center text-xs text-slate-500">
-              {isEn
-                ? 'Scanning page files and images...'
-                : 'در حال اسکن فایل‌ها و تصاویر صفحه...'}
+              {tr('در حال اسکن فایل‌ها و تصاویر صفحه...', 'Scanning page files and images...')}
             </div>
           ) : items.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center text-center text-xs text-slate-500 dark:text-slate-400">
-              {isEn
-                ? 'No items matched this filter on the page.'
-                : 'فایلی با این فیلتر در صفحه پیدا نشد.'}
+              {tr('فایلی با این فیلتر در صفحه پیدا نشد.', 'No items matched this filter on the page.')}
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -241,7 +233,7 @@ export function AssetGrabberModal({
                         setCopiedId(`${item.kind}-${item.id}`);
                         window.setTimeout(() => setCopiedId(null), 1400);
                       }}
-                      title={isEn ? 'Copy link' : 'کپی لینک'}
+                      title={tr('کپی لینک', 'Copy link')}
                       className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-200/60 dark:hover:bg-slate-800"
                     >
                       {copiedId === `${item.kind}-${item.id}` ? (
@@ -259,17 +251,17 @@ export function AssetGrabberModal({
                         }}
                         className="rounded-lg bg-indigo-600 hover:bg-indigo-700 px-2.5 py-1 text-[11px] font-medium text-white"
                       >
-                        {isEn ? 'Open' : 'باز کردن'}
+                        {tr('باز کردن', 'Open')}
                       </button>
                     ) : (
                       <button
                         type="button"
                         onClick={() => onDownloadAsset(item)}
-                        title={isEn ? 'Download directly' : 'دانلود مستقیم'}
+                        title={tr('دانلود مستقیم', 'Download directly')}
                         className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-[11px] font-medium text-white"
                       >
                         <Download className="h-3 w-3" />
-                        <span>{isEn ? 'Download' : 'دانلود'}</span>
+                        <span>{tr('دانلود', 'Download')}</span>
                       </button>
                     )}
                   </div>

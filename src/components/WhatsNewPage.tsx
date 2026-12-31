@@ -19,7 +19,12 @@ import {
   pickLocalizedReleaseSection,
 } from '../utils/releaseNotes';
 import { ReleaseNotesView } from './ReleaseNotesView';
-import { getBaseFallbackLanguage, useI18n } from '../i18n';
+import {
+  getBaseFallbackLanguage,
+  getLocaleForLanguage,
+  translateExtraLanguagePhrase,
+  useI18n,
+} from '../i18n';
 
 interface WhatsNewPageProps {
   currentVersion: string;
@@ -34,17 +39,35 @@ interface WhatsNewPageProps {
 type ViewScope = 'since' | 'latest' | 'all';
 
 function entryToSection(entry: ReleaseNoteEntry, lang: BrowserLanguage) {
+  const trItem = (idx: number, faList: string[], enList: string[]) => {
+    const fa = faList[idx] ?? enList[idx] ?? '';
+    const en = enList[idx] ?? faList[idx] ?? '';
+    return translateExtraLanguagePhrase(lang, fa, en);
+  };
   const baseLang = getBaseFallbackLanguage(lang);
+  const featLen = Math.max(entry.features.fa.length, entry.features.en.length);
+  const impLen = Math.max(entry.improvements.fa.length, entry.improvements.en.length);
+  const fixLen = Math.max(entry.fixes.fa.length, entry.fixes.en.length);
   return {
-    title: entry.title[baseLang] || entry.title.en || entry.title.fa,
-    summary: entry.summary[baseLang] || entry.summary.en || entry.summary.fa,
-    features:
-      entry.features[baseLang].length > 0 ? entry.features[baseLang] : entry.features.en,
-    improvements:
-      entry.improvements[baseLang].length > 0
-        ? entry.improvements[baseLang]
-        : entry.improvements.en,
-    fixes: entry.fixes[baseLang].length > 0 ? entry.fixes[baseLang] : entry.fixes.en,
+    title: translateExtraLanguagePhrase(
+      lang,
+      entry.title.fa || entry.title[baseLang],
+      entry.title.en || entry.title[baseLang]
+    ),
+    summary: translateExtraLanguagePhrase(
+      lang,
+      entry.summary.fa || entry.summary[baseLang],
+      entry.summary.en || entry.summary[baseLang]
+    ),
+    features: Array.from({ length: featLen }, (_, i) =>
+      trItem(i, entry.features.fa, entry.features.en)
+    ).filter(Boolean),
+    improvements: Array.from({ length: impLen }, (_, i) =>
+      trItem(i, entry.improvements.fa, entry.improvements.en)
+    ).filter(Boolean),
+    fixes: Array.from({ length: fixLen }, (_, i) =>
+      trItem(i, entry.fixes.fa, entry.fixes.en)
+    ).filter(Boolean),
   };
 }
 
@@ -67,7 +90,7 @@ export function WhatsNewPage({
 
   const isEn = getBaseFallbackLanguage(pageLang) === 'en';
   const dir = isEn ? 'ltr' : 'rtl';
-  const t = (fa: string, en: string) => (isEn ? en : fa);
+  const t = (fa: string, en: string) => translateExtraLanguagePhrase(pageLang, fa, en);
 
   const normalizedCurrent = normalizeReleaseVersion(currentVersion) || '1.4.0';
   const normalizedFrom = normalizeReleaseVersion(fromVersion);
@@ -137,7 +160,7 @@ export function WhatsNewPage({
     try {
       const parsed = new Date(`${isoDate}T00:00:00Z`);
       if (Number.isNaN(parsed.getTime())) return isoDate;
-      return new Intl.DateTimeFormat(isEn ? 'en-US' : 'fa-IR', {
+      return new Intl.DateTimeFormat(getLocaleForLanguage(pageLang), {
         year: 'numeric',
         month: 'long',
         day: 'numeric',
@@ -169,7 +192,7 @@ export function WhatsNewPage({
         `Everything added, improved, and fixed across the ${catchUpReleases.length} releases since your last session, organized in one place.`
       )
     : latestEntry
-      ? latestEntry.summary[getBaseFallbackLanguage(pageLang)]
+      ? t(latestEntry.summary.fa, latestEntry.summary.en)
       : t(
           'مرورگر دسکتاپ امن، سبک و دوزبانه با تمرکز بر آرامش و کنترل کامل کاربر.',
           'A calm, focused desktop browser with full local control and bilingual release notes.'
