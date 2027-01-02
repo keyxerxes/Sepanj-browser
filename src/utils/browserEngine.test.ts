@@ -2912,6 +2912,77 @@ test('achieves 100% offline translation coverage across all 1,841 UI pairs, 150 
   }
 });
 
+test('supports borderless external desktop and window recording without getDisplayMedia prompts', async () => {
+  const {
+    buildDesktopCaptureConstraints,
+    isValidDesktopSourceId,
+    normalizeDesktopCaptureSource,
+    partitionDesktopCaptureSources,
+  } = await import('./screenCapture');
+  const fs = await import('node:fs');
+
+  // 1. Strict sourceId validation
+  assert.equal(isValidDesktopSourceId('screen:0:0'), true);
+  assert.equal(isValidDesktopSourceId('window:18492:0'), true);
+  assert.equal(isValidDesktopSourceId('window:99:1_2'), true);
+  assert.equal(isValidDesktopSourceId(''), false);
+  assert.equal(isValidDesktopSourceId('tab:1:0'), false);
+  assert.equal(isValidDesktopSourceId('screen:0:0;rm -rf /'), false);
+  assert.equal(isValidDesktopSourceId(null), false);
+
+  // 2. Normalization & partitioning (screens first, non-self external windows before self)
+  const { screens, windows } = partitionDesktopCaptureSources([
+    { id: 'window:10:0', name: 'مرورگر سپنج', kind: 'window', isSelf: true },
+    { id: 'window:20:0', name: 'Telegram Desktop', kind: 'window', isSelf: false },
+    { id: 'screen:0:0', name: 'Entire screen', kind: 'screen' },
+    { id: 'screen:0:0', name: 'Duplicate screen', kind: 'screen' },
+    { id: 'invalid:1:0', name: 'Bad source' },
+  ]);
+  assert.equal(screens.length, 1);
+  assert.equal(screens[0].id, 'screen:0:0');
+  assert.equal(windows.length, 2);
+  assert.equal(windows[0].id, 'window:20:0');
+  assert.equal(windows[1].id, 'window:10:0');
+  assert.equal(normalizeDesktopCaptureSource({ id: 'screen:1:0', name: '  ' })?.name, 'Screen');
+
+  // 3. Desktop capture constraints use internal chromeMediaSource (never getDisplayMedia)
+  const videoOnly = buildDesktopCaptureConstraints('window:20:0', false) as {
+    audio: unknown;
+    video: { mandatory: Record<string, unknown> };
+  };
+  assert.equal(videoOnly.audio, false);
+  assert.equal(videoOnly.video.mandatory.chromeMediaSource, 'desktop');
+  assert.equal(videoOnly.video.mandatory.chromeMediaSourceId, 'window:20:0');
+
+  const withAudio = buildDesktopCaptureConstraints('screen:0:0', true) as {
+    audio: { mandatory: Record<string, unknown> };
+    video: { mandatory: Record<string, unknown> };
+  };
+  assert.equal(withAudio.audio.mandatory.chromeMediaSource, 'desktop');
+  assert.equal(withAudio.video.mandatory.chromeMediaSourceId, 'screen:0:0');
+
+  // 4. Electron main process disables WGC yellow borders and guards desktop IPC routes
+  const mainSrc = fs.readFileSync(new URL('../../electron/main.js', import.meta.url), 'utf8');
+  const preloadSrc = fs.readFileSync(new URL('../../electron/preload-ui.cjs', import.meta.url), 'utf8');
+  for (const flag of [
+    'AllowWgcScreenCapturer',
+    'AllowWgcWindowCapturer',
+    'AllowWgcDesktopCapturer',
+    'WebRtcAllowWgcScreenCapturer',
+    'WebRtcAllowWgcWindowCapturer',
+  ]) {
+    assert.ok(mainSrc.includes(flag), `electron/main.js missing WGC disable flag ${flag}`);
+  }
+  assert.ok(mainSrc.includes("ipcMain.handle('capture:desktop-sources'"));
+  assert.ok(mainSrc.includes("ipcMain.handle('capture:desktop-frame'"));
+  assert.ok(mainSrc.includes("ipcMain.handle('window:minimize'"));
+  assert.ok(mainSrc.includes('isValidDesktopSourceId(sourceId)'));
+  assert.ok(preloadSrc.includes('getDesktopSources:'));
+  assert.ok(preloadSrc.includes('captureDesktopFrame:'));
+  assert.ok(preloadSrc.includes('minimizeWindow:'));
+});
+
+
 
 
 

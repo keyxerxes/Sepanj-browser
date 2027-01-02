@@ -59,13 +59,23 @@ let isInstallingUpdate = false;
 let autoUpdaterController = null;
 let announcementsController = null;
 
-// Prevent Chromium from pausing, throttling, or marking background tabs as occluded
+// Prevent Chromium from pausing, throttling, or marking background tabs as occluded,
+// and disable Windows Graphics Capture (WGC) yellow border indicators on screen/window recording
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch(
   'disable-features',
-  'CalculateNativeWinOcclusion,IntensiveWakeUpThrottling,ThrottleDisplayNoneAndVisibilityNoneCrossOriginIframes'
+  [
+    'CalculateNativeWinOcclusion',
+    'IntensiveWakeUpThrottling',
+    'ThrottleDisplayNoneAndVisibilityNoneCrossOriginIframes',
+    'AllowWgcScreenCapturer',
+    'AllowWgcWindowCapturer',
+    'AllowWgcDesktopCapturer',
+    'WebRtcAllowWgcScreenCapturer',
+    'WebRtcAllowWgcWindowCapturer',
+  ].join(',')
 );
 
 // Respect saved hardwareAcceleration preference before app.whenReady()
@@ -2965,14 +2975,84 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('capture:desktop-sources', async (event) => {
+  const isValidDesktopSourceId = (sourceId) =>
+    typeof sourceId === 'string' && /^(screen|window):[a-zA-Z0-9:_-]{1,64}$/.test(sourceId);
+
+  ipcMain.handle('capture:desktop-sources', async (event, options = {}) => {
     if (!isMainUiSender(event)) return [];
-    const sources = await desktopCapturer.getSources({ types: ['window', 'screen'] });
-    return sources.map((s) => ({
-      id: s.id,
-      name: s.name,
-      thumbnail: s.thumbnail.toDataURL(),
-    }));
+    try {
+      const requestedTypes = Array.isArray(options?.types)
+        ? options.types.filter((t) => t === 'screen' || t === 'window')
+        : ['screen', 'window'];
+      const types = requestedTypes.length > 0 ? requestedTypes : ['screen', 'window'];
+      const thumbWidth = Math.max(120, Math.min(480, Number(options?.thumbnailWidth) || 320));
+      const thumbHeight = Math.max(72, Math.min(300, Number(options?.thumbnailHeight) || 190));
+      const fetchWindowIcons = options?.fetchWindowIcons !== false;
+
+      const sources = await desktopCapturer.getSources({
+        types,
+        thumbnailSize: { width: thumbWidth, height: thumbHeight },
+        fetchWindowIcons,
+      });
+
+      const selfTitle =
+        mainWindow && !mainWindow.isDestroyed() ? String(mainWindow.getTitle() || '').trim() : '';
+
+      return sources.map((s) => {
+        const idStr = String(s.id || '');
+        const kind = idStr.startsWith('screen:') ? 'screen' : 'window';
+        const thumbnail =
+          s.thumbnail && !s.thumbnail.isEmpty() ? s.thumbnail.toDataURL() : '';
+        const appIcon =
+          s.appIcon && !s.appIcon.isEmpty() ? s.appIcon.toDataURL() : '';
+        return {
+          id: idStr,
+          name: String(s.name || ''),
+          kind,
+          displayId: String(s.display_id || ''),
+          thumbnail,
+          appIcon,
+          isSelf: Boolean(selfTitle && s.name === selfTitle),
+        };
+      });
+    } catch {
+      return [];
+    }
+  });
+
+  ipcMain.handle('capture:desktop-frame', async (event, { sourceId, format = 'jpeg', maxWidth = 1280 } = {}) => {
+    if (!isMainUiSender(event) || !isValidDesktopSourceId(sourceId)) return null;
+    try {
+      const kind = sourceId.startsWith('screen:') ? 'screen' : 'window';
+      const safeWidth = Math.max(320, Math.min(1920, Number(maxWidth) || 1280));
+      const safeHeight = Math.round((safeWidth * 10) / 16);
+      const sources = await desktopCapturer.getSources({
+        types: [kind],
+        thumbnailSize: { width: safeWidth, height: safeHeight },
+        fetchWindowIcons: false,
+      });
+      const match = sources.find((s) => s.id === sourceId);
+      if (!match || !match.thumbnail || match.thumbnail.isEmpty()) return null;
+
+      const size = match.thumbnail.getSize();
+      const usePng = format === 'png';
+      const buffer = usePng ? match.thumbnail.toPNG() : match.thumbnail.toJPEG(84);
+      return {
+        kind: 'single',
+        width: size.width,
+        height: size.height,
+        mime: usePng ? 'image/png' : 'image/jpeg',
+        bytes: new Uint8Array(buffer),
+      };
+    } catch {
+      return null;
+    }
+  });
+
+  ipcMain.handle('window:minimize', (event) => {
+    if (!isMainUiSender(event) || !mainWindow || mainWindow.isDestroyed()) return false;
+    mainWindow.minimize();
+    return true;
   });
 
   // Find in Page & Zoom

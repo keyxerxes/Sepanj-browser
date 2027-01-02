@@ -31,6 +31,18 @@ export interface ElectronViewportFrame {
   panes?: ElectronViewportPane[];
 }
 
+export type DesktopCaptureKind = 'screen' | 'window';
+
+export interface DesktopCaptureSource {
+  id: string;
+  name: string;
+  kind: DesktopCaptureKind;
+  displayId?: string;
+  thumbnail?: string;
+  appIcon?: string;
+  isSelf?: boolean;
+}
+
 export interface CaptureBridge {
   isElectron?: boolean;
   captureViewportFrame?: (options: {
@@ -40,16 +52,101 @@ export interface CaptureBridge {
     fullWindow?: boolean;
     preferTabWebContents?: boolean;
   }) => Promise<ElectronViewportFrame | null>;
+  getDesktopSources?: (options?: {
+    types?: DesktopCaptureKind[];
+    thumbnailWidth?: number;
+    thumbnailHeight?: number;
+    fetchWindowIcons?: boolean;
+  }) => Promise<DesktopCaptureSource[]>;
+  captureDesktopFrame?: (options: {
+    sourceId: string;
+    format?: 'png' | 'jpeg';
+    maxWidth?: number;
+  }) => Promise<ElectronViewportFrame | null>;
+  minimizeWindow?: () => Promise<boolean>;
 }
 
 export type RecordingStatus = 'recording' | 'paused';
+export type RecordingMode = 'viewport' | 'desktop';
 
 export interface ViewportRecorderController {
+  mode: RecordingMode;
+  sourceName?: string;
   pause: () => void;
   resume: () => void;
   stopAndSave: () => void;
   cancel: () => void;
   getStatus: () => RecordingStatus;
+  captureSnapshotDataUrl?: () => Promise<string | null>;
+}
+
+export function isValidDesktopSourceId(sourceId: unknown): sourceId is string {
+  return typeof sourceId === 'string' && /^(screen|window):[a-zA-Z0-9:_-]{1,64}$/.test(sourceId);
+}
+
+export function normalizeDesktopCaptureSource(raw: unknown): DesktopCaptureSource | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const candidate = raw as Partial<DesktopCaptureSource>;
+  if (!isValidDesktopSourceId(candidate.id)) return null;
+  const kind: DesktopCaptureKind =
+    candidate.kind === 'screen' || candidate.id.startsWith('screen:') ? 'screen' : 'window';
+  const rawName = typeof candidate.name === 'string' ? candidate.name.trim() : '';
+  return {
+    id: candidate.id,
+    name: rawName || (kind === 'screen' ? 'Screen' : 'Window'),
+    kind,
+    displayId: typeof candidate.displayId === 'string' ? candidate.displayId : '',
+    thumbnail: typeof candidate.thumbnail === 'string' ? candidate.thumbnail : '',
+    appIcon: typeof candidate.appIcon === 'string' ? candidate.appIcon : '',
+    isSelf: Boolean(candidate.isSelf),
+  };
+}
+
+export function partitionDesktopCaptureSources(sources: unknown[]): {
+  screens: DesktopCaptureSource[];
+  windows: DesktopCaptureSource[];
+} {
+  const screens: DesktopCaptureSource[] = [];
+  const windows: DesktopCaptureSource[] = [];
+  const seen = new Set<string>();
+
+  for (const item of sources) {
+    const normalized = normalizeDesktopCaptureSource(item);
+    if (!normalized || seen.has(normalized.id)) continue;
+    seen.add(normalized.id);
+    if (normalized.kind === 'screen') {
+      screens.push(normalized);
+    } else {
+      windows.push(normalized);
+    }
+  }
+
+  windows.sort((a, b) => Number(Boolean(a.isSelf)) - Number(Boolean(b.isSelf)));
+  return { screens, windows };
+}
+
+export function buildDesktopCaptureConstraints(
+  sourceId: string,
+  includeSystemAudio = false
+): MediaStreamConstraints {
+  return {
+    audio: includeSystemAudio
+      ? ({
+          mandatory: {
+            chromeMediaSource: 'desktop',
+          },
+        } as unknown as MediaTrackConstraints)
+      : false,
+    video: {
+      mandatory: {
+        chromeMediaSource: 'desktop',
+        chromeMediaSourceId: sourceId,
+        maxWidth: 1920,
+        maxHeight: 1080,
+        maxFrameRate: 30,
+      },
+    } as unknown as MediaTrackConstraints,
+  };
 }
 
 function toUint8Array(bytes: Uint8Array | ArrayBuffer | number[]): Uint8Array {
@@ -733,6 +830,7 @@ export async function startViewportRecording(options: {
   scheduleNextFrame();
 
   return {
+    mode: 'viewport',
     pause: () => {
       if (stopped || status === 'paused') return;
       status = 'paused';
@@ -769,5 +867,431 @@ export async function startViewportRecording(options: {
       }
     },
     getStatus: () => status,
+  };
+}
+
+/**
+ * Record an external laptop display or desktop app window outside Sepanj Browser
+ * without calling getDisplayMedia(), without OS share popups, and without notifying
+ * target applications or websites inside browser tabs.
+ */
+export async function startDesktopRecording(options: {
+  sourceId: string;
+  sourceName?: string;
+  includeSystemAudio?: boolean;
+  bridge?: CaptureBridge | null;
+  targetFps?: number;
+  onStatusChange?: (status: RecordingStatus) => void;
+  onSaved: (blob: Blob, filename: string, meta?: { audioIncluded: boolean; method: 'stream' | 'frames' }) => void;
+  onCancel?: () => void;
+  onError: (message: string) => void;
+  lang?: BrowserLanguage;
+}): Promise<ViewportRecorderController | null> {
+  const {
+    sourceId,
+    sourceName = '',
+    includeSystemAudio = false,
+    bridge,
+    targetFps = 20,
+    onStatusChange,
+    onSaved,
+    onCancel,
+    onError,
+    lang,
+  } = options;
+  const activeLang = lang ?? getBrowserLanguage();
+  const tr = (fa: string, en: string) => translateExtraLanguagePhrase(activeLang, fa, en);
+
+  if (!isValidDesktopSourceId(sourceId)) {
+    onError(tr('منبع ضبط انتخاب‌شده معتبر نیست.', 'Selected recording source is invalid.'));
+    return null;
+  }
+
+  if (typeof MediaRecorder === 'undefined') {
+    onError(
+      tr(
+        'مرورگر از MediaRecorder برای ضبط ویدیو پشتیبانی نمی‌کند.',
+        'The browser does not support MediaRecorder for video capture.'
+      )
+    );
+    return null;
+  }
+
+  let desktopStream: MediaStream | null = null;
+  let audioIncluded = false;
+
+  if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+    try {
+      desktopStream = await navigator.mediaDevices.getUserMedia(
+        buildDesktopCaptureConstraints(sourceId, includeSystemAudio)
+      );
+      audioIncluded = includeSystemAudio && desktopStream.getAudioTracks().length > 0;
+    } catch {
+      if (includeSystemAudio) {
+        try {
+          desktopStream = await navigator.mediaDevices.getUserMedia(
+            buildDesktopCaptureConstraints(sourceId, false)
+          );
+          audioIncluded = false;
+        } catch {
+          desktopStream = null;
+        }
+      }
+    }
+  }
+
+  const mimeCandidates = audioIncluded
+    ? ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+    : ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+  const selectedMime = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m));
+
+  // Preferred path: smooth hardware-accelerated desktop stream (no WGC border, no getDisplayMedia)
+  if (desktopStream) {
+    let recorder: MediaRecorder;
+    try {
+      recorder = selectedMime
+        ? new MediaRecorder(desktopStream, {
+            mimeType: selectedMime,
+            videoBitsPerSecond: 4_500_000,
+          })
+        : new MediaRecorder(desktopStream);
+    } catch {
+      desktopStream.getTracks().forEach((t) => t.stop());
+      onError(
+        tr(
+          'راه‌اندازی ضبط ویدیو از صفحه لپتاپ با خطا مواجه شد.',
+          'Failed to initialize desktop screen recording.'
+        )
+      );
+      return null;
+    }
+
+    const previewVideo = document.createElement('video');
+    previewVideo.muted = true;
+    previewVideo.playsInline = true;
+    previewVideo.srcObject = desktopStream;
+    void previewVideo.play().catch(() => {});
+
+    const chunks: BlobPart[] = [];
+    let status: RecordingStatus = 'recording';
+    let stopped = false;
+    let discard = false;
+
+    const cleanupStream = () => {
+      try {
+        previewVideo.pause();
+        previewVideo.srcObject = null;
+      } catch {}
+      desktopStream?.getTracks().forEach((t) => t.stop());
+    };
+
+    const videoTrack = desktopStream.getVideoTracks()[0];
+    if (videoTrack) {
+      videoTrack.onended = () => {
+        if (!stopped && recorder.state !== 'inactive') {
+          discard = false;
+          stopped = true;
+          try {
+            recorder.stop();
+          } catch {}
+        }
+      };
+    }
+
+    recorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) {
+        chunks.push(ev.data);
+      }
+    };
+
+    recorder.onstop = () => {
+      stopped = true;
+      cleanupStream();
+      if (discard) {
+        onCancel?.();
+        return;
+      }
+      const outputBlob = new Blob(chunks, { type: selectedMime || 'video/webm' });
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      onSaved(outputBlob, `sepanj-desktop-recording-${stamp}.webm`, {
+        audioIncluded,
+        method: 'stream',
+      });
+    };
+
+    recorder.onerror = () => {
+      if (!stopped) {
+        discard = true;
+        try {
+          recorder.stop();
+        } catch {
+          cleanupStream();
+        }
+      } else {
+        cleanupStream();
+      }
+      onError(
+        tr(
+          'ضبط صفحه با خطای غیرمنتظره متوقف شد.',
+          'Screen recording stopped due to an unexpected error.'
+        )
+      );
+    };
+
+    recorder.start(1000);
+    onStatusChange?.('recording');
+
+    return {
+      mode: 'desktop',
+      sourceName,
+      pause: () => {
+        if (stopped || status === 'paused') return;
+        status = 'paused';
+        try {
+          if (recorder.state === 'recording') recorder.pause();
+        } catch {}
+        onStatusChange?.('paused');
+      },
+      resume: () => {
+        if (stopped || status === 'recording') return;
+        status = 'recording';
+        try {
+          if (recorder.state === 'paused') recorder.resume();
+        } catch {}
+        onStatusChange?.('recording');
+      },
+      stopAndSave: () => {
+        if (stopped) return;
+        discard = false;
+        stopped = true;
+        try {
+          if (recorder.state !== 'inactive') recorder.stop();
+        } catch {
+          cleanupStream();
+        }
+      },
+      cancel: () => {
+        if (stopped) return;
+        discard = true;
+        stopped = true;
+        try {
+          if (recorder.state !== 'inactive') recorder.stop();
+        } catch {
+          cleanupStream();
+          onCancel?.();
+        }
+      },
+      getStatus: () => status,
+      captureSnapshotDataUrl: async () => {
+        try {
+          if (previewVideo.videoWidth > 0 && previewVideo.videoHeight > 0) {
+            const snapCanvas = document.createElement('canvas');
+            snapCanvas.width = previewVideo.videoWidth;
+            snapCanvas.height = previewVideo.videoHeight;
+            const snapCtx = snapCanvas.getContext('2d');
+            if (snapCtx) {
+              snapCtx.drawImage(previewVideo, 0, 0, snapCanvas.width, snapCanvas.height);
+              return snapCanvas.toDataURL('image/png');
+            }
+          }
+          if (bridge?.captureDesktopFrame) {
+            const frame = await bridge.captureDesktopFrame({
+              sourceId,
+              format: 'png',
+              maxWidth: 1920,
+            });
+            if (frame && frame.bytes) {
+              const snapCanvas = document.createElement('canvas');
+              const snapCtx = snapCanvas.getContext('2d');
+              if (snapCtx && (await drawElectronFrameToCanvas(frame, snapCanvas, snapCtx, false))) {
+                return snapCanvas.toDataURL('image/png');
+              }
+            }
+          }
+        } catch {}
+        return null;
+      },
+    };
+  }
+
+  // Fallback path: main-process frame polling if desktop getUserMedia stream is restricted
+  if (!bridge?.captureDesktopFrame) {
+    onError(
+      tr(
+        'دسترسی به منبع ضبط صفحه خارج از مرورگر در دسترس نیست.',
+        'External desktop capture source is not available.'
+      )
+    );
+    return null;
+  }
+
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  if (!ctx) {
+    onError(
+      tr(
+        'امکان ایجاد بوم ضبط ویدیو وجود ندارد.',
+        'Unable to create a video recording canvas.'
+      )
+    );
+    return null;
+  }
+
+  const captureOneDesktopFrame = async (): Promise<boolean> => {
+    try {
+      const frame = await bridge.captureDesktopFrame?.({
+        sourceId,
+        format: 'jpeg',
+        maxWidth: 1600,
+      });
+      if (!frame) return false;
+      return await drawElectronFrameToCanvas(frame, canvas, ctx, true);
+    } catch {
+      return false;
+    }
+  };
+
+  const firstOk = await captureOneDesktopFrame();
+  if (!firstOk || canvas.width === 0 || canvas.height === 0) {
+    onError(
+      tr(
+        'پنجره یا نمایشگر انتخاب‌شده تصویر فعالی برنگرداند.',
+        'Selected window or display did not return an active frame.'
+      )
+    );
+    return null;
+  }
+
+  const fallbackStream = canvas.captureStream(targetFps);
+  const fallbackMime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((m) =>
+    MediaRecorder.isTypeSupported(m)
+  );
+  let fallbackRecorder: MediaRecorder;
+  try {
+    fallbackRecorder = fallbackMime
+      ? new MediaRecorder(fallbackStream, {
+          mimeType: fallbackMime,
+          videoBitsPerSecond: 3_500_000,
+        })
+      : new MediaRecorder(fallbackStream);
+  } catch {
+    fallbackStream.getTracks().forEach((t) => t.stop());
+    onError(
+      tr(
+        'راه‌اندازی ضبط ویدیو با خطا مواجه شد.',
+        'Failed to start video recording.'
+      )
+    );
+    return null;
+  }
+
+  const chunks: BlobPart[] = [];
+  let status: RecordingStatus = 'recording';
+  let stopped = false;
+  let discard = false;
+  let loopTimer: number | null = null;
+  const frameIntervalMs = Math.max(45, Math.round(1000 / targetFps));
+
+  fallbackRecorder.ondataavailable = (ev) => {
+    if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+  };
+
+  fallbackRecorder.onstop = () => {
+    stopped = true;
+    if (loopTimer !== null) {
+      window.clearTimeout(loopTimer);
+      loopTimer = null;
+    }
+    fallbackStream.getTracks().forEach((t) => t.stop());
+    if (discard) {
+      onCancel?.();
+      return;
+    }
+    const outputBlob = new Blob(chunks, { type: fallbackMime || 'video/webm' });
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    onSaved(outputBlob, `sepanj-desktop-recording-${stamp}.webm`, {
+      audioIncluded: false,
+      method: 'frames',
+    });
+  };
+
+  fallbackRecorder.onerror = () => {
+    if (!stopped) {
+      discard = true;
+      try {
+        fallbackRecorder.stop();
+      } catch {}
+    }
+    onError(
+      tr(
+        'ضبط صفحه با خطای غیرمنتظره متوقف شد.',
+        'Screen recording stopped due to an unexpected error.'
+      )
+    );
+  };
+
+  const stepFrame = async () => {
+    if (stopped) return;
+    const start = performance.now();
+    if (status === 'recording') {
+      await captureOneDesktopFrame();
+    }
+    if (!stopped) {
+      const elapsed = performance.now() - start;
+      const delay = Math.max(10, frameIntervalMs - elapsed);
+      loopTimer = window.setTimeout(stepFrame, delay);
+    }
+  };
+
+  fallbackRecorder.start(1000);
+  onStatusChange?.('recording');
+  loopTimer = window.setTimeout(stepFrame, frameIntervalMs);
+
+  return {
+    mode: 'desktop',
+    sourceName,
+    pause: () => {
+      if (stopped || status === 'paused') return;
+      status = 'paused';
+      try {
+        if (fallbackRecorder.state === 'recording') fallbackRecorder.pause();
+      } catch {}
+      onStatusChange?.('paused');
+    },
+    resume: () => {
+      if (stopped || status === 'recording') return;
+      status = 'recording';
+      try {
+        if (fallbackRecorder.state === 'paused') fallbackRecorder.resume();
+      } catch {}
+      onStatusChange?.('recording');
+    },
+    stopAndSave: () => {
+      if (stopped) return;
+      discard = false;
+      stopped = true;
+      try {
+        if (fallbackRecorder.state !== 'inactive') fallbackRecorder.stop();
+      } catch {}
+    },
+    cancel: () => {
+      if (stopped) return;
+      discard = true;
+      stopped = true;
+      try {
+        if (fallbackRecorder.state !== 'inactive') fallbackRecorder.stop();
+      } catch {
+        fallbackStream.getTracks().forEach((t) => t.stop());
+        onCancel?.();
+      }
+    },
+    getStatus: () => status,
+    captureSnapshotDataUrl: async () => {
+      try {
+        return canvas.width > 0 ? canvas.toDataURL('image/png') : null;
+      } catch {
+        return null;
+      }
+    },
   };
 }

@@ -156,6 +156,7 @@ import { ClassReplayModal } from './components/ClassReplayModal';
 import { TimeMirrorPane } from './components/TimeMirrorPane';
 import { BeforeEraseStrip } from './components/BeforeEraseStrip';
 import { PrintPreviewModal } from './components/PrintPreviewModal';
+import { ScreenRecordPickerModal } from './components/ScreenRecordPickerModal';
 import { AnnouncementBanner, AnnouncementOverlays } from './components/AnnouncementCenter';
 import {
   ANNOUNCEMENTS_STORAGE_KEY,
@@ -178,9 +179,13 @@ import {
 import {
   captureViewportScreenshotDataUrl,
   captureViewportToCanvas,
+  startDesktopRecording,
   startViewportRecording,
   type CaptureBridge,
+  type DesktopCaptureKind,
+  type DesktopCaptureSource,
   type ElectronViewportFrame,
+  type RecordingMode,
   type RecordingStatus,
   type ViewportRecorderController,
 } from './utils/screenCapture';
@@ -313,6 +318,18 @@ interface ElectronBridgeApi {
     fullWindow?: boolean;
     preferTabWebContents?: boolean;
   }) => Promise<ElectronViewportFrame | null>;
+  getDesktopSources?: (options?: {
+    types?: DesktopCaptureKind[];
+    thumbnailWidth?: number;
+    thumbnailHeight?: number;
+    fetchWindowIcons?: boolean;
+  }) => Promise<DesktopCaptureSource[]>;
+  captureDesktopFrame?: (options: {
+    sourceId: string;
+    format?: 'png' | 'jpeg';
+    maxWidth?: number;
+  }) => Promise<ElectronViewportFrame | null>;
+  minimizeWindow?: () => Promise<boolean>;
   clearBrowsingData?: (
     opts?: { cache?: boolean; cookies?: boolean },
     partition?: string
@@ -786,6 +803,15 @@ export default function App() {
   const [helpModalOpen, setHelpModalOpen] = useState(false);
   const [recordingStatus, setRecordingStatus] = useState<'idle' | RecordingStatus>('idle');
   const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [recordingTarget, setRecordingTarget] = useState<{ mode: RecordingMode; label: string }>({
+    mode: 'viewport',
+    label: '',
+  });
+  const [screenRecordPickerOpen, setScreenRecordPickerOpen] = useState(false);
+  const [desktopSources, setDesktopSources] = useState<DesktopCaptureSource[]>([]);
+  const [desktopSourcesLoading, setDesktopSourcesLoading] = useState(false);
+  const [recordIncludeSystemAudio, setRecordIncludeSystemAudio] = useState(false);
+  const [recordMinimizeOnStart, setRecordMinimizeOnStart] = useState(false);
   const [tabToolsById, setTabToolsById] = useState<Record<string, TabPowerToolsState>>({});
   const [powerToolsOpen, setPowerToolsOpen] = useState(false);
   const [assetGrabberOpen, setAssetGrabberOpen] = useState(false);
@@ -1198,6 +1224,7 @@ export default function App() {
         slideSnapperOpen ||
         replayModalOpen ||
         printPreviewOpen ||
+        screenRecordPickerOpen ||
         (!bossModeActive && Boolean(activeAnnouncementModal || (activeAnnouncementToast && !updateBannerVisible)))
     );
     bridge.setOverlayActive?.(overlayOpen).catch(() => {});
@@ -1223,6 +1250,7 @@ export default function App() {
     slideSnapperOpen,
     replayModalOpen,
     printPreviewOpen,
+    screenRecordPickerOpen,
     activeAnnouncementModal,
     activeAnnouncementToast,
   ]);
@@ -2659,9 +2687,45 @@ export default function App() {
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
   };
 
+  const refreshDesktopSources = useCallback(async () => {
+    const bridge = getElectronBridge();
+    if (!bridge?.isElectron || !bridge.getDesktopSources) {
+      setDesktopSources([]);
+      return;
+    }
+    setDesktopSourcesLoading(true);
+    try {
+      const list = await bridge.getDesktopSources({
+        types: ['screen', 'window'],
+        thumbnailWidth: 320,
+        thumbnailHeight: 190,
+        fetchWindowIcons: true,
+      });
+      setDesktopSources(Array.isArray(list) ? list : []);
+    } catch {
+      setDesktopSources([]);
+    } finally {
+      setDesktopSourcesLoading(false);
+    }
+  }, []);
+
+  const handleOpenScreenRecordPicker = async () => {
+    if (recordingStatus !== 'idle') {
+      handleStopAndSaveRecording();
+      return;
+    }
+    setScreenRecordPickerOpen(true);
+    await refreshDesktopSources();
+  };
+
   const handleStartScreenRecording = async () => {
     if (recorderRef.current || recordingStatus !== 'idle') return;
+    setScreenRecordPickerOpen(false);
     setRecordingSeconds(0);
+    setRecordingTarget({
+      mode: 'viewport',
+      label: tr('نمای مرورگر سپنج', 'Sepanj Browser Viewport'),
+    });
     const bridge = getElectronBridge();
     const controller = await startViewportRecording({
       tabIdRef: activeTabIdRef,
@@ -2711,6 +2775,95 @@ export default function App() {
     }
   };
 
+  const handleStartDesktopRecording = async (source: DesktopCaptureSource) => {
+    if (recorderRef.current || recordingStatus !== 'idle') return;
+    setScreenRecordPickerOpen(false);
+    setRecordingSeconds(0);
+    setRecordingTarget({
+      mode: 'desktop',
+      label: source.name,
+    });
+    const bridge = getElectronBridge();
+    const controller = await startDesktopRecording({
+      sourceId: source.id,
+      sourceName: source.name,
+      includeSystemAudio: recordIncludeSystemAudio,
+      bridge: (bridge as CaptureBridge | null) || null,
+      targetFps: 20,
+      onStatusChange: (st) => {
+        setRecordingStatus(st);
+      },
+      onSaved: (blob, filename) => {
+        recorderRef.current = null;
+        setRecordingStatus('idle');
+        setRecordingSeconds(0);
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+        setScreenshotBanner(
+          tr(
+            'ویدیو ضبط صفحه لپتاپ با موفقیت ذخیره شد (WebM · بدون کادر و اطلاع برنامه‌ها).',
+            'Laptop screen recording saved successfully (WebM · borderless & undetectable).'
+          )
+        );
+        window.setTimeout(() => setScreenshotBanner(null), 3400);
+      },
+      onCancel: () => {
+        recorderRef.current = null;
+        setRecordingStatus('idle');
+        setRecordingSeconds(0);
+        setScreenshotBanner(tr('ضبط صفحه لغو شد.', 'Screen recording canceled.'));
+        window.setTimeout(() => setScreenshotBanner(null), 2200);
+      },
+      onError: (msg) => {
+        recorderRef.current = null;
+        setRecordingStatus('idle');
+        setRecordingSeconds(0);
+        setScreenshotBanner(msg);
+        window.setTimeout(() => setScreenshotBanner(null), 3000);
+      },
+    });
+    if (controller) {
+      recorderRef.current = controller;
+      if (recordMinimizeOnStart && bridge?.minimizeWindow) {
+        window.setTimeout(() => {
+          void bridge.minimizeWindow?.();
+        }, 160);
+      }
+    }
+  };
+
+  const handleCaptureRecordingSnapshot = async () => {
+    const ctrl = recorderRef.current;
+    if (ctrl?.mode === 'desktop' && ctrl.captureSnapshotDataUrl) {
+      try {
+        const dataUrl = await ctrl.captureSnapshotDataUrl();
+        if (dataUrl) {
+          const link = document.createElement('a');
+          link.href = dataUrl;
+          link.download = `sepanj-desktop-snapshot-${Date.now()}.png`;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          setScreenshotBanner(
+            tr(
+              'اسکرین‌شات فوری از صفحه در حال ضبط ذخیره شد (PNG).',
+              'Instant snapshot of active recording saved (PNG).'
+            )
+          );
+          window.setTimeout(() => setScreenshotBanner(null), 2600);
+          return;
+        }
+      } catch {}
+    }
+    await handleCaptureScreenshot();
+  };
+
   const handleStopAndSaveRecording = () => {
     recorderRef.current?.stopAndSave();
   };
@@ -2734,7 +2887,7 @@ export default function App() {
       handleStopAndSaveRecording();
       return;
     }
-    await handleStartScreenRecording();
+    await handleOpenScreenRecordPicker();
   };
 
   const handleCaptureScreenshotRef = useRef(handleCaptureScreenshot);
@@ -4364,7 +4517,7 @@ export default function App() {
       case 'screen-record':
         return recordingStatus === 'recording'
           ? tr(
-              `در حال ضبط مستقیم صفحه (${formatRecordingDuration(recordingSeconds)}) — کلیک برای توقف و ذخیره`,
+              `در حال ضبط صفحه (${formatRecordingDuration(recordingSeconds)}) — کلیک برای توقف و ذخیره`,
               `Recording screen (${formatRecordingDuration(recordingSeconds)}) — click to stop & save`
             )
           : recordingStatus === 'paused'
@@ -4373,8 +4526,8 @@ export default function App() {
                 `Screen recording paused (${formatRecordingDuration(recordingSeconds)})`
               )
             : tr(
-                'ضبط مستقیم صفحه نمایش‌داده‌شده (بدون نیاز به مجوز سایت)',
-                'Direct viewport screen recording (no site permission needed)'
+                'ضبط مخفی صفحه مرورگر، کل لپتاپ و پنجره برنامه‌ها (بدون اطلاع)',
+                'Stealth recording for browser, full laptop screen, or external apps'
               );
       case 'unlock-copy':
         return tools.unlockCopy
@@ -5574,9 +5727,11 @@ export default function App() {
                     : 'bg-amber-500'
                 }`}
               />
-              <span className="font-semibold text-rose-900 dark:text-rose-100">
+              <span className="font-semibold text-rose-900 dark:text-rose-100 truncate max-w-[260px] sm:max-w-sm">
                 {recordingStatus === 'recording'
-                  ? tr('در حال ضبط مستقیم صفحه مرورگر', 'Recording browser viewport directly')
+                  ? recordingTarget.mode === 'desktop'
+                    ? `${tr('در حال ضبط مخفی لپتاپ:', 'Stealth desktop recording:')} ${recordingTarget.label}`
+                    : tr('در حال ضبط مستقیم صفحه مرورگر', 'Recording browser viewport directly')
                   : tr('ضبط صفحه در حالت مکث', 'Screen recording paused')}
               </span>
               <span
@@ -5586,7 +5741,9 @@ export default function App() {
                 {formatRecordingDuration(recordingSeconds)}
               </span>
               <span className="hidden md:inline text-[11px] text-rose-700/80 dark:text-rose-300/80">
-                {tr('بدون مجوز و اطلاع سایت', 'No site permission or alert')}
+                {recordingTarget.mode === 'desktop'
+                  ? tr('بدون کادر زرد و اطلاع برنامه‌ها', 'No yellow border or app alert')
+                  : tr('بدون مجوز و اطلاع سایت', 'No site permission or alert')}
               </span>
             </div>
 
@@ -5611,7 +5768,7 @@ export default function App() {
 
               <button
                 type="button"
-                onClick={handleCaptureScreenshot}
+                onClick={() => void handleCaptureRecordingSnapshot()}
                 title={tr('ثبت عکس فوری حین ضبط', 'Take snapshot while recording')}
                 className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181B22] px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
               >
@@ -6508,6 +6665,28 @@ export default function App() {
         open={printPreviewOpen}
         source={printPreviewSource}
         onClose={() => setPrintPreviewOpen(false)}
+      />
+
+      {/* Stealth Screen & External App Window Recorder Source Picker */}
+      <ScreenRecordPickerModal
+        open={screenRecordPickerOpen}
+        isElectron={Boolean(getElectronBridge()?.isElectron)}
+        loading={desktopSourcesLoading}
+        sources={desktopSources}
+        includeSystemAudio={recordIncludeSystemAudio}
+        minimizeOnStart={recordMinimizeOnStart}
+        onToggleSystemAudio={setRecordIncludeSystemAudio}
+        onToggleMinimizeOnStart={setRecordMinimizeOnStart}
+        onRefreshSources={() => {
+          void refreshDesktopSources();
+        }}
+        onStartViewport={() => {
+          void handleStartScreenRecording();
+        }}
+        onStartDesktopSource={(src) => {
+          void handleStartDesktopRecording(src);
+        }}
+        onClose={() => setScreenRecordPickerOpen(false)}
       />
     </div>
     </LanguageProvider>

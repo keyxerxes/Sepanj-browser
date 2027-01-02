@@ -109,7 +109,7 @@ export const TOOLBAR_WIDGET_CATALOG: ToolbarWidgetMeta[] = [
     id: 'screen-record',
     label: 'ضبط صفحه (ویدیو)',
     shortLabel: 'ضبط صفحه',
-    description: 'ضبط مستقیم ویدیو از صفحه نمایش‌داده‌شده بدون نیاز به مجوز سایت (WebM)',
+    description: 'ضبط مخفی صفحه مرورگر، کل نمایشگر لپتاپ و پنجره برنامه‌های دیگر بدون اطلاع و کادر ضبط (WebM)',
     category: 'utility',
   },
   {

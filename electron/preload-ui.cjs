@@ -91,10 +91,12 @@ contextBridge.exposeInMainWorld('sepanjAPI', {
     return () => ipcRenderer.removeListener('permission:request', handler);
   },
 
-  // Screenshot & Direct Viewport Screen Recording
+  // Screenshot & Direct Viewport / External Desktop Screen Recording
   captureScreenshot: (tabId) => ipcRenderer.invoke('capture:screenshot', tabId),
   captureViewportFrame: (options) => ipcRenderer.invoke('capture:viewport-frame', options),
-  getDesktopSources: () => ipcRenderer.invoke('capture:desktop-sources'),
+  getDesktopSources: (options) => ipcRenderer.invoke('capture:desktop-sources', options),
+  captureDesktopFrame: (options) => ipcRenderer.invoke('capture:desktop-frame', options),
+  minimizeWindow: () => ipcRenderer.invoke('window:minimize'),
 
   // Find in Page & Zoom
   findInPage: (tabId, text, options) => ipcRenderer.invoke('view:find', { tabId, text, options }),
